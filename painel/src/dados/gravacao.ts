@@ -65,13 +65,19 @@ export function apagarNoCadastro(fonte: Pick<Fonte, "apagarEmpresa">, id: string
 /**
  * 0.22.4: a prioridade de cada projeto que mudou, pela mesma trava, depois do cadastro (a revisão do cadastro inclui a
  * coluna; gravar antes faria o banco recusar o cadastro pela própria mudança). Uma por vez; a primeira recusa para.
+ * Cada uma fica gravada sozinha (não é tudo ou nada): `aoGravar` avisa cada uma que gravou, para quem chama saber que a
+ * recusa de uma não quer dizer que nada mudou.
  */
 export function gravarPrioridades(
   fonte: Pick<Fonte, "salvarPrioridade">,
-  passos: { id: string; prioridade: PrioridadeProjeto | null }[]
+  passos: { id: string; prioridade: PrioridadeProjeto | null }[],
+  aoGravar?: (id: string) => void
 ): Promise<void> {
   return comTrava(fonte, async () => {
-    for (const p of passos) await fonte.salvarPrioridade(p.id, p.prioridade)
+    for (const p of passos) {
+      await fonte.salvarPrioridade(p.id, p.prioridade)
+      aoGravar?.(p.id)
+    }
   })
 }
 

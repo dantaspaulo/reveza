@@ -154,6 +154,19 @@ describe("prioridade dos projetos pela trava da aba (0.22.4)", () => {
     expect(estadoGravacao(fonte)).toEqual({ emCurso: 0, incerto: false, confirmadas: 0 })
   })
 
+  it("avisa cada uma que gravou: a recusa da segunda não esconde a primeira", async () => {
+    const recusa = new ErroPainel("projeto_desconhecido", "projeto desconhecido", true)
+    let n = 0
+    const fonte = {
+      salvarPrioridade: vi.fn(async () => {
+        if (n++) throw recusa
+      }),
+    }
+    const gravadas: string[] = []
+    await expect(gravarPrioridades(fonte, passosP, (id) => gravadas.push(id))).rejects.toBe(recusa)
+    expect(gravadas).toEqual(["e1"])
+  })
+
   it("sem resposta, a aba fica incerta e nada mais grava o cadastro até recarregar", async () => {
     const fonte = {
       salvarPrioridade: vi.fn(async () => {

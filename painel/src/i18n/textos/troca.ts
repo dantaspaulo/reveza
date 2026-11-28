@@ -75,7 +75,7 @@ export default secao({
       prioridade: {
         titulo: "Prioridade dos projetos",
         descricao:
-          "Cada projeto pode ter prioridade alta, normal ou baixa (em Projetos). Quando as contas estão curtas, as conversas dos projetos de prioridade baixa esperam primeiro, para sobrar conta para os outros, e as de prioridade alta nunca esperam por essa regra. Enquanto nenhum projeto tiver prioridade baixa, nada muda.",
+          "Cada projeto pode ter prioridade alta, normal ou baixa (em Projetos). Quando as contas estão curtas, as conversas dos projetos de prioridade baixa esperam primeiro, para sobrar conta para os outros, e as de prioridade alta nunca esperam por essa regra. Enquanto todos os projetos forem de prioridade normal, nada muda.",
         gatilho: "Gatilho da prioridade baixa",
         gatilhoDica:
           "As conversas dos projetos de prioridade baixa esperam quando nenhuma conta estiver abaixo deste uso, e continuam sozinhas quando uma conta volta a ter folga. Com as sessões críticas ligadas, elas também esperam sempre que as comuns esperarem.",
@@ -184,7 +184,7 @@ export default secao({
       prioridade: {
         titulo: "Project priority",
         descricao:
-          "Each project can have high, normal or low priority (in Projects). When accounts run short, conversations of low priority projects wait first, so other projects keep an account, and high priority ones never wait because of this rule. While no project has low priority, nothing changes.",
+          "Each project can have high, normal or low priority (in Projects). When accounts run short, conversations of low priority projects wait first, so other projects keep an account, and high priority ones never wait because of this rule. While every project has normal priority, nothing changes.",
         gatilho: "Low priority trigger",
         gatilhoDica:
           "Conversations of low priority projects wait when no account is below this usage, and resume on their own when an account has headroom again. With critical sessions on, they also wait whenever regular ones do.",

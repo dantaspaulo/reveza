@@ -172,8 +172,14 @@ export function criarPonte(alvo: AlvoPonte, porta: number, chave: string | null 
     }
 
     if (req.method === "GET") {
-      if (caminho === "/api/ativa") return responder(res, 200, alvo.ativa(consultaDaAtiva(req.url ?? "")));
-      if (caminho === "/api/estado") return responder(res, 200, alvo.estado());
+      // um erro ao montar a resposta vira 500: a exceção no tratador derrubaria o agente inteiro, e cada sessão pergunta
+      // aqui a cada poucos segundos
+      try {
+        if (caminho === "/api/ativa") return responder(res, 200, alvo.ativa(consultaDaAtiva(req.url ?? "")));
+        if (caminho === "/api/estado") return responder(res, 200, alvo.estado());
+      } catch {
+        return responder(res, 500, { ok: false, erro: "erro interno" });
+      }
       return responder(res, 404, { ok: false, erro: "rota desconhecida" });
     }
     if (req.method !== "POST") return responder(res, 405, { ok: false, erro: "método não aceito" });

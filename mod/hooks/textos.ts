@@ -77,12 +77,14 @@ export type Textos = {
     virouComum: string
     resumo: (ligada: boolean, gatilho: number, segurar: boolean, critica: boolean) => string
   }
-  /** A espera pela prioridade baixa do projeto da sessão (0.22.4); o fim dela usa os textos das críticas. */
+  /** A espera pela prioridade baixa do projeto da sessão (0.22.4); a retomada usa o texto das críticas. */
   prioridade: {
     status: (gatilho: number) => string
     recusaPrompt: (gatilho: number) => string
     recusaAcao: (gatilho: number) => string
     comecou: (gatilho: number) => string
+    /** O fim da espera: por folga, ou porque o projeto deixou de ser baixa (não dá para dizer qual). */
+    voltou: string
   }
   toasts: {
     limite: string
@@ -202,6 +204,7 @@ export function textos(i: Idioma = atual): Textos {
           `Reveza: todas as contas passaram de ${gatilho}%. O projeto desta sessão tem prioridade baixa: ela fica em espera e as outras seguem (/reveza critica marca esta).`,
           `Reveza: every account is above ${gatilho}%. This session's project has low priority: it waits and the others run (/reveza critica marks this one).`,
         ),
+      voltou: o('Reveza: esta sessão saiu da espera e voltou.', 'Reveza: this session is off hold and back.'),
     },
     toasts: {
       limite: o(

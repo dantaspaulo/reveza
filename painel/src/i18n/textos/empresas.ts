@@ -126,11 +126,11 @@ export default secao({
         normal: "Normal",
         baixa: "Baixa",
         igual: "Igual ao projeto",
-        dicaAlta: "As conversas deste projeto nunca esperam por causa da prioridade.",
+        dicaAlta: "As conversas deste projeto nunca esperam: nem pela prioridade, nem quando as sessões críticas seguram as comuns.",
         dicaNormal: "As conversas seguem a regra de sempre (e a das sessões críticas, se estiver ligada em Troca automática).",
         dicaBaixa:
           "Quando nenhuma conta tiver folga abaixo do gatilho da prioridade baixa (em Troca automática), as conversas deste projeto esperam primeiro, para sobrar conta para os outros. Continuam sozinhas quando uma conta volta a ter folga.",
-        ondeVale: "A espera vale nas conversas do assistente em que o plugin do Reveza está ligado; uma conversa marcada como crítica não espera.",
+        ondeVale: "A espera vale nas conversas do assistente em que o plugin do Reveza está ligado e que usam as contas do computador (não nas de um projeto com contas separadas); uma conversa marcada como crítica não espera.",
         atras: "Em {computadores}, a prioridade ainda não vale: atualize o Reveza para a {versao} ou mais nova.",
       },
       aviso: {
@@ -514,11 +514,11 @@ export default secao({
         normal: "Normal",
         baixa: "Low",
         igual: "Same as the project",
-        dicaAlta: "This project's conversations never wait because of priority.",
+        dicaAlta: "This project's conversations never wait: not because of priority, nor when critical sessions hold regular ones.",
         dicaNormal: "Conversations follow the usual rule (and the critical sessions one, if it's on in Auto switch).",
         dicaBaixa:
           "When no account has headroom below the low priority trigger (in Auto switch), this project's conversations wait first, so other projects keep an account. They resume on their own when an account has headroom again.",
-        ondeVale: "The wait applies to assistant conversations where the Reveza plugin is on; a conversation marked as critical doesn't wait.",
+        ondeVale: "The wait applies to assistant conversations where the Reveza plugin is on and that use the computer's accounts (not those of a project with separate accounts); a conversation marked as critical doesn't wait.",
         atras: "On {computadores}, priority doesn't apply yet: update Reveza to {versao} or newer.",
       },
       aviso: {

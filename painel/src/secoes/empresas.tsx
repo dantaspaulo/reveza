@@ -433,8 +433,8 @@ export default function Empresas() {
     setApagar(null)
     let recusaConfirmada = false
     let mudou = false
-    // 0.22.4: o cadastro gravou e a prioridade foi recusada: a tela relê (o que gravou aparece) em vez de manter um
-    // rascunho que o banco recusaria pela revisão velha
+    // 0.22.4: o cadastro (ou outra prioridade) gravou e uma prioridade foi recusada: a tela relê (o que gravou aparece) em
+    // vez de manter um rascunho que o banco recusaria pela revisão velha
     let soPrioridadeRecusada = false
     const [ok] = await acao(async () => {
       const passos = planoDeGravar(referencia, lista).map((passo) => {
@@ -459,11 +459,13 @@ export default function Empresas() {
       // 0.22.4: depois do cadastro (o projeto novo já tem id), pela mesma trava
       const prioridades = planoDePrioridade(referencia, lista, criados.current)
       if (prioridades.length) {
+        // cada prioridade grava sozinha: a recusa de uma depois de outra gravada também relê
+        let gravadas = 0
         try {
-          await gravarPrioridades(fonte, prioridades)
+          await gravarPrioridades(fonte, prioridades, () => gravadas++)
         } catch (e) {
           recusaConfirmada = e instanceof ErroPainel && e.recusaConfirmada
-          soPrioridadeRecusada = recusaConfirmada && passos.length > 0
+          soPrioridadeRecusada = recusaConfirmada && (passos.length > 0 || gravadas > 0)
           throw e
         }
       }

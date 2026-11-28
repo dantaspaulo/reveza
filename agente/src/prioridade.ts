@@ -20,6 +20,8 @@ export const GATILHO_PRIORIDADE_MIN = 30;
 export const GATILHO_PRIORIDADE_MAX = 95;
 /** As pastas já classificadas que ficam guardadas até a lista ou os agentes mudarem. */
 const PASTAS_GUARDADAS_MAX = 1000;
+/** Depois deste tempo (segundos), a leitura em voo não segura mais a próxima: duas leituras do minuto. */
+const VOO_MAX_S = 2 * EMPRESAS_LER_S;
 
 export function prioridadeValida(v: unknown): Prioridade | null {
   return v === "alta" || v === "normal" || v === "baixa" ? v : null;
@@ -110,6 +112,9 @@ export class Prioridades {
   private lista: ListaPrioridades = { projetos: [], regras: [] };
   private lidaEm: number | null = null;
   private emVoo: Promise<void> | null = null;
+  /** Quando a leitura em voo começou e o número dela (só a mais nova troca a lista). */
+  private vooEm = 0;
+  private voo = 0;
   private avisouSemFuncao = false;
   private avisouFalha = false;
   private classificar: ((pasta: string) => Prioridade) | null = null;
@@ -128,21 +133,27 @@ export class Prioridades {
   }
 
   /**
-   * Lê a lista se a última leitura passou de um minuto (ou já, com `forcar`). Nunca lança. Com uma leitura em voo, não
-   * começa outra nem espera por ela: uma chamada presa à nuvem não prende quem pede de novo.
+   * Lê a lista se a última leitura passou de um minuto (ou já, com `forcar`). Nunca lança. Com uma leitura em voo há
+   * menos de dois minutos, não começa outra nem espera por ela (quem chama segue na hora). Passado esse teto, a presa é
+   * abandonada (a chamada à nuvem não tem prazo próprio): começa outra, e a resposta atrasada da velha não vale mais.
    */
   async ler(forcar = false): Promise<void> {
     const nuvem = this.d.nuvem();
     if (!nuvem?.prioridades) return;
-    if (this.emVoo) return;
     const t = this.d.relogio.agora();
+    if (this.emVoo && t - this.vooEm < VOO_MAX_S) return;
     if (!forcar && this.lidaEm !== null && t - this.lidaEm < EMPRESAS_LER_S) return;
     this.lidaEm = t;
-    this.emVoo = (async () => {
+    this.vooEm = t;
+    const n = ++this.voo;
+    const leitura = (async () => {
       try {
-        this.trocar(await nuvem.prioridades!());
+        const r = await nuvem.prioridades!();
+        if (n !== this.voo) return;
+        this.trocar(r);
         this.avisouFalha = false;
       } catch (e) {
+        if (n !== this.voo) return;
         if (e instanceof ErroNuvem && (e.codigo === "PGRST202" || e.codigo === "42883")) {
           this.trocar({ projetos: [], regras: [] });
           if (!this.avisouSemFuncao) this.d.log.info("prioridade por projeto: a nuvem ainda não tem a função (atualize a nuvem); ninguém espera por prioridade");
@@ -152,10 +163,11 @@ export class Prioridades {
           this.d.log.erro(`prioridade por projeto: não li a lista da nuvem (${(e as Error).message}); vale a última lida`);
         }
       } finally {
-        this.emVoo = null;
+        if (n === this.voo) this.emVoo = null;
       }
     })();
-    return this.emVoo;
+    this.emVoo = leitura;
+    return leitura;
   }
 
   private trocar(r: RespostaPrioridades): void {

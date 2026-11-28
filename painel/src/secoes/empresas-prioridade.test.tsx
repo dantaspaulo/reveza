@@ -151,6 +151,25 @@ describe("Projetos: prioridade quando as contas estão curtas (0.22.4)", () => {
     expect(opcao("Normal").getAttribute("aria-pressed")).toBe("true")
   })
 
+  it("só prioridades, a primeira grava e a segunda é recusada: a tela lê de novo e não deixa rascunho velho", async () => {
+    const fonte = await montar()
+    const gravadas: string[] = []
+    vi.spyOn(fonte, "salvarPrioridade").mockImplementation(async (id, p) => {
+      if (gravadas.length) throw new ErroPainel("projeto_desconhecido", "projeto desconhecido", true)
+      gravadas.push(id)
+      return FonteDemo.prototype.salvarPrioridade.call(fonte, id, p)
+    })
+    await clicar(opcao("Baixa"))
+    const consultoria = [...tela.querySelectorAll("button")].find((b) => b.textContent?.includes("Consultoria"))
+    if (!consultoria) throw new Error("Consultoria ausente na lista")
+    await clicar(consultoria)
+    await clicar(opcao("Alta"))
+    await clicar(botao("Salvar"))
+    expect(gravadas).toHaveLength(1)
+    // a primeira ficou gravada: a tela relê (sem rascunho com a revisão velha) e mostra o que está na nuvem
+    expect(temSalvar()).toBe(false)
+  })
+
   it("nuvem de antes da 0052: o campo some e nada grava a prioridade", async () => {
     const fonte = await montar((f) => {
       f.dados.empresas.prioridadeNaNuvem = false

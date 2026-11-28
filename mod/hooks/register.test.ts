@@ -1063,6 +1063,8 @@ test('enderecoDaAtiva: consulta só com sessão e pasta, codificada, e sem ela q
   expect(q.get('cwd')).toBe(win)
   expect(enderecoDaAtiva('sessao-teste', `/${'a'.repeat(4095)}`)).toContain('cwd=')
   expect(enderecoDaAtiva('sessao-teste', `/${'ç'.repeat(4000)}`)).toBe('/api/ativa')
+  // o mesmo corte do agente (4096 caracteres da pasta): acima disso o agente ignoraria a consulta
+  expect(enderecoDaAtiva('sessao-teste', `/${'a'.repeat(4096)}`)).toBe('/api/ativa')
 })
 
 test('a leitura da conta em uso manda a sessão e a pasta, e a prova assina só o caminho', async ($, on) => {
@@ -1113,9 +1115,23 @@ test('espera pela prioridade do projeto: textos próprios, e a sessão volta soz
 
   estado.criticas = { segurar: false, gatilho: 60, motivo: 'prioridade' }
   await leAtiva($, relogio, 3)
-  expect(avisos.some(a => a.includes('voltou a ter folga'))).toBe(true)
+  expect(avisos.some(a => a.includes('saiu da espera'))).toBe(true)
   expect(enviados.some(t => t.includes('continue a tarefa'))).toBe(true)
   expect(((await rodar($, 'ls')) as { deny?: string }).deny).toBeUndefined()
+})
+
+test('a espera pela prioridade acaba porque o projeto deixou de ser baixa: o aviso não diz que uma conta voltou', async ($, on) => {
+  const relogio = mock.clock(on)
+  const { estado, avisos } = agente(on)
+  bash(on, { stdout: 'ok' })
+  estado.criticas = { segurar: true, gatilho: 60, motivo: 'prioridade' }
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await leAtiva($, relogio)
+  // o projeto passou a normal e as críticas estão desligadas: o agente responde sem o campo
+  delete estado.criticas
+  await leAtiva($, relogio, 3)
+  expect(avisos.some(a => a.includes('saiu da espera'))).toBe(true)
+  expect(avisos.some(a => a.includes('voltou a ter folga'))).toBe(false)
 })
 
 test('motivo desconhecido vale o das críticas, e a espera que muda de motivo troca o texto', async ($, on) => {

@@ -163,6 +163,37 @@ describe("prioridade: a consulta da ponte", () => {
       s2.closeAllConnections();
     }
   });
+
+  test("um erro do alvo na leitura vira 500 e a ponte segue de pé", async () => {
+    let falhar = true;
+    const alvo = {
+      ativa: () => {
+        if (falhar) throw new TypeError("defeito de teste");
+        return { ok: true };
+      },
+      estado: () => {
+        throw new TypeError("defeito de teste");
+      },
+    } as unknown as Parameters<typeof criarPonte>[0];
+    const srv = criarPonte(alvo, 0, null);
+    await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+    const porta = (srv.address() as { port: number }).port;
+    const s2 = criarPonte(alvo, porta, null);
+    srv.close();
+    await new Promise<void>((ok) => s2.listen(porta, "127.0.0.1", ok));
+    try {
+      // com prazo: sem a proteção, a exceção derruba o tratador e a pergunta fica sem resposta
+      const pedir = async (url: string) =>
+        (await fetch(`http://127.0.0.1:${porta}${url}`, { headers: { "X-Reveza": "1" }, signal: AbortSignal.timeout(3000) })).status;
+      assert.equal(await pedir("/api/ativa?sessao=abc-123&cwd=%2Fhome%2Fx"), 500);
+      assert.equal(await pedir("/api/estado"), 500);
+      falhar = false;
+      assert.equal(await pedir("/api/ativa"), 200, "a ponte segue respondendo");
+    } finally {
+      s2.close();
+      s2.closeAllConnections();
+    }
+  });
 });
 
 let m: Montado;
@@ -283,7 +314,7 @@ describe("prioridade no agente", () => {
     assert.equal(fns("prioridades").length, 1, "a busca seguinte, antes de um minuto, não chama de novo");
   });
 
-  test("a chamada presa na nuvem não prende a busca nem a leitura seguinte", async () => {
+  test("a chamada presa na nuvem não prende a busca; passado o teto, a leitura seguinte não espera por ela", async () => {
     await preparar();
     await ativaEm(m, "A", 10);
     await m.agente.esperar();
@@ -293,7 +324,43 @@ describe("prioridade no agente", () => {
     });
     await m.agente.busca();
     await m.agente.prioridades!.ler(true);
-    assert.equal(chamadas, 1, "com uma em voo, não começa outra");
+    assert.equal(chamadas, 1, "com uma em voo e dentro do teto, não começa outra");
+    await m.relogio.dormir((2 * EMPRESAS_LER_S + 1) * 1000);
+    void m.agente.prioridades!.ler();
+    assert.equal(chamadas, 2, "passado o teto, a presa deixa de segurar a leitura");
+  });
+
+  test("a resposta atrasada de uma leitura abandonada não troca a lista mais nova", async () => {
+    await preparar();
+    await contas(80, 85);
+    let soltarVelha: (r: unknown) => void = () => undefined;
+    const baixa = { projetos: [{ id: P1, nome: "Testes", prioridade: "baixa" }], regras: [{ tipo: "pasta", padrao: "~/teste", empresa: P1 }] };
+    const respostas: Array<() => Promise<unknown>> = [
+      () => new Promise((ok) => (soltarVelha = ok)),
+      () => Promise.resolve({ projetos: [], regras: [] }),
+    ];
+    (m.agente.prioridades as unknown as { d: { nuvem: () => unknown } }).d.nuvem = () => ({ prioridades: () => respostas.shift()!() });
+    void m.agente.prioridades!.ler(true);
+    await m.relogio.dormir((2 * EMPRESAS_LER_S + 1) * 1000);
+    await m.agente.prioridades!.ler();
+    soltarVelha(baixa);
+    await new Promise((ok) => setImmediate(ok));
+    assert.equal(m.agente.prioridades!.vazia(), true, "a velha chegou depois e ficou de fora");
+  });
+
+  test("um erro ao montar a espera da sessão responde como antes, com um registro", async () => {
+    await preparar();
+    await contas(99, 98);
+    Object.assign(e().config, { criticas: true, criticasGatilho: 90 });
+    banco.prioridades = { projetos: [{ id: P1, nome: "Testes", prioridade: "baixa" }], regras: [{ tipo: "pasta", padrao: "~/teste", empresa: P1 }] };
+    await m.agente.prioridades!.ler(true);
+    (m.agente.prioridades as unknown as { de: () => never }).de = () => {
+      throw new TypeError("defeito de teste");
+    };
+    const cwd = path.join(m.c.home, "teste", "x");
+    assert.equal(JSON.stringify(ativa("abc-123", cwd)), JSON.stringify(m.agente.alvoPonte().ativa()));
+    ativa("abc-123", cwd);
+    assert.equal(m.log.linhas.filter((l) => /defeito de teste/.test(l)).length, 1, "o erro registra uma vez");
   });
 
   test("sem nuvem, nada muda", async () => {

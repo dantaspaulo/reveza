@@ -155,6 +155,8 @@ export function deveSegurar(s: { segurar: boolean; critica: boolean; outraConta:
 
 /** A consulta codificada passa disto (pasta muito longa, com acento): vai sem ela, para o pedido caber na ponte. */
 const CONSULTA_MAXIMA = 8192
+/** O mesmo corte do agente (`consultaDaAtiva`): pasta mais longa que isto ele ignora. */
+const PASTA_MAXIMA = 4096
 
 /**
  * O endereço da leitura da conta em uso (0.22.4, prioridade por projeto): com a sessão e a pasta, o agente responde se
@@ -162,7 +164,7 @@ const CONSULTA_MAXIMA = 8192
  * e o agente antigo ignora a consulta. Sem sessão ou pasta, ou longa demais: sem consulta, como antes.
  */
 export function enderecoDaAtiva(sessao: string | null, cwd: string | null): string {
-  if (!sessao || !cwd) return '/api/ativa'
+  if (!sessao || !cwd || cwd.length > PASTA_MAXIMA) return '/api/ativa'
   const consulta = new URLSearchParams({ sessao, cwd }).toString()
   return consulta.length > CONSULTA_MAXIMA ? '/api/ativa' : `/api/ativa?${consulta}`
 }
@@ -371,8 +373,11 @@ export const register: Register = (on, options) => {
   let paradaNaEspera = false
   // por que esta sessão espera (0.22.4): a prioridade baixa do projeto dela, ou as críticas (o de antes)
   let motivo: 'criticas' | 'prioridade' = 'criticas'
+  // o motivo da espera em curso: quando ela acaba, a resposta nova pode já não trazer o motivo (projeto que deixou de
+  // ser baixa), e a espera pela prioridade não acaba só por folga
+  let motivoDaEspera: 'criticas' | 'prioridade' = 'criticas'
   const segurando = () => deveSegurar({ segurar, critica, outraConta, foraDoAr })
-  /** Os textos da espera pelo motivo; o fim da espera (voltou, retomada) é o mesmo nos dois. */
+  /** Os textos da espera pelo motivo; a retomada é a mesma nos dois, o aviso de volta muda pelo motivo da espera. */
   const textosDaEspera = () => (motivo === 'prioridade' ? textos().prioridade : textos().criticas)
 
   /** A marca desta sessão no agente: lê (critica undefined) ou grava. null: o agente não respondeu. */
@@ -492,9 +497,10 @@ export const register: Register = (on, options) => {
 
         // sessões críticas: a espera desta sessão começou ou acabou
         const segurandoAgora = segurando()
+        if (segurandoAgora) motivoDaEspera = motivo
         if (segurandoAgora && !segurandoAntes) $.ui.toast(textosDaEspera().comecou(gatilho))
         if (!segurandoAgora && segurandoAntes) {
-          $.ui.toast(textos().criticas.voltou)
+          $.ui.toast(motivoDaEspera === 'prioridade' ? textos().prioridade.voltou : textos().criticas.voltou)
           if (paradaNaEspera) {
             paradaNaEspera = false
             retomando = true

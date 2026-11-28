@@ -1482,14 +1482,24 @@ export class Agente {
     const pr = this.prioridades;
     if (!consulta || !pr || pr.vazia()) return situacaoCriticas(this.estado, t);
     const k = this.estado.config;
-    return esperaPorPrioridade(pr.de(consulta.cwd), {
-      criticas: k.criticas === true,
-      gatilhoCriticas: gatilhoValido(k.criticasGatilho) ?? GATILHO_CRITICAS_PADRAO,
-      gatilhoPrioridade: gatilhoPrioridade(k.prioridadeGatilho),
-      folgaAbaixo: (x) => folgaAbaixo(this.estado, t, x),
-      marcada: sessaoCritica(this.estado, consulta.sessao),
-    });
+    try {
+      return esperaPorPrioridade(pr.de(consulta.cwd), {
+        criticas: k.criticas === true,
+        gatilhoCriticas: gatilhoValido(k.criticasGatilho) ?? GATILHO_CRITICAS_PADRAO,
+        gatilhoPrioridade: gatilhoPrioridade(k.prioridadeGatilho),
+        folgaAbaixo: (x) => folgaAbaixo(this.estado, t, x),
+        marcada: sessaoCritica(this.estado, consulta.sessao),
+      });
+    } catch (e) {
+      // a leitura da conta em uso nunca cai por causa da prioridade: a sessão recebe a resposta de antes
+      if (!this.avisouErroPrioridade) this.d.log.erro(`prioridade por projeto: ${(e as Error).message}; a sessão recebe a resposta de antes`);
+      this.avisouErroPrioridade = true;
+      return situacaoCriticas(this.estado, t);
+    }
   }
+
+  /** O erro ao montar a espera pela prioridade já foi registrado (uma vez por vida do serviço). */
+  private avisouErroPrioridade = false;
 
   /** Se as sessões comuns estavam em espera na última volta (null: ainda não olhado desde que o agente subiu). */
   private segurandoComuns: boolean | null = null;
