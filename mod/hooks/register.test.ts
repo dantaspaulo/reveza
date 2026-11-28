@@ -5,6 +5,7 @@ import {
   aguardarMs,
   ambienteCritico,
   deveSegurar,
+  enderecoDaAtiva,
   entradaDaSessao,
   rotinaDaSessao,
   trilhaDaSessao,
@@ -22,7 +23,11 @@ import {
 function agente(on: On, instalacao?: string) {
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 'sessao-teste' }))
-  on('session.cwd', () => ({ value: '/tmp/projeto' }))
+  // a pasta da sessão (null: o host não responde)
+  on('session.cwd', () => {
+    if (estado.cwd === null) throw new Error('sem pasta')
+    return { value: estado.cwd }
+  })
   on('session.surfaces', () => ({ value: ['terminal' as const] }))
   on('command.register', () => ({ value: undefined }) as never)
   const status: (string | undefined)[] = []
@@ -33,7 +38,8 @@ function agente(on: On, instalacao?: string) {
   on('classic.StopFailure', () => ({}) as never)
   on('turn.start', ($, e) => ({ turnId: e.turnId }))
   on('turn.complete', ($, e) => ({ text: e.answer }))
-  const recebidos: { url: string; corpo: Record<string, unknown> | null; metodo: string; cabecalhos: Record<string, string> }[] = []
+  // `url` sem a consulta (`?...`), que fica em `consulta` (null: o pedido foi sem ela)
+  const recebidos: { url: string; consulta: string | null; corpo: Record<string, unknown> | null; metodo: string; cabecalhos: Record<string, string> }[] = []
   const estado = {
     versao: 3,
     email: 'a@exemplo.com',
@@ -53,9 +59,10 @@ function agente(on: On, instalacao?: string) {
     // o REVEZA_TRILHA da sessão (a empresa separada em que o lançador a abriu)
     trilha: undefined as string | undefined,
     // sessões críticas: o que /api/ativa manda (undefined: função desligada), a marca guardada e o REVEZA_CRITICA
-    criticas: undefined as { segurar: boolean; gatilho: number } | undefined,
+    criticas: undefined as { segurar: boolean; gatilho: number; motivo?: string } | undefined,
     marcada: false,
     ambienteCritica: undefined as string | undefined,
+    cwd: '/tmp/projeto' as string | null,
   }
   const perfis: { auth: string | undefined; cabecalhos: Record<string, string> }[] = []
   on('http.fetch', async ($, e) => {
@@ -66,16 +73,19 @@ function agente(on: On, instalacao?: string) {
     }
     if (estado.foraDoAr) throw new Error('ECONNREFUSED')
     const corpo = e.init?.body ? (JSON.parse(e.init.body) as Record<string, unknown>) : null
+    const q = e.url.indexOf('?')
+    const url = q < 0 ? e.url : e.url.slice(0, q)
     recebidos.push({
-      url: e.url,
+      url,
+      consulta: q < 0 ? null : e.url.slice(q + 1),
       corpo,
       metodo: e.init?.method ?? 'GET',
       cabecalhos: (e.init?.headers ?? {}) as Record<string, string>,
     })
     let resposta: unknown = { ok: true }
-    if (e.url.endsWith('/api/ativa') || e.url.endsWith('/api/trilha/ativa'))
+    if (url.endsWith('/api/ativa') || url.endsWith('/api/trilha/ativa'))
       resposta = { slug: 'a', email: estado.email, versao: estado.versao, trocadaEm: 0, enxugar: estado.enxugar, ...(estado.criticas ? { criticas: estado.criticas } : {}) }
-    if (e.url.endsWith('/api/critica')) {
+    if (url.endsWith('/api/critica')) {
       if (typeof corpo?.critica === 'boolean') estado.marcada = corpo.critica
       resposta = { ok: true, critica: estado.marcada }
     }
@@ -1036,4 +1046,119 @@ test('/reveza mostra as sessões críticas quando o agente manda', () => {
     true,
   )
   expect(texto).toContain('Sessões críticas: ligadas, gatilho em 75% (agora só as críticas seguem). Esta sessão: crítica')
+})
+
+// Prioridade por projeto (0.22.4): o mod manda a sessão e a pasta na leitura da conta em uso, e o agente diz se esta
+// sessão espera e por quê (`motivo`). Agente antigo ignora a consulta e responde como antes.
+test('enderecoDaAtiva: consulta só com sessão e pasta, codificada, e sem ela quando ficaria longa demais', () => {
+  expect(enderecoDaAtiva(null, '/tmp')).toBe('/api/ativa')
+  expect(enderecoDaAtiva('sessao-teste', null)).toBe('/api/ativa')
+  expect(enderecoDaAtiva('', '/tmp')).toBe('/api/ativa')
+  expect(enderecoDaAtiva('sessao-teste', '')).toBe('/api/ativa')
+  const win = 'C:\\Users\\Ana Maria\\Projetos & Cia+1\\ação#1?x=2%20'
+  const e = enderecoDaAtiva('sessao-teste', win)
+  expect(e.startsWith('/api/ativa?')).toBe(true)
+  const q = new URLSearchParams(e.slice(e.indexOf('?') + 1))
+  expect(q.get('sessao')).toBe('sessao-teste')
+  expect(q.get('cwd')).toBe(win)
+  expect(enderecoDaAtiva('sessao-teste', `/${'a'.repeat(4095)}`)).toContain('cwd=')
+  expect(enderecoDaAtiva('sessao-teste', `/${'ç'.repeat(4000)}`)).toBe('/api/ativa')
+})
+
+test('a leitura da conta em uso manda a sessão e a pasta, e a prova assina só o caminho', async ($, on) => {
+  const relogio = mock.clock(on)
+  const { recebidos } = agente(on)
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await leAtiva($, relogio, 2)
+  const r = recebidos.find(x => x.url.endsWith('/api/ativa'))
+  const q = new URLSearchParams(r?.consulta ?? '')
+  expect(q.get('sessao')).toBe('sessao-teste')
+  expect(q.get('cwd')).toBe('/tmp/projeto')
+  const c = r?.cabecalhos ?? {}
+  expect(c['X-Reveza-Prova']).toBe(await hmacHex('c'.repeat(64), `GET\n/api/ativa\n${c['X-Reveza-Tempo']}\n${c['X-Reveza-Nonce']}`))
+})
+
+test('sem a pasta da sessão, a leitura vai sem consulta e o agente não fica fora do ar', async ($, on) => {
+  const relogio = mock.clock(on)
+  const { recebidos, estado, status } = agente(on)
+  estado.cwd = null
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await leAtiva($, relogio, 2)
+  const r = recebidos.filter(x => x.url.endsWith('/api/ativa'))
+  expect(r.length > 0).toBe(true)
+  expect(r.every(x => x.consulta === null)).toBe(true)
+  expect(status.at(-1)).toContain('conta a')
+})
+
+test('espera pela prioridade do projeto: textos próprios, e a sessão volta sozinha quando há folga', async ($, on) => {
+  const relogio = mock.clock(on)
+  const { estado, avisos, status } = agente(on)
+  const enviados: string[] = []
+  on('prompt.submit', ($, e) => (enviados.push(e.text), { text: e.text }))
+  bash(on, { stdout: 'ok' })
+  estado.criticas = { segurar: true, gatilho: 60, motivo: 'prioridade' }
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await leAtiva($, relogio)
+  expect(avisos.some(a => a.includes('prioridade baixa') && a.includes('60%'))).toBe(true)
+  expect(status.at(-1)).toContain('prioridade baixa')
+
+  const p = (await $.prompt.submit({ text: 'faz mais uma coisa' } as never)) as { drop?: string }
+  expect(p.drop).toContain('prioridade baixa')
+  expect(p.drop).toContain('/reveza critica')
+  expect(enviados).toHaveLength(0)
+
+  const r = (await rodar($, 'ls')) as { deny?: string }
+  expect(r.deny).toContain('Pare agora')
+  expect(r.deny).toContain('prioridade baixa')
+
+  estado.criticas = { segurar: false, gatilho: 60, motivo: 'prioridade' }
+  await leAtiva($, relogio, 3)
+  expect(avisos.some(a => a.includes('voltou a ter folga'))).toBe(true)
+  expect(enviados.some(t => t.includes('continue a tarefa'))).toBe(true)
+  expect(((await rodar($, 'ls')) as { deny?: string }).deny).toBeUndefined()
+})
+
+test('motivo desconhecido vale o das críticas, e a espera que muda de motivo troca o texto', async ($, on) => {
+  const relogio = mock.clock(on)
+  const { estado, status } = agente(on)
+  bash(on, { stdout: 'ok' })
+  estado.criticas = { segurar: true, gatilho: 75, motivo: 'outro' }
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await leAtiva($, relogio)
+  expect(status.at(-1)).toContain('só as sessões críticas seguem')
+  expect(((await rodar($, 'ls')) as { deny?: string }).deny).toContain('sessões críticas')
+
+  estado.criticas = { segurar: true, gatilho: 60, motivo: 'prioridade' }
+  await leAtiva($, relogio, 2)
+  expect(status.at(-1)).toContain('prioridade baixa')
+  expect(((await $.prompt.submit({ text: 'oi' } as never)) as { drop?: string }).drop).toContain('prioridade baixa')
+
+  estado.criticas = { segurar: true, gatilho: 75 }
+  await leAtiva($, relogio, 2)
+  expect(status.at(-1)).toContain('só as sessões críticas seguem')
+  expect(((await rodar($, 'ls')) as { deny?: string }).deny).toContain('sessões críticas')
+})
+
+test('sessão crítica (REVEZA_CRITICA=1) num projeto de prioridade baixa segue', async ($, on) => {
+  const relogio = mock.clock(on)
+  const { estado } = agente(on)
+  bash(on, { stdout: 'ok' })
+  estado.criticas = { segurar: true, gatilho: 60, motivo: 'prioridade' }
+  estado.ambienteCritica = '1'
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await leAtiva($, relogio)
+  expect(((await rodar($, 'ls')) as { deny?: string }).deny).toBeUndefined()
+})
+
+test('espera pela prioridade em inglês', async ($, on) => {
+  const relogio = mock.clock(on)
+  const { estado, avisos, status } = agente(on, JSON.stringify({ idioma: 'en' }))
+  bash(on, { stdout: 'ok' })
+  estado.criticas = { segurar: true, gatilho: 60, motivo: 'prioridade' }
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await leAtiva($, relogio)
+  expect(avisos.some(a => a.includes('low priority'))).toBe(true)
+  expect(status.at(-1)).toContain('low priority')
+  expect(((await $.prompt.submit({ text: 'hi' } as never)) as { drop?: string }).drop).toContain('low priority')
+  expect(((await rodar($, 'ls')) as { deny?: string }).deny).toContain('low priority')
 })

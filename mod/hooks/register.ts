@@ -126,8 +126,11 @@ export type Ativa = {
   versao: number
   trocadaEm: number
   enxugar?: boolean
-  /** Sessões críticas (0.15.0): vem só com a função ligada no agente. */
-  criticas?: { segurar?: boolean; gatilho?: number }
+  /**
+   * Sessões críticas (0.15.0): vem só com a função ligada no agente. `motivo` (0.22.4): `prioridade` quando esta sessão
+   * espera porque o projeto dela tem prioridade baixa; sem ele (agente antigo) ou outro valor, a espera é a das críticas.
+   */
+  criticas?: { segurar?: boolean; gatilho?: number; motivo?: string }
 }
 type Janela = { tipo: string; rotulo?: string; pct: number | null; resetEm: number | null }
 type Conta = { email: string; org: string | null; estado: string; janelas: Janela[] }
@@ -148,6 +151,20 @@ export type Estado = {
  */
 export function deveSegurar(s: { segurar: boolean; critica: boolean; outraConta: boolean; foraDoAr: boolean }): boolean {
   return s.segurar && !s.critica && !s.outraConta && !s.foraDoAr
+}
+
+/** A consulta codificada passa disto (pasta muito longa, com acento): vai sem ela, para o pedido caber na ponte. */
+const CONSULTA_MAXIMA = 8192
+
+/**
+ * O endereço da leitura da conta em uso (0.22.4, prioridade por projeto): com a sessão e a pasta, o agente responde se
+ * esta sessão espera pela prioridade do projeto dela. A prova assina só `/api/ativa` (a ponte confere sem a consulta),
+ * e o agente antigo ignora a consulta. Sem sessão ou pasta, ou longa demais: sem consulta, como antes.
+ */
+export function enderecoDaAtiva(sessao: string | null, cwd: string | null): string {
+  if (!sessao || !cwd) return '/api/ativa'
+  const consulta = new URLSearchParams({ sessao, cwd }).toString()
+  return consulta.length > CONSULTA_MAXIMA ? '/api/ativa' : `/api/ativa?${consulta}`
 }
 
 /** `/reveza critica` (com ou sem acento, ou em inglês) marca ou desmarca esta sessão. */
@@ -352,7 +369,11 @@ export const register: Register = (on, options) => {
   let segurar = false
   let gatilho = 75
   let paradaNaEspera = false
+  // por que esta sessão espera (0.22.4): a prioridade baixa do projeto dela, ou as críticas (o de antes)
+  let motivo: 'criticas' | 'prioridade' = 'criticas'
   const segurando = () => deveSegurar({ segurar, critica, outraConta, foraDoAr })
+  /** Os textos da espera pelo motivo; o fim da espera (voltou, retomada) é o mesmo nos dois. */
+  const textosDaEspera = () => (motivo === 'prioridade' ? textos().prioridade : textos().criticas)
 
   /** A marca desta sessão no agente: lê (critica undefined) ou grava. null: o agente não respondeu. */
   async function marcaNoAgente(buscar: (url: string, init: HttpInit) => Promise<HttpResponse>, nova?: boolean): Promise<boolean | null> {
@@ -389,7 +410,7 @@ export const register: Register = (on, options) => {
     const x = textos()
     if (foraDoAr) return x.agenteForaDoAr
     if (outraConta) return x.contaOutra
-    if (segurando()) return x.criticas.status(gatilho)
+    if (segurando()) return textosDaEspera().status(gatilho)
     if (!email) return undefined
     const conta = x.contaEmUso(email.split('@')[0]!, cinco)
     return critica ? `${conta} · ${x.criticas.marca}` : conta
@@ -400,6 +421,7 @@ export const register: Register = (on, options) => {
     enxugar = a.enxugar === true
     segurar = a.criticas?.segurar === true
     if (typeof a.criticas?.gatilho === 'number') gatilho = a.criticas.gatilho
+    motivo = a.criticas?.motivo === 'prioridade' ? 'prioridade' : 'criticas'
     const mudou = versao !== null && a.versao !== versao && !!a.email && a.email !== email
     versao = a.versao
     email = a.email
@@ -449,8 +471,13 @@ export const register: Register = (on, options) => {
             }
           }
           if (!lida) {
+            // a pasta vai na consulta (prioridade por projeto); a prova assina só o caminho, como a ponte confere. Falha
+            // ao ler a pasta (de qualquer jeito) não pode virar "agente fora do ar": vai sem a consulta
+            const cwd = await Promise.resolve()
+              .then(() => $.session.cwd())
+              .catch(() => null)
             const p = await pedido('GET', '/api/ativa')
-            const r = await $.http.fetch(`${BASE}/api/ativa`, p.init)
+            const r = await $.http.fetch(`${BASE}${enderecoDaAtiva(sessao, cwd)}`, p.init)
             ativa = (await doAgente(r, p.nonce)) ? lerJson<Ativa>(r) : null
           }
           foraDoAr = false
@@ -465,7 +492,7 @@ export const register: Register = (on, options) => {
 
         // sessões críticas: a espera desta sessão começou ou acabou
         const segurandoAgora = segurando()
-        if (segurandoAgora && !segurandoAntes) $.ui.toast(textos().criticas.comecou(gatilho))
+        if (segurandoAgora && !segurandoAntes) $.ui.toast(textosDaEspera().comecou(gatilho))
         if (!segurandoAgora && segurandoAntes) {
           $.ui.toast(textos().criticas.voltou)
           if (paradaNaEspera) {
@@ -748,14 +775,14 @@ export const register: Register = (on, options) => {
     if (!segurando() || e.command) return next(e)
     // o "continue" do próprio Reveza (a volta do limite) recusado aqui fica para quando a espera acabar
     if (e.origin?.kind === 'plugin') paradaNaEspera = true
-    return { drop: textos().criticas.recusaPrompt(gatilho) }
+    return { drop: textosDaEspera().recusaPrompt(gatilho) }
   })
 
   // ...e a ação dela é recusada com o pedido de parar; quando a espera acaba, ela continua sozinha
   on('tool.call', ($, e, next) => {
     if (!segurando()) return next(e)
     paradaNaEspera = true
-    return { deny: textos().criticas.recusaAcao(gatilho) }
+    return { deny: textosDaEspera().recusaAcao(gatilho) }
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {

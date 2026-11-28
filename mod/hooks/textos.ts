@@ -77,6 +77,13 @@ export type Textos = {
     virouComum: string
     resumo: (ligada: boolean, gatilho: number, segurar: boolean, critica: boolean) => string
   }
+  /** A espera pela prioridade baixa do projeto da sessão (0.22.4); o fim dela usa os textos das críticas. */
+  prioridade: {
+    status: (gatilho: number) => string
+    recusaPrompt: (gatilho: number) => string
+    recusaAcao: (gatilho: number) => string
+    comecou: (gatilho: number) => string
+  }
   toasts: {
     limite: string
     contexto: string
@@ -173,6 +180,28 @@ export function textos(i: Idioma = atual): Textos {
               `Sessões críticas: desligadas (o painel liga, em Troca automática). Esta sessão: ${critica ? 'crítica' : 'comum'}.`,
               `Critical sessions: off (turn them on in the panel, under Automatic switching). This session: ${critica ? 'critical' : 'regular'}.`,
             ),
+    },
+    prioridade: {
+      status: gatilho =>
+        o(
+          `Reveza: em espera (contas acima de ${gatilho}%, projeto de prioridade baixa)`,
+          `Reveza: on hold (accounts above ${gatilho}%, low priority project)`,
+        ),
+      recusaPrompt: gatilho =>
+        o(
+          `Reveza: todas as contas passaram de ${gatilho}% e as sessões dos projetos de prioridade baixa esperam primeiro, para sobrar folga aos outros. Esta sessão espera até uma conta ter folga e volta sozinha; mande de novo depois. Para esta seguir, /reveza critica.`,
+          `Reveza: every account is above ${gatilho}% and sessions of low priority projects wait first, so the others keep some headroom. This session waits until an account has headroom and comes back on its own; send it again then. To keep this one going, /reveza critica.`,
+        ),
+      recusaAcao: gatilho =>
+        o(
+          `O Reveza pôs esta sessão em espera: todas as contas passaram de ${gatilho}% e o projeto dela tem prioridade baixa, então o que sobra fica para os outros projetos. Pare agora, sem tentar outra ferramenta, e diga em uma linha onde parou. A sessão continua sozinha quando uma conta tiver folga.`,
+          `Reveza put this session on hold: every account is above ${gatilho}% and its project has low priority, so what is left is kept for the other projects. Stop now, without trying another tool, and say in one line where you stopped. The session continues on its own when an account has headroom.`,
+        ),
+      comecou: gatilho =>
+        o(
+          `Reveza: todas as contas passaram de ${gatilho}%. O projeto desta sessão tem prioridade baixa: ela fica em espera e as outras seguem (/reveza critica marca esta).`,
+          `Reveza: every account is above ${gatilho}%. This session's project has low priority: it waits and the others run (/reveza critica marks this one).`,
+        ),
     },
     toasts: {
       limite: o(
