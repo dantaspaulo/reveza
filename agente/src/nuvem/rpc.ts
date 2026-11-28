@@ -26,6 +26,8 @@ import {
   type SecaoNuvem,
   type RegraEmpresa,
   type RespostaEmpresas,
+  type ProjetoPrioridade,
+  type RespostaPrioridades,
   type TrilhaNuvem,
 } from "./tipos.js";
 
@@ -102,6 +104,16 @@ function envelopeDe(v: unknown): EnvelopeChave | null {
   const efemera = chavePublicaValida(e.efemera);
   if (!efemera || typeof e.iv !== "string" || typeof e.cifrado !== "string") return null;
   return { efemera, iv: e.iv, cifrado: e.cifrado };
+}
+
+/** As regras de pasta como a nuvem manda (agente_empresas e agente_prioridades): fora do formato, fica de fora. */
+function regrasDe(v: unknown): RegraEmpresa[] {
+  return (Array.isArray(v) ? v : []).flatMap((w): RegraEmpresa[] => {
+    const x = w as Record<string, unknown> | null;
+    const empresa = typeof x?.empresa === "string" && UUID.test(x.empresa) ? x.empresa : null;
+    const tipo = x?.tipo === "pasta" || x?.tipo === "titulo" || x?.tipo === "secao" ? x.tipo : null;
+    return empresa && tipo && typeof x?.padrao === "string" ? [{ tipo, padrao: x.padrao.slice(0, 300), empresa }] : [];
+  });
 }
 
 const ESTADOS_RECEBER = new Set(["sem_pedido", "esperando", "entregue", "recusado", "vencido", "lido"]);
@@ -220,13 +232,18 @@ export class NuvemRpc implements Nuvem {
       const contas = (Array.isArray(e.contas) ? e.contas : []).flatMap((c) => uuid(c) ?? []).slice(0, 50);
       return [{ id, nome, estrita: true, contas }];
     });
-    const regras = (Array.isArray(r.regras) ? r.regras : []).flatMap((v): RegraEmpresa[] => {
-      const x = v as Record<string, unknown> | null;
-      const empresa = uuid(x?.empresa);
-      const tipo = x?.tipo === "pasta" || x?.tipo === "titulo" || x?.tipo === "secao" ? x.tipo : null;
-      return empresa && tipo && typeof x?.padrao === "string" ? [{ tipo, padrao: x.padrao.slice(0, 300), empresa }] : [];
+    return { empresas, regras: regrasDe(r.regras) };
+  }
+
+  async prioridades(): Promise<RespostaPrioridades> {
+    const r = await this.chamar("agente_prioridades", {});
+    const projetos = (Array.isArray(r.projetos) ? r.projetos : []).flatMap((v): ProjetoPrioridade[] => {
+      const e = v as Record<string, unknown> | null;
+      const id = typeof e?.id === "string" && UUID.test(e.id) ? e.id : null;
+      const prioridade = e?.prioridade === "alta" || e?.prioridade === "normal" || e?.prioridade === "baixa" ? e.prioridade : null;
+      return id && prioridade ? [{ id, nome: String(e?.nome ?? "").slice(0, 80), prioridade }] : [];
     });
-    return { empresas, regras };
+    return { projetos: projetos.slice(0, 1000), regras: regrasDe(r.regras) };
   }
 
   async segurarPrincipal(empresas: string[]): Promise<{ ok: boolean; segura: boolean; unidades: string[]; conta?: string }> {

@@ -104,6 +104,11 @@ export interface ConfigLocal {
   aproveitarVencer: boolean;
   /** O prazo dessa renovação, em horas (12 a 168). */
   aproveitarHoras: number;
+  /**
+   * Prioridade por projeto (0.22.4, prioridade.ts): sem conta com folga abaixo deste gatilho, em % (30 a 95), as sessões
+   * de projeto baixa esperam. Os projetos e a prioridade deles vêm da nuvem; sem nuvem, não há projetos.
+   */
+  prioridadeGatilho: number;
 }
 
 export interface PontoHistorico {
@@ -221,6 +226,7 @@ export const CONFIG_INICIAL: ConfigLocal = {
   criticasGatilho: 75,
   aproveitarVencer: false,
   aproveitarHoras: 48,
+  prioridadeGatilho: 75,
 };
 
 export function estadoInicial(): EstadoLocal {

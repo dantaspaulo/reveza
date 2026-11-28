@@ -21,7 +21,8 @@ import { PRINCIPAL } from "./credenciais/tipos.js";
 import { CredenciaisSombra } from "./credenciais/sombra.js";
 import type { Credenciais } from "./credenciais/tipos.js";
 import { agendarRodizio, candidata, decidir, esgotada, gatilhoDeTroca, horasDoAproveitar, pctEfetivo, sorteioReal } from "./decisao.js";
-import { gatilhoValido, lembrarCritica, marcarCritica, sessaoCritica, sessaoValida, situacaoCriticas } from "./criticas.js";
+import { folgaAbaixo, GATILHO_CRITICAS_PADRAO, gatilhoValido, lembrarCritica, marcarCritica, sessaoCritica, sessaoValida, situacaoCriticas } from "./criticas.js";
+import { esperaPorPrioridade, gatilhoPrioridade, Prioridades } from "./prioridade.js";
 import { carregarEstadoDoAgente, salvarCopiaBoa, salvarEstado, type ContaLocal, type EstadoLocal, type ItemFila, type Modo, type Recuperacao, type UltimaAtualizacaoAssistente } from "./estado.js";
 import { idiomaAtual, t, t as t_ } from "./i18n.js";
 import { aplicarAutoUpdater, ASSISTENTE_CONFERIR_S, autoDesligado, erroDoUpdate, modoAssistente, type ModoAssistente } from "./assistente.js";
@@ -29,7 +30,7 @@ import { conferirCodigo, entregarChave, impressaoDaChave, LIGACAO_DUPLA } from "
 import { Logins, EMAIL_VALIDO, type Login } from "./logins.js";
 import { ErroNuvem, TIPOS_EVENTO_NUVEM, type Atribuicao, type ComandoNuvem, type JanelaNuvem, type Nuvem, type PedidoLigacao, type PontoNuvem } from "./nuvem/tipos.js";
 import { PosseCofre } from "./posse.js";
-import { chaveDaPonte, criarPonte, type Resposta } from "./ponte.js";
+import { chaveDaPonte, criarPonte, type ConsultaAtiva, type Resposta } from "./ponte.js";
 import { Contador } from "./registro/contador.js";
 import { Pastas, pastaNaNuvem, relativaAPessoal } from "./registro/pasta.js";
 import { ERRO_LOGIN_MORTO, rotinaValida, Trocador } from "./troca.js";
@@ -270,6 +271,8 @@ export class Agente {
   ultimaBuscaMs: number | null = null;
   /** As trilhas das empresas separadas (0.18.0); só com nuvem. */
   trilhas: Trilhas | null = null;
+  /** A prioridade de cada projeto deste computador (0.22.4); só com nuvem. */
+  prioridades: Prioridades | null = null;
   /** A pasta de cada cwd como a nuvem guarda (o contador e as trilhas usam a mesma). */
   private pastas: Pastas;
   private agentesConvertidos: { de: AgenteOpenBot[]; lista: AgentePasta[] } | null = null;
@@ -395,6 +398,13 @@ export class Agente {
           const c = this.estado.contas[id];
           if (c) await this.informarLogin(c);
         },
+      });
+      this.prioridades = new Prioridades({
+        nuvem: () => this.d.nuvem ?? null,
+        relogio: d.relogio,
+        log: d.log,
+        agentes: () => this.agentesNaNuvem(),
+        pastaDe: (cwd) => this.pastas.de(cwd),
       });
     }
   }
@@ -672,6 +682,7 @@ export class Agente {
         }
         this.trocador.registrarHistorico(t);
         this.vigiarCriticas(t);
+        this.vigiarPrioridade(t);
         this.retomarAdiadas();
         this.retomarNaVolta(t);
         if (!this.comNuvem && this.estado.config.modo === "rodizio" && !this.estado.proximoRodizioEm) {
@@ -1266,6 +1277,9 @@ export class Agente {
         this.trilhas.ligadas = r.trilhas === true;
         await this.trilhas.busca().catch((e: Error) => this.d.log.erro(`trilhas: ${e.message}`));
       }
+      // a prioridade por projeto (0.22.4): no máximo a cada minuto, solta (a chamada à nuvem não tem prazo próprio e não
+      // pode segurar a busca); a falha vale a última lista
+      if (this.prioridades) this.fundo(this.prioridades.ler());
       for (const cmd of r.comandos) await this.comando(cmd.id);
       await this.vigiarLigacoes(r.ligacoes ?? []);
       if (!this.d.sombra) await this.esquecerRemovidas();
@@ -1425,6 +1439,56 @@ export class Agente {
     else if (!("aproveitar_vencer" in cfg)) k.aproveitarVencer = false;
     if (!("aproveitar_horas" in cfg)) k.aproveitarHoras = 48;
     else k.aproveitarHoras = horasDoAproveitar(cfg.aproveitar_horas) ?? k.aproveitarHoras;
+    // prioridade por projeto (0.22.4): ausente (nuvem antes da 0052) ou gravado por fora: o de fábrica
+    k.prioridadeGatilho = gatilhoPrioridade(cfg.prioridade_gatilho);
+  }
+
+  /** Se as sessões de projeto baixa estavam em espera pelo gatilho B na última volta (null: ainda não olhado). */
+  private segurandoBaixa: boolean | null = null;
+
+  /**
+   * Prioridade por projeto (prioridade.ts): a espera das sessões de projeto baixa pelo gatilho B começa ou acaba. Só com
+   * algum projeto baixa neste computador; a espera pelo gatilho das críticas já tem o evento delas.
+   */
+  vigiarPrioridade(t: number): void {
+    const b = gatilhoPrioridade(this.estado.config.prioridadeGatilho);
+    const segurar = this.prioridades?.temBaixa() === true && !folgaAbaixo(this.estado, t, b);
+    const antes = this.segurandoBaixa;
+    this.segurandoBaixa = segurar;
+    if (antes === null ? !segurar : antes === segurar) return;
+    if (segurar) {
+      this.trocador.evento(
+        "aviso",
+        t_(
+          `Nenhuma conta com folga abaixo de ${b}%: as sessões dos projetos de prioridade baixa ficam em espera.`,
+          `No account has headroom below ${b}%: sessions of low priority projects are on hold.`,
+        ),
+        { prioridade: "segurando", gatilho: b },
+      );
+    } else {
+      this.registrarEvento(
+        "info",
+        t_("As sessões dos projetos de prioridade baixa voltaram.", "Sessions of low priority projects are back."),
+        { prioridade: "liberadas" },
+      );
+    }
+  }
+
+  /**
+   * O campo `criticas` da resposta à sessão que perguntou com a pasta dela (0.22.4). Sem a consulta, sem a lista ou com
+   * a lista vazia: o de antes (a situação das críticas, só com elas ligadas).
+   */
+  private criticasDaSessao(consulta: ConsultaAtiva | null, t: number) {
+    const pr = this.prioridades;
+    if (!consulta || !pr || pr.vazia()) return situacaoCriticas(this.estado, t);
+    const k = this.estado.config;
+    return esperaPorPrioridade(pr.de(consulta.cwd), {
+      criticas: k.criticas === true,
+      gatilhoCriticas: gatilhoValido(k.criticasGatilho) ?? GATILHO_CRITICAS_PADRAO,
+      gatilhoPrioridade: gatilhoPrioridade(k.prioridadeGatilho),
+      folgaAbaixo: (x) => folgaAbaixo(this.estado, t, x),
+      marcada: sessaoCritica(this.estado, consulta.sessao),
+    });
   }
 
   /** Se as sessões comuns estavam em espera na última volta (null: ainda não olhado desde que o agente subiu). */
@@ -2938,11 +3002,12 @@ export class Agente {
 
   alvoPonte() {
     return {
-      ativa: () => {
+      ativa: (consulta?: ConsultaAtiva | null) => {
         const e = this.estado;
         const c = e.ativa ? e.contas[e.ativa] : undefined;
-        // `criticas`: só com a função ligada (o mod antigo ignora o campo)
-        const criticas = situacaoCriticas(e, this.d.relogio.agora());
+        // `criticas`: só com a função ligada (o mod antigo ignora o campo), ou a espera da sessão pela prioridade do
+        // projeto dela quando ela manda a pasta (0.22.4)
+        const criticas = this.criticasDaSessao(consulta ?? null, this.d.relogio.agora());
         return {
           slug: e.ativa,
           email: c?.email ?? null,

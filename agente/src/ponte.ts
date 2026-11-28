@@ -61,8 +61,30 @@ export interface Resposta {
   corpo: unknown;
 }
 
+/** A sessão e a pasta que o mod manda na leitura da conta em uso (0.22.4, prioridade por projeto). */
+export interface ConsultaAtiva {
+  sessao: string;
+  cwd: string;
+}
+
+/**
+ * A consulta de `/api/ativa?sessao=&cwd=`: sessão no formato do mod e caminho absoluto (barra ou letra de disco), até
+ * 4096, sem caractere de controle. Fora disso, null, e a resposta é a de antes: nunca 400 aqui, para não derrubar o mod.
+ */
+export function consultaDaAtiva(url: string): ConsultaAtiva | null {
+  const i = url.indexOf("?");
+  if (i < 0) return null;
+  const q = new URLSearchParams(url.slice(i + 1));
+  const sessao = q.get("sessao");
+  const cwd = q.get("cwd");
+  if (!sessao || !/^[A-Za-z0-9_-]{4,80}$/.test(sessao)) return null;
+  if (!cwd || cwd.length > 4096 || /[\u0000-\u001f\u007f�]/.test(cwd) || !/^(\/|[A-Za-z]:[\\/])/.test(cwd)) return null;
+  return { sessao, cwd };
+}
+
 export interface AlvoPonte {
-  ativa(): unknown;
+  /** `consulta` (0.22.4): a sessão e a pasta de quem pergunta; null na pergunta sem consulta (o mod antigo). */
+  ativa(consulta?: ConsultaAtiva | null): unknown;
   estado(): unknown;
   medida(corpo: Record<string, unknown>): Resposta | Promise<Resposta>;
   limite(corpo: Record<string, unknown>): Resposta | Promise<Resposta>;
@@ -150,7 +172,7 @@ export function criarPonte(alvo: AlvoPonte, porta: number, chave: string | null 
     }
 
     if (req.method === "GET") {
-      if (caminho === "/api/ativa") return responder(res, 200, alvo.ativa());
+      if (caminho === "/api/ativa") return responder(res, 200, alvo.ativa(consultaDaAtiva(req.url ?? "")));
       if (caminho === "/api/estado") return responder(res, 200, alvo.estado());
       return responder(res, 404, { ok: false, erro: "rota desconhecida" });
     }

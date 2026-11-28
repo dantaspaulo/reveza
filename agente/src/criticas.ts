@@ -45,14 +45,18 @@ export interface SituacaoCriticas {
   gatilho: number;
 }
 
+/** Alguma conta tem folga abaixo do gatilho. Sem nenhuma conta conhecida, sim: não há o que proteger. */
+export function folgaAbaixo(estado: EstadoLocal, t: number, gatilho: number): boolean {
+  const ids = Object.keys(estado.contas);
+  return !ids.length || ids.some((id) => temFolga(estado, id, t, gatilho));
+}
+
 /** null: a função está desligada. Sem nenhuma conta conhecida, não segura (não há o que proteger). */
 export function situacaoCriticas(estado: EstadoLocal, t: number): SituacaoCriticas | null {
   const k = estado.config;
   if (k.criticas !== true) return null;
   const gatilho = gatilhoValido(k.criticasGatilho) ?? GATILHO_CRITICAS_PADRAO;
-  const ids = Object.keys(estado.contas);
-  if (!ids.length) return { segurar: false, gatilho };
-  return { segurar: !ids.some((id) => temFolga(estado, id, t, gatilho)), gatilho };
+  return { segurar: !folgaAbaixo(estado, t, gatilho), gatilho };
 }
 
 export function sessaoCritica(estado: EstadoLocal, sessao: string): boolean {

@@ -31,6 +31,7 @@ import type {
   PedidoLigacao,
   PontoNuvem,
   RegraEmpresa,
+  RespostaPrioridades,
   RespostaReceber,
   SessaoNuvem,
   TokenNuvem,
@@ -298,6 +299,9 @@ export class BancoFalso {
   /** Empresas separadas (0.18.0) e as regras delas, como o agente_empresas devolve. */
   empresas: EmpresaSeparada[] = [];
   regras: RegraEmpresa[] = [];
+  /** A prioridade dos projetos deste computador (0.22.4), como o agente_prioridades devolve; `prioridadesErro`: a falha. */
+  prioridades: RespostaPrioridades = { projetos: [], regras: [] };
+  prioridadesErro: ErroNuvem | null = null;
   /** A conta de cada trilha, por computador e empresa: o teste decide (o agente_trilhas de verdade escolhe). */
   trilhas = new Map<string, Map<string, { conta: string; versao: number; motivo: string }>>();
   /** As empresas pedidas na última chamada de cada computador. */
@@ -423,6 +427,13 @@ export class NuvemFalsa implements Nuvem {
   async empresas() {
     this.registrarChamada("empresas");
     return { empresas: this.banco.empresas.map((e) => ({ ...e })), regras: this.banco.regras.map((r) => ({ ...r })) };
+  }
+
+  async prioridades() {
+    this.registrarChamada("prioridades");
+    if (this.banco.prioridadesErro) throw this.banco.prioridadesErro;
+    const p = this.banco.prioridades;
+    return { projetos: p.projetos.map((x) => ({ ...x })), regras: p.regras.map((r) => ({ ...r })) };
   }
 
   /** A nuvem responde que a conta em uso já não é da unidade (ela decidiu outra antes de o agente saber). */

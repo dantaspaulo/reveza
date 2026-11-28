@@ -60,6 +60,16 @@ export interface RespostaEmpresas {
   empresas: EmpresaSeparada[];
   regras: RegraEmpresa[];
 }
+/** A prioridade efetiva (herdada no subprojeto) de cada projeto que roda neste computador (0052, agente_prioridades). */
+export interface ProjetoPrioridade {
+  id: string;
+  nome: string;
+  prioridade: "alta" | "normal" | "baixa";
+}
+export interface RespostaPrioridades {
+  projetos: ProjetoPrioridade[];
+  regras: RegraEmpresa[];
+}
 
 /** A conta de uma trilha (empresa) deste computador (0039, agente_trilhas). */
 export interface TrilhaNuvem {
@@ -234,6 +244,11 @@ export interface Nuvem {
   limite(contaId: string, sessao: string | null): Promise<{ ok: boolean; trocou: boolean; versao: number | null }>;
   /** As empresas separadas e as regras delas (0039). */
   empresas(): Promise<RespostaEmpresas>;
+  /**
+   * A prioridade dos projetos que rodam neste computador e as regras de pasta de todos eles (0052). Lista vazia quando
+   * nenhum é diferente de normal. Opcional: quem não tem (um falso de teste antigo) fica sem prioridade.
+   */
+  prioridades?(): Promise<RespostaPrioridades>;
   /** As trilhas com sessão neste computador (até 50 empresas) e a conta de cada uma (0039). */
   trilhas(empresas: string[]): Promise<{ ok: boolean; trilhas: TrilhaNuvem[] }>;
   /** As unidades com sessão viva no login da principal (0044): a conta em uso não sai enquanto o aviso se renovar. */
