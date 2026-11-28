@@ -1,5 +1,5 @@
 {
-  "ate": "0.22.3",
+  "ate": "0.22.4",
   "migracoes": {
     "0001_base.sql": "40e90c5da0e27cdf1bf333aae7f29c0f73866c44662b74b79214b9e9d5fda51a",
     "0002_agente.sql": "ce8fc7fe2007c8d3e5144ccab41c443fc4e96a97f1d9c995c3f0b86fc25efdc4",
@@ -51,6 +51,7 @@
     "0048_cadastro_seguro.sql": "f0f217b4b56cb96a2499728b5bfb17e72a1dc701afbc0c364584ab6bb80778e2",
     "0049_pastas_openbot.sql": "4d9b1fac36c995f45313b1334a85d4079651689d0435e2a5aaf4896453e057ba",
     "0050_pastas_openbot_funcoes.sql": "932f22c34328f1f8fd110f61840fac067ed95aa8d87103f1113a8aabf68b972b",
-    "0051_aproveitar_vencer.sql": "41dca6cf8e9068de64ce48cfed56e549e90a9ab299d492c8c7872217477c75e6"
+    "0051_aproveitar_vencer.sql": "41dca6cf8e9068de64ce48cfed56e549e90a9ab299d492c8c7872217477c75e6",
+    "0052_prioridade.sql": "b8dba6f8ec255b08dbad151c0badaea88168ec7ac38b9f0ceabbed9eaf6a2b21"
   }
 }
