@@ -20,6 +20,7 @@ import type {
   NovoAlerta,
   Papel,
   PontoHistorico,
+  PrioridadeProjeto,
   RegistroAuditoria,
   SessaoAberta,
   RegraPasta,
@@ -159,6 +160,13 @@ export interface Fonte {
    * 0.21.2: com a `revisao` da leitura que a tela mostra, o banco recusa (`cadastro_mudou`) se o cadastro mudou desde ela.
    */
   apagarEmpresa(id: string, revisao?: string): Promise<void>
+  /**
+   * 0.22.4 (0052): a prioridade de um projeto quando as contas estão curtas; null só no subprojeto (volta a seguir o
+   * projeto). Gravada depois do cadastro, pela trava da aba (`gravarPrioridades`).
+   */
+  salvarPrioridade(empresaId: string, prioridade: PrioridadeProjeto | null): Promise<void>
+  /** 0.22.4: a nuvem já guarda a prioridade dos projetos (a 0052 está lá). Falha passageira rejeita, não vira "não". */
+  prioridadeNaNuvem(): Promise<boolean>
   /** As empresas desta conta (a lista troca a de antes); vazia: a conta serve a todas. */
   marcarContaEmpresas(contaId: string, empresaIds: string[]): Promise<void>
   /** Liga uma pasta (ou um título de agente do OpenBot) a uma empresa; a mesma regra com outra empresa troca a empresa. */

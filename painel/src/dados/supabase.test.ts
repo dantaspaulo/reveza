@@ -84,6 +84,7 @@ describe("FonteSupabase (partes puras)", () => {
         "fuso",
         "intervalo_s",
         "modo",
+        "prioridade_gatilho",
         "retomar_terminal",
         "rodizio_minutos",
         "rodizio_ordem",
@@ -102,6 +103,7 @@ describe("FonteSupabase (partes puras)", () => {
       criticasGatilho: 75,
       aproveitarVencer: false,
       aproveitarHoras: 48,
+      prioridadeGatilho: 75,
     })
   })
 

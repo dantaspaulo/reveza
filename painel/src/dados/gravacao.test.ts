@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 
 import { ErroPainel } from "./fonte"
-import { apagarNoCadastro, estadoGravacao, gravarCadastro, ouvirGravacao } from "./gravacao"
+import { apagarNoCadastro, estadoGravacao, gravarCadastro, gravarPrioridades, ouvirGravacao } from "./gravacao"
 
 const passos = [{ ref: "u1", id: "u1", campos: { nome: "Alfa" } }]
 const fonteCom = (salvar: () => Promise<Record<string, string>>) => ({ salvarUnidades: vi.fn(salvar) })
@@ -123,5 +123,47 @@ describe("apagar projeto pela trava da aba", () => {
     expect(fonte.apagarEmpresa).not.toHaveBeenCalled()
     soltar()
     await salvando
+  })
+})
+
+describe("prioridade dos projetos pela trava da aba (0.22.4)", () => {
+  const passosP = [
+    { id: "e1", prioridade: "baixa" as const },
+    { id: "s1", prioridade: null },
+  ]
+
+  it("grava uma por vez, na ordem, e conta como gravação confirmada", async () => {
+    const fonte = { salvarPrioridade: vi.fn(async () => {}) }
+    await gravarPrioridades(fonte, passosP)
+    expect(fonte.salvarPrioridade.mock.calls).toEqual([
+      ["e1", "baixa"],
+      ["s1", null],
+    ])
+    expect(estadoGravacao(fonte)).toEqual({ emCurso: 0, incerto: false, confirmadas: 1 })
+  })
+
+  it("a recusa comprovada para na primeira e não trava a aba", async () => {
+    const recusa = new ErroPainel("prioridade_invalida", "prioridade: alta, normal ou baixa", true)
+    const fonte = {
+      salvarPrioridade: vi.fn(async () => {
+        throw recusa
+      }),
+    }
+    await expect(gravarPrioridades(fonte, passosP)).rejects.toBe(recusa)
+    expect(fonte.salvarPrioridade).toHaveBeenCalledTimes(1)
+    expect(estadoGravacao(fonte)).toEqual({ emCurso: 0, incerto: false, confirmadas: 0 })
+  })
+
+  it("sem resposta, a aba fica incerta e nada mais grava o cadastro até recarregar", async () => {
+    const fonte = {
+      salvarPrioridade: vi.fn(async () => {
+        throw new Error("Failed to fetch")
+      }),
+      salvarUnidades: vi.fn(async () => ({})),
+    }
+    await expect(gravarPrioridades(fonte, passosP)).rejects.toMatchObject({ codigo: "resultado_incerto", recusaConfirmada: false })
+    expect(estadoGravacao(fonte).incerto).toBe(true)
+    await expect(gravarCadastro(fonte, passos)).rejects.toMatchObject({ codigo: "resultado_incerto" })
+    expect(fonte.salvarUnidades).not.toHaveBeenCalled()
   })
 })

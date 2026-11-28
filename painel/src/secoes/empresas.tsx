@@ -39,8 +39,17 @@ import { Toggle } from "@/components/ui/toggle"
 import { useAcao, useAgora, useConsulta, useDados, useEstado, usePermissao } from "@/dados/contexto"
 import { estadoComputador, estadoConta, p5, p7, resetDe } from "@/dados/derivados"
 import { ErroPainel } from "@/dados/fonte"
-import { apagarNoCadastro, estadoGravacao, gravarCadastro, ouvirGravacao } from "@/dados/gravacao"
-import type { AgenteOpenBot, Computador, Conta, DadosEmpresas, SecaoOpenBot, SessaoUso, TrilhaEmUso } from "@/dados/tipos"
+import { apagarNoCadastro, estadoGravacao, gravarCadastro, gravarPrioridades, ouvirGravacao } from "@/dados/gravacao"
+import type {
+  AgenteOpenBot,
+  Computador,
+  Conta,
+  DadosEmpresas,
+  PrioridadeProjeto,
+  SecaoOpenBot,
+  SessaoUso,
+  TrilhaEmUso,
+} from "@/dados/tipos"
 import { useT } from "@/i18n"
 import {
   adicionarTexto,
@@ -88,6 +97,13 @@ import {
   type Classificar,
 } from "@/lib/empresas"
 import { fmtFuturo } from "@/lib/formato"
+import {
+  computadoresSemPrioridade,
+  planoDePrioridade,
+  prioridadeEfetiva,
+  prioridadesMudadas,
+  VERSAO_PRIORIDADE,
+} from "@/lib/prioridade"
 import { Link } from "@/lib/rota"
 import {
   adicionarSecao,
@@ -230,7 +246,8 @@ export default function Empresas() {
   const raizesAqui = raizes.filter((u) => u.id === selecionada || rodaAqui(u))
   const deFora = raizes.filter((u) => !rodaAqui(u))
   const empresa = raizesAqui.find((u) => u.id === selecionada) ?? raizesAqui[0] ?? null
-  const mudanca = alteradas(referencia, lista).length > 0 && !aguardando
+  // 0.22.4: a prioridade conta como mudança (o Salvar aparece), mas grava à parte, depois do cadastro
+  const mudanca = (alteradas(referencia, lista).length > 0 || prioridadesMudadas(referencia, lista).length > 0) && !aguardando
 
   // 0.21.1: onde cada pasta cai pelo rascunho e o aviso de conta livre, que muda na hora, antes de salvar
   const agentes = React.useMemo(() => agentesRecentes(dados?.agentes ?? []), [dados?.agentes])
@@ -344,6 +361,7 @@ export default function Empresas() {
         pastas: [],
         titulos: [],
         ...onde,
+        ...(dados?.prioridadeNaNuvem ? { prioridade: null } : {}),
       },
     ])
     setSelecionada(id)
@@ -374,7 +392,10 @@ export default function Empresas() {
     const id = idNovo()
     editar((atual) => [
       ...atual,
-      { id, novo: true, nome: "", pai: e.id, cor: e.cor, modo: null, contas: [], pastas: [], titulos: [] },
+      {
+        id, novo: true, nome: "", pai: e.id, cor: e.cor, modo: null, contas: [], pastas: [], titulos: [],
+        ...(dados?.prioridadeNaNuvem ? { prioridade: null } : {}),
+      },
     ])
     setAberto(id)
     setApagar(null)
@@ -412,6 +433,9 @@ export default function Empresas() {
     setApagar(null)
     let recusaConfirmada = false
     let mudou = false
+    // 0.22.4: o cadastro gravou e a prioridade foi recusada: a tela relê (o que gravou aparece) em vez de manter um
+    // rascunho que o banco recusaria pela revisão velha
+    let soPrioridadeRecusada = false
     const [ok] = await acao(async () => {
       const passos = planoDeGravar(referencia, lista).map((passo) => {
         const id = criados.current.get(passo.id) ?? (passo.novo ? null : passo.id)
@@ -420,15 +444,28 @@ export default function Empresas() {
         return { ref: passo.id, id, campos }
       })
       // numa transação só: mover uma pasta entre empresas não deixa a pasta sem dono se o segundo passo for recusado
-      try {
-        // pela trava da aba: sem resposta comprovada, nada mais grava o cadastro aqui até recarregar a página
-        // a revisão é a da leitura de onde a edição saiu (a da tela, se nada foi editado): a leitura velha é recusada
-        const novos = await gravarCadastro(fonte, passos, foto ? foto.revisao : dados?.revisao)
-        for (const [ref, id] of Object.entries(novos)) criados.current.set(ref, id)
-      } catch (e) {
-        recusaConfirmada = e instanceof ErroPainel && e.recusaConfirmada
-        mudou = e instanceof ErroPainel && e.codigo === "cadastro_mudou"
-        throw e
+      if (passos.length) {
+        try {
+          // pela trava da aba: sem resposta comprovada, nada mais grava o cadastro aqui até recarregar a página
+          // a revisão é a da leitura de onde a edição saiu (a da tela, se nada foi editado): a leitura velha é recusada
+          const novos = await gravarCadastro(fonte, passos, foto ? foto.revisao : dados?.revisao)
+          for (const [ref, id] of Object.entries(novos)) criados.current.set(ref, id)
+        } catch (e) {
+          recusaConfirmada = e instanceof ErroPainel && e.recusaConfirmada
+          mudou = e instanceof ErroPainel && e.codigo === "cadastro_mudou"
+          throw e
+        }
+      }
+      // 0.22.4: depois do cadastro (o projeto novo já tem id), pela mesma trava
+      const prioridades = planoDePrioridade(referencia, lista, criados.current)
+      if (prioridades.length) {
+        try {
+          await gravarPrioridades(fonte, prioridades)
+        } catch (e) {
+          recusaConfirmada = e instanceof ErroPainel && e.recusaConfirmada
+          soPrioridadeRecusada = recusaConfirmada && passos.length > 0
+          throw e
+        }
       }
     }, t("empresas.op.salvo"))
     setSalvando(false)
@@ -437,9 +474,9 @@ export default function Empresas() {
       setRecusado(true)
       cadastro.recarregar()
     }
-    if (ok || !recusaConfirmada) {
+    if (ok || !recusaConfirmada || soPrioridadeRecusada) {
       const versao = cadastro.recarregar()
-      setAguardando({ versao, tipo: ok ? "salvo" : "incerto" })
+      setAguardando({ versao, tipo: ok || soPrioridadeRecusada ? "salvo" : "incerto" })
     }
   }
   // o projeto já está na nuvem (ou foi criado numa gravação que parou no meio): apagar é uma gravação
@@ -1303,6 +1340,7 @@ function Campos({ u, e }: { u: UnidadeRascunho; e: Edicao }) {
   return (
     <>
       <RodaEm u={u} e={e} />
+      <Prioridade u={u} e={e} />
       <div className="flex min-w-0 flex-col gap-2">
         <Rotulo>{t("empresas.op.contas")}</Rotulo>
         {u.pai ? (
@@ -1328,6 +1366,52 @@ function Campos({ u, e }: { u: UnidadeRascunho; e: Edicao }) {
       </div>
       <Pastas u={u} e={e} />
     </>
+  )
+}
+
+/**
+ * 0.22.4: a prioridade do projeto quando as contas estão curtas. Só com a nuvem que a guarda (a 0052); no subprojeto,
+ * também "Igual ao projeto". Avisa dos computadores onde o projeto roda que ainda não a entendem.
+ */
+function Prioridade({ u, e }: { u: UnidadeRascunho; e: Edicao }) {
+  const { t } = useT()
+  const agora = useAgora(60_000)
+  if (u.prioridade === undefined) return null
+  const opcoes: (PrioridadeProjeto | null)[] = u.pai ? [null, "alta", "normal", "baixa"] : ["alta", "normal", "baixa"]
+  // no projeto, sem prioridade é normal; no subprojeto, sem prioridade é "igual ao projeto"
+  const marcada = u.pai ? u.prioridade : (u.prioridade ?? "normal")
+  const vale = prioridadeEfetiva(u, e.lista)
+  const atras = computadoresSemPrioridade(u, e.lista, e.computadores, agora)
+  const dica = (
+    { alta: "empresas.prioridade.dicaAlta", normal: "empresas.prioridade.dicaNormal", baixa: "empresas.prioridade.dicaBaixa" } as const
+  )[vale]
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Rotulo>{t("empresas.prioridade.titulo")}</Rotulo>
+      <div role="group" aria-label={t("empresas.prioridade.titulo")} className="flex flex-wrap gap-1.5">
+        {opcoes.map((p) => (
+          <Toggle
+            key={p ?? "igual"}
+            variant="outline"
+            size="sm"
+            className={CHIP}
+            disabled={!e.pode}
+            pressed={marcada === p}
+            onPressedChange={() => e.mudar(u.id, { prioridade: p })}
+          >
+            {t(`empresas.prioridade.${p ?? "igual"}`)}
+          </Toggle>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {t(dica)} {t("empresas.prioridade.ondeVale")}
+      </p>
+      {atras.length ? (
+        <p className="text-xs text-atencao">
+          {t("empresas.prioridade.atras", { computadores: atras.map((p) => p.nome).join(", "), versao: VERSAO_PRIORIDADE })}
+        </p>
+      ) : null}
+    </div>
   )
 }
 

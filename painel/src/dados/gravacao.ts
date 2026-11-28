@@ -3,6 +3,7 @@
 // à fonte de dados, que nasce de novo só quando a página recarrega.
 
 import { ErroPainel, type Fonte, type PassoUnidade } from "./fonte"
+import type { PrioridadeProjeto } from "./tipos"
 
 export interface EstadoGravacao {
   /** gravações do cadastro ainda sem resposta nesta aba */
@@ -59,6 +60,19 @@ export function gravarCadastro(
  */
 export function apagarNoCadastro(fonte: Pick<Fonte, "apagarEmpresa">, id: string, revisao?: string): Promise<void> {
   return comTrava(fonte, () => (revisao ? fonte.apagarEmpresa(id, revisao) : fonte.apagarEmpresa(id)))
+}
+
+/**
+ * 0.22.4: a prioridade de cada projeto que mudou, pela mesma trava, depois do cadastro (a revisão do cadastro inclui a
+ * coluna; gravar antes faria o banco recusar o cadastro pela própria mudança). Uma por vez; a primeira recusa para.
+ */
+export function gravarPrioridades(
+  fonte: Pick<Fonte, "salvarPrioridade">,
+  passos: { id: string; prioridade: PrioridadeProjeto | null }[]
+): Promise<void> {
+  return comTrava(fonte, async () => {
+    for (const p of passos) await fonte.salvarPrioridade(p.id, p.prioridade)
+  })
 }
 
 async function comTrava<T>(fonte: object, gravar: () => Promise<T>): Promise<T> {

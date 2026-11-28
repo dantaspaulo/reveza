@@ -9,6 +9,7 @@ import {
   CalendarClockIcon,
   CircleDollarSignIcon,
   HourglassIcon,
+  ListOrderedIcon,
   PencilIcon,
   ShieldCheckIcon,
   TimerIcon,
@@ -29,11 +30,12 @@ import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Codigo } from "@/components/painel/copiar"
-import { useAcao, useAgora, useDados, useEstado, usePermissao } from "@/dados/contexto"
+import { useAcao, useAgora, useConsulta, useDados, useEstado, usePermissao } from "@/dados/contexto"
 import { soCriticas } from "@/dados/derivados"
 import type { ConfigTroca, Conta, Modo, OrdemRodizio } from "@/dados/tipos"
 import { useT } from "@/i18n"
 import { fmtDuracao, fmtFuturo, fmtPct } from "@/lib/formato"
+import { gatilhoPrioridade } from "@/lib/prioridade"
 import { camposMudados } from "@/lib/rascunho"
 import { faixaRodizio, trocasPorDia } from "@/lib/regra"
 import { cn } from "@/lib/utils"
@@ -86,6 +88,9 @@ export default function Troca() {
   const [r, setR] = React.useState<Rascunho>(base)
   const [salvando, setSalvando] = React.useState(false)
   const editar = useDialogo<Conta>()
+  // 0.22.4: o gatilho da prioridade baixa só aparece com a nuvem que guarda a prioridade (a 0052); sem ela, a chave
+  // seria recusada ("configuração desconhecida") e o Salvar não a manda (só vai o que se mexeu)
+  const comPrioridade = useConsulta((f) => f.prioridadeNaNuvem(), []).dados === true
 
   // Quando a nuvem muda (outra pessoa salvou), o rascunho segue a base enquanto não houver mudança local.
   const sujo = JSON.stringify(r) !== JSON.stringify(base)
@@ -389,6 +394,31 @@ export default function Troca() {
               </FieldGroup>
             </CardContent>
           </Card>
+          {comPrioridade ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <ListOrderedIcon className="size-4 text-muted-foreground" aria-hidden />
+                  {t("troca.prioridade.titulo")}
+                </CardTitle>
+                <CardDescription>{t("troca.prioridade.descricao")}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <FieldGroup>
+                  <Limiar
+                    rotulo={t("troca.prioridade.gatilho")}
+                    dica={t("troca.prioridade.gatilhoDica")}
+                    valor={gatilhoPrioridade(cfg.prioridadeGatilho)}
+                    aoMudar={(prioridadeGatilho) => mudar({ prioridadeGatilho })}
+                    desligado={!pode}
+                    min={30}
+                    max={95}
+                    passo={5}
+                  />
+                </FieldGroup>
+              </CardContent>
+            </Card>
+          ) : null}
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">

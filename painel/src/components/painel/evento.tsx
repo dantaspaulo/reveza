@@ -111,6 +111,23 @@ export function textoEvento(e: Evento, estado: Pick<Instantaneo, "contas" | "com
     const motivo = d.motivo === "dois_pedidos" || d.motivo === "codigo_errado" ? d.motivo : "recusado_na_tela"
     return { titulo: t("evento.ligacaoRecusada"), detalhe: t(`evento.ligacaoMotivo.${motivo}`, { por: pc(d.por) }) }
   }
+  // 0.22.4: a espera das sessões vem sem conta nem pct (antes o aviso das críticas saía como "chegou a 0%")
+  const gatilho = typeof d.gatilho === "number" && Number.isFinite(d.gatilho) ? fmtPct(d.gatilho, idioma) : "?"
+  if (d.criticas === "segurando") return { titulo: t("evento.criticasSegurando", { gatilho, computador: vars.computador }), detalhe: null }
+  if (d.criticas === "liberadas") return { titulo: t("evento.criticasLiberadas", { computador: vars.computador }), detalhe: null }
+  if (d.prioridade === "segurando") return { titulo: t("evento.prioridadeSegurando", { gatilho, computador: vars.computador }), detalhe: null }
+  if (d.prioridade === "liberadas") return { titulo: t("evento.prioridadeLiberadas", { computador: vars.computador }), detalhe: null }
+  if (d.prioridade_mudou === true) {
+    const nome = typeof d.nome === "string" && d.nome ? d.nome.slice(0, 80) : "?"
+    // o valor vem do banco: só os três da lista viram chave de tradução
+    const depois = d.depois === "alta" || d.depois === "normal" || d.depois === "baixa" ? d.depois : null
+    return {
+      titulo: depois
+        ? t("evento.prioridadeMudou", { nome, prioridade: t(`evento.prioridadeNome.${depois}`) })
+        : t("evento.prioridadeSegue", { nome }),
+      detalhe: null,
+    }
+  }
   let titulo: string
   let detalhe: string | null = null
   switch (e.tipo) {

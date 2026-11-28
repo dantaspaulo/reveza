@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { traduzirMotivo } from "./evento"
+import { textoEvento, traduzirMotivo } from "./evento"
 
 describe("traduzirMotivo", () => {
   const t = ((k: string) => `[${k}]`) as never
@@ -195,5 +195,62 @@ describe("textoEvento da conta saindo e da folga acabando (0.13.0)", () => {
     for (const dic of [pt, en])
       for (const k of ["evento.contaSaindo", "evento.contaVoltou", "evento.contaRemovida", "evento.folgaUma", "evento.folgaNenhuma", "evento.folgaProxima"])
         expect(traduzir(dic, {}, k, { conta: "x", minutos: 10, quando: "y" })).not.toBe(k)
+  })
+})
+
+describe("textoEvento: a espera das sessões e a prioridade dos projetos (0.22.4)", () => {
+  async function tradutor(idioma: "pt-BR" | "en") {
+    const { en, pt } = await import("@/i18n/dicionario")
+    const { traduzir } = await import("@/i18n/traduzir")
+    const dic = idioma === "en" ? en : pt
+    const t = (k: string, v?: Record<string, string | number>) => traduzir(dic, {}, k, v)
+    return { t, tx: t, idioma } as never
+  }
+  const estado = { contas: [], computadores: [{ id: "pc1", nome: "Notebook" }] } as never
+  const ev = (tipo: string, dados: Record<string, unknown>) =>
+    ({ id: 1, em: "2026-11-28T12:00:00Z", tipo, texto: "", dados }) as never
+
+  it("o aviso das críticas não sai como conta que chegou a 0% (JÁ EXISTIA, corrigido junto)", async () => {
+    for (const idioma of ["pt-BR", "en"] as const) {
+      const i = await tradutor(idioma)
+      const segura = textoEvento(ev("aviso", { criticas: "segurando", gatilho: 90, computador: "pc1" }), estado, i)
+      expect(segura.titulo).toContain("90%")
+      expect(segura.titulo).not.toMatch(/(^|\D)0%|evento\./)
+      const volta = textoEvento(ev("info", { criticas: "liberadas", computador: "pc1" }), estado, i)
+      expect(volta.titulo).not.toMatch(/evento\./)
+      expect(volta.titulo).not.toBe(segura.titulo)
+    }
+  })
+
+  it("a espera da prioridade baixa começa e acaba com texto próprio", async () => {
+    for (const idioma of ["pt-BR", "en"] as const) {
+      const i = await tradutor(idioma)
+      const segura = textoEvento(ev("aviso", { prioridade: "segurando", gatilho: 75, computador: "pc1" }), estado, i)
+      expect(segura.titulo).toContain("75%")
+      expect(segura.titulo).toContain("Notebook")
+      expect(segura.titulo).not.toMatch(/evento\./)
+      const volta = textoEvento(ev("info", { prioridade: "liberadas", computador: "pc1" }), estado, i)
+      expect(volta.titulo).toContain("Notebook")
+      expect(volta.titulo).not.toMatch(/evento\./)
+    }
+    const pt = await tradutor("pt-BR")
+    expect(textoEvento(ev("aviso", { prioridade: "segurando", gatilho: 75, computador: "pc1" }), estado, pt).titulo).toContain("prioridade baixa")
+  })
+
+  it("a mudança de prioridade no painel diz o projeto e a escolha (sem confundir com contas)", async () => {
+    const pt = await tradutor("pt-BR")
+    const mudou = textoEvento(ev("info", { prioridade_mudou: true, nome: "Loja", antes: null, depois: "baixa" }), estado, pt)
+    expect(mudou.titulo).toContain("Loja")
+    expect(mudou.titulo).toContain("baixa")
+    const segue = textoEvento(ev("info", { prioridade_mudou: true, nome: "Loja", antes: "alta", depois: null }), estado, pt)
+    expect(segue.titulo).toContain("Loja")
+    expect(segue.titulo).toContain("projeto de cima")
+    const en = await tradutor("en")
+    const mudouEn = textoEvento(ev("info", { prioridade_mudou: true, nome: "Store", antes: null, depois: "alta" }), estado, en)
+    expect(mudouEn.titulo).toContain("Store")
+    expect(mudouEn.titulo).toContain("high")
+    // valor fora da lista não vira chave de tradução
+    const estranho = textoEvento(ev("info", { prioridade_mudou: true, nome: "X", depois: "__proto__" }), estado, pt)
+    expect(estranho.titulo).not.toMatch(/evento\.|__proto__/)
   })
 })

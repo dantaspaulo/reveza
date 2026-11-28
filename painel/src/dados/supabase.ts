@@ -9,6 +9,7 @@ import { supabase } from "./cliente"
 import { rotuloDestino } from "./rotulos"
 import { codigoDeAcesso } from "../lib/ligacao"
 import { trocaDoEvento } from "../lib/empresas"
+import { prioridadeDe } from "../lib/prioridade"
 import {
   ErroPainel,
   type CamposConta,
@@ -50,6 +51,7 @@ import type {
   NovoAlerta,
   Papel,
   PontoHistorico,
+  PrioridadeProjeto,
   RegistroAuditoria,
   RegraPasta,
   SecaoOpenBot,
@@ -91,6 +93,7 @@ export const CONFIG_PADRAO: ConfigTroca = {
   criticasGatilho: 75,
   aproveitarVencer: false,
   aproveitarHoras: 48,
+  prioridadeGatilho: 75,
   atualizacaoVez: null,
   nuvem: null,
   proximoRodizioEm: null,
@@ -181,6 +184,7 @@ export const CHAVES_CONFIG: Record<CampoGravavel, string> = {
   criticasGatilho: "criticas_gatilho",
   aproveitarVencer: "aproveitar_vencer",
   aproveitarHoras: "aproveitar_horas",
+  prioridadeGatilho: "prioridade_gatilho",
 }
 
 const CAMPOS_CONTA: Record<keyof CamposConta, string> = {
@@ -216,6 +220,9 @@ const MENSAGENS: [RegExp, string][] = [
   [/espera de 30 a 3600/i, "espera_fora"],
   [/gatilho das sessões críticas/i, "criticas_fora"],
   [/a semana que renova em até 12 a 168 horas/i, "aproveitar_fora"],
+  // 0.22.4 (0052)
+  [/gatilho da prioridade baixa de 30 a 95/i, "prioridade_fora"],
+  [/^prioridade: alta, normal ou baixa$|^só o subprojeto pode seguir a prioridade do projeto$/i, "prioridade_invalida"],
   // painel mais novo que a nuvem: a chave ainda não existe lá (ela se atualiza sozinha de hora em hora)
   [/^configuração desconhecida$/i, "config_desconhecida"],
   [/fuso desconhecido/i, "fuso_invalido"],
@@ -818,7 +825,7 @@ export class FonteSupabase implements Fonte {
     // 0.21.2: a revisão ANTES das tabelas. Assim ela nunca é mais nova que o que a tela mostra: se o cadastro mudar entre
     // as duas leituras, a gravação seguinte é recusada pelo banco (seguro), em vez de gravar por cima
     const revisao = await this.revisaoDoCadastro()
-    const [e, m, r, a, t, s, c, x] = await Promise.all([
+    const [e, m, r, a, t, s, c, x, prioridadeNaNuvem] = await Promise.all([
       // "*": a coluna separar só existe desde a 0038 (0.18.0) e pai, modo e herdar_transbordo desde a 0040 (0.19.0);
       // com a nuvem de antes elas faltam e valem como antes
       sb.from("empresas").select("*").order("nome"),
@@ -833,6 +840,8 @@ export class FonteSupabase implements Fonte {
       sb.from("empresa_computadores").select("empresa_id,computador_id"),
       // só existe desde a 0049 (0.22.0)
       sb.from("secoes_openbot").select("computador_id,id,nome,pai,visto_em").order("id").limit(5000),
+      // 0.22.4: a coluna da prioridade só existe desde a 0052; com 0 projetos as linhas não diriam se ela existe
+      this.prioridadeNaNuvem(),
     ])
     const semTabela = (x: { code?: string; message: string }) =>
       x.code === "42P01" || x.code === "PGRST205" || /does not exist|could not find the table/i.test(x.message)
@@ -868,6 +877,7 @@ export class FonteSupabase implements Fonte {
         herdarTransbordo: l.herdar_transbordo !== false,
         soContasDela: l.so_contas_dela === true,
         ...(typeof l.em_todos_computadores === "boolean" ? { emTodosComputadores: l.em_todos_computadores } : {}),
+        ...(prioridadeNaNuvem ? { prioridade: prioridadeDe(l.prioridade) } : {}),
       })),
       marcas: (m.data ?? []).map((l) => ({ contaId: String(l.conta_id), empresaId: String(l.empresa_id) })),
       regras: (r.data ?? []).map((l): RegraPasta => ({
@@ -914,6 +924,7 @@ export class FonteSupabase implements Fonte {
       })),
       ...(revisao ? { revisao } : {}),
       secoesNaNuvem,
+      prioridadeNaNuvem,
       secoes: (x.data ?? []).map(
         (l): SecaoOpenBot => ({
           computadorId: String(l.computador_id),
@@ -924,6 +935,25 @@ export class FonteSupabase implements Fonte {
         })
       ),
     }
+  }
+
+  /** 0.22.4: depois de ver a coluna da prioridade, não pergunta de novo (ela não some da nuvem). */
+  private comPrioridade = false
+
+  async prioridadeNaNuvem(): Promise<boolean> {
+    if (this.comPrioridade) return true
+    const { error } = await supabase().from("empresas").select("prioridade").limit(1)
+    if (error) {
+      // só a coluna que falta vira "nuvem antiga"; falha passageira derruba a leitura (não esconde o campo à toa)
+      if (error.code === "42703" || /column .*prioridade.* does not exist/i.test(error.message)) return false
+      erro(error)
+    }
+    this.comPrioridade = true
+    return true
+  }
+
+  async salvarPrioridade(empresaId: string, prioridade: PrioridadeProjeto | null) {
+    await rpc("painel_prioridade", { p_empresa: empresaId, p_prioridade: prioridade })
   }
 
   /** A revisão do cadastro (0048). Nuvem sem a função: sem revisão, e a gravação segue como antes. */

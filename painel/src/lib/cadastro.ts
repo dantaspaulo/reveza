@@ -2,7 +2,7 @@
 // testar sozinho. A nuvem confere tudo de novo em painel_unidade: aqui é para dizer o problema antes de gravar a metade.
 
 import type { CamposUnidade } from "@/dados/fonte"
-import type { DadosEmpresas, ModoUnidade, RegraPasta } from "@/dados/tipos"
+import type { DadosEmpresas, ModoUnidade, PrioridadeProjeto, RegraPasta } from "@/dados/tipos"
 
 import { modoDe, nomeUnidade, normalizarPasta, ordenarUnidades } from "./empresas"
 
@@ -30,6 +30,11 @@ export interface UnidadeRascunho {
   titulos: { tipo: RegraPasta["tipo"]; padrao: string; computador: string | null }[]
   /** 0.20.1. null: roda em todos; lista: só nesses; undefined: nuvem antiga ou subprojeto (segue o projeto). */
   computadores?: string[] | null
+  /**
+   * 0.22.4. No projeto, null vale normal; no subprojeto, null é "igual ao projeto". Undefined: nuvem antiga (o campo
+   * não aparece e nada se grava). Não vai ao `painel_unidades`: grava por `painel_prioridade`, depois do cadastro.
+   */
+  prioridade?: PrioridadeProjeto | null
 }
 
 export interface ErroCadastro {
@@ -57,7 +62,7 @@ export interface PassoGravar {
 
 export function rascunhoDe(
   d: Pick<DadosEmpresas, "empresas" | "marcas" | "regras"> &
-    Partial<Pick<DadosEmpresas, "computadoresNaNuvem" | "computadores">>
+    Partial<Pick<DadosEmpresas, "computadoresNaNuvem" | "computadores" | "prioridadeNaNuvem">>
 ): UnidadeRascunho[] {
   return ordenarUnidades(d.empresas).map((e) => {
     const regras = d.regras.filter((r) => r.empresaId === e.id)
@@ -87,6 +92,7 @@ export function rascunhoDe(
                 .map((l) => l.computadorId)
                 .sort()
             : null,
+      ...(d.prioridadeNaNuvem ? { prioridade: e.prioridade ?? null } : {}),
     }
   })
 }

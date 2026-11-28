@@ -54,7 +54,7 @@ function quemLiga(antes: UnidadeRascunho[], lista: UnidadeRascunho[]): UnidadeRa
  * na nuvem. Todos, ou só os escolhidos que não foram removidos; a escolha só com removidos não roda em lugar nenhum
  * (não é a regra de mostrar da tela, `rodaNoComputador`, que cai em "todos").
  */
-function ondeRoda(u: UnidadeRascunho, lista: UnidadeRascunho[], pcs: PcChecagem[]): PcChecagem[] {
+export function ondeRoda(u: UnidadeRascunho, lista: UnidadeRascunho[], pcs: PcChecagem[]): PcChecagem[] {
   const raiz = u.pai ? lista.find((x) => x.id === u.pai) : u
   if (!raiz) return []
   const ativos = pcs.filter((p) => !p.revogado)
@@ -62,7 +62,7 @@ function ondeRoda(u: UnidadeRascunho, lista: UnidadeRascunho[], pcs: PcChecagem[
   return ativos.filter((p) => escolha === null || escolha.includes(p.id))
 }
 
-function vistoHaPouco(p: PcChecagem, agora: Date): boolean {
+export function vistoHaPouco(p: PcChecagem, agora: Date): boolean {
   const visto = p.vistoEm ? Date.parse(p.vistoEm) : NaN
   return Number.isFinite(visto) && agora.getTime() - visto <= VISTO_HA_MS
 }

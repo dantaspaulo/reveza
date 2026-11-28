@@ -120,6 +120,19 @@ export default secao({
       },
       descricao:
         "Separe o uso por projeto: marque quais projetos cada conta atende e de quem é cada pasta. O painel soma o custo, os tokens, as sessões e as trocas de cada um.",
+      prioridade: {
+        titulo: "Prioridade quando as contas estão curtas",
+        alta: "Alta",
+        normal: "Normal",
+        baixa: "Baixa",
+        igual: "Igual ao projeto",
+        dicaAlta: "As conversas deste projeto nunca esperam por causa da prioridade.",
+        dicaNormal: "As conversas seguem a regra de sempre (e a das sessões críticas, se estiver ligada em Troca automática).",
+        dicaBaixa:
+          "Quando nenhuma conta tiver folga abaixo do gatilho da prioridade baixa (em Troca automática), as conversas deste projeto esperam primeiro, para sobrar conta para os outros. Continuam sozinhas quando uma conta volta a ter folga.",
+        ondeVale: "A espera vale nas conversas do assistente em que o plugin do Reveza está ligado; uma conversa marcada como crítica não espera.",
+        atras: "Em {computadores}, a prioridade ainda não vale: atualize o Reveza para a {versao} ou mais nova.",
+      },
       aviso: {
         titulo: "Por enquanto, as marcas só separam os números",
         texto:
@@ -495,6 +508,19 @@ export default secao({
       },
       descricao:
         "Split usage by project: mark which projects each account serves and who owns each folder. The panel adds up cost, tokens, sessions and switches for each one.",
+      prioridade: {
+        titulo: "Priority when accounts run short",
+        alta: "High",
+        normal: "Normal",
+        baixa: "Low",
+        igual: "Same as the project",
+        dicaAlta: "This project's conversations never wait because of priority.",
+        dicaNormal: "Conversations follow the usual rule (and the critical sessions one, if it's on in Auto switch).",
+        dicaBaixa:
+          "When no account has headroom below the low priority trigger (in Auto switch), this project's conversations wait first, so other projects keep an account. They resume on their own when an account has headroom again.",
+        ondeVale: "The wait applies to assistant conversations where the Reveza plugin is on; a conversation marked as critical doesn't wait.",
+        atras: "On {computadores}, priority doesn't apply yet: update Reveza to {versao} or newer.",
+      },
       aviso: {
         titulo: "For now, the marks only split the numbers",
         texto:

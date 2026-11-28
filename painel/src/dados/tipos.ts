@@ -192,6 +192,11 @@ export interface ConfigTroca {
   aproveitarVencer: boolean
   /** O prazo dessa renovação, em horas (12 a 168). */
   aproveitarHoras: number
+  /**
+   * 0.22.4 (0052): as sessões dos projetos de prioridade baixa esperam quando nenhuma conta está abaixo deste uso, em %
+   * (30 a 95, 75 de fábrica).
+   */
+  prioridadeGatilho: number
   /** Só leitura: de quem é a vez de atualizar sozinho agora (config `atualizacao_vez`, um computador por vez). */
   atualizacaoVez?: VezAtualizacao | null
   /** Só leitura: a nuvem e o painel (0.3.0): a versão da nuvem, o que está no ar e o andamento. */
@@ -473,6 +478,11 @@ export interface Empresa {
   soContasDela?: boolean
   /** 0.20.1: false, o projeto roda só nos computadores de `DadosEmpresas.computadores`. Undefined: nuvem antiga. */
   emTodosComputadores?: boolean
+  /**
+   * 0.22.4 (0052): com as contas curtas, a sessão de prioridade baixa espera antes. Null: normal no projeto e, no
+   * subprojeto, a do projeto de cima. Undefined: nuvem antiga.
+   */
+  prioridade?: PrioridadeProjeto | null
 }
 
 /**
@@ -480,6 +490,9 @@ export interface Empresa {
  * "sombra": a nuvem decide e registra a conta que usaria, sem trocar nada; "ligado": só as contas marcadas.
  */
 export type ModoUnidade = "desligado" | "sombra" | "ligado"
+
+/** 0.22.4: a prioridade de um projeto quando as contas estão curtas. */
+export type PrioridadeProjeto = "alta" | "normal" | "baixa"
 
 /** 0.19.0: o que a trilha de uma unidade em teste faria num computador (tabela trilhas_sombra). */
 export interface SombraUnidade {
@@ -576,6 +589,8 @@ export interface DadosEmpresas {
   secoesNaNuvem?: boolean
   /** 0.22.0: as pastas da barra do OpenBot de cada computador; vazio com a nuvem antes da 0.22.0. */
   secoes?: SecaoOpenBot[]
+  /** 0.22.4: a nuvem já guarda a prioridade dos projetos (a 0052 está lá). Sem ela, o campo some da tela. */
+  prioridadeNaNuvem?: boolean
 }
 
 /** 0.20.1: um computador em que o projeto roda (tabela empresa_computadores). */

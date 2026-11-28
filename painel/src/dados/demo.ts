@@ -44,6 +44,7 @@ import type {
   NovoAlerta,
   Papel,
   PontoHistorico,
+  PrioridadeProjeto,
   RegistroAuditoria,
   RegraPasta,
   SessaoAberta,
@@ -618,6 +619,7 @@ export function gerarDemo(agora: Date, semente = 7, versao = versaoDemo()): Dado
     criticasGatilho: 75,
     aproveitarVencer: false,
     aproveitarHoras: 48,
+    prioridadeGatilho: 75,
     atualizacaoVez: null,
     // a nuvem e o painel na versão da demonstração, com a atualização completa desligada (o padrão)
     nuvem: {
@@ -748,10 +750,10 @@ export function gerarDemo(agora: Date, semente = 7, versao = versaoDemo()): Dado
 function empresasDemo(criadaEm: string, vistoEm: string): DadosEmpresas {
   return {
     empresas: [
-      { id: "empresa-agencia", nome: "Agência", cor: 0, transbordo: "escolhidas", transbordoContas: ["conta-reserva"], separar: false, criadaEm, pai: null, modo: null, herdarTransbordo: true, emTodosComputadores: true },
-      { id: "empresa-consultoria", nome: "Consultoria", cor: 2, transbordo: "nenhum", transbordoContas: [], separar: false, criadaEm, pai: null, modo: null, herdarTransbordo: true, emTodosComputadores: false },
+      { id: "empresa-agencia", nome: "Agência", cor: 0, transbordo: "escolhidas", transbordoContas: ["conta-reserva"], separar: false, criadaEm, pai: null, modo: null, herdarTransbordo: true, emTodosComputadores: true, prioridade: null },
+      { id: "empresa-consultoria", nome: "Consultoria", cor: 2, transbordo: "nenhum", transbordoContas: [], separar: false, criadaEm, pai: null, modo: null, herdarTransbordo: true, emTodosComputadores: false, prioridade: null },
       // 0.19.0: um projeto dentro da agência, sem nada próprio (usa as contas e o modo da empresa)
-      { id: "projeto-loja", nome: "Loja online", cor: 0, transbordo: "nenhum", transbordoContas: [], separar: false, criadaEm, pai: "empresa-agencia", modo: null, herdarTransbordo: true },
+      { id: "projeto-loja", nome: "Loja online", cor: 0, transbordo: "nenhum", transbordoContas: [], separar: false, criadaEm, pai: "empresa-agencia", modo: null, herdarTransbordo: true, prioridade: null },
     ],
     marcas: [
       { contaId: "conta-trabalho", empresaId: "empresa-agencia" },
@@ -788,6 +790,8 @@ function empresasDemo(criadaEm: string, vistoEm: string): DadosEmpresas {
     sombras: [],
     computadoresNaNuvem: true,
     computadores: [{ empresaId: "empresa-consultoria", computadorId: "pc-notebook" }],
+    // 0.22.4: todo projeto nasce sem prioridade (normal); nada muda até alguém escolher
+    prioridadeNaNuvem: true,
   }
 }
 
@@ -1633,6 +1637,27 @@ export class FonteDemo implements Fonte {
       e.computadores = e.computadores.filter((l) => !sai.has(l.empresaId))
       this.auditar("empresa_apagar", id)
     })
+  }
+
+  /** Como a 0052: só administrador; null só no subprojeto; a mesma de antes não registra nada. */
+  salvarPrioridade(empresaId: string, prioridade: PrioridadeProjeto | null) {
+    return this.escrever(() => {
+      if (prioridade !== null && !["alta", "normal", "baixa"].includes(prioridade))
+        throw new ErroPainel("prioridade_invalida", "prioridade: alta, normal ou baixa", true)
+      const e = this.d.empresas.empresas.find((x) => x.id === empresaId)
+      if (!e) throw new ErroPainel("nao_encontrado", "projeto desconhecido", true)
+      if (prioridade === null && !e.pai)
+        throw new ErroPainel("prioridade_invalida", "só o subprojeto pode seguir a prioridade do projeto", true)
+      if ((e.prioridade ?? null) === prioridade) return
+      const antes = e.prioridade ?? null
+      e.prioridade = prioridade
+      this.auditar("prioridade", e.nome)
+      this.evento("info", "prioridade", { prioridade_mudou: true, empresa: e.id, nome: e.nome, antes, depois: prioridade })
+    })
+  }
+
+  async prioridadeNaNuvem() {
+    return this.d.empresas.prioridadeNaNuvem === true
   }
 
   marcarContaEmpresas(contaId: string, empresaIds: string[]) {

@@ -165,6 +165,14 @@ export default secao({
       rodizio: "Rodízio",
     },
     evento: {
+      // 0.22.4: a espera das sessões (críticas e prioridade baixa) e a prioridade escolhida no painel
+      criticasSegurando: "Nenhuma conta com folga abaixo de {gatilho} em {computador}: as sessões comuns esperam e só as críticas seguem",
+      criticasLiberadas: "Uma conta voltou a ter folga em {computador}: as sessões comuns voltaram",
+      prioridadeSegurando: "Nenhuma conta com folga abaixo de {gatilho} em {computador}: as sessões dos projetos de prioridade baixa esperam",
+      prioridadeLiberadas: "As sessões dos projetos de prioridade baixa voltaram em {computador}",
+      prioridadeMudou: "O projeto {nome} passou para a prioridade {prioridade}",
+      prioridadeSegue: "O projeto {nome} passou a seguir a prioridade do projeto de cima",
+      prioridadeNome: { alta: "alta", normal: "normal", baixa: "baixa" },
       troca: "{computador}: {de} → {para}",
       trocaSemDe: "{computador} começou com {para}",
       aviso: "{conta} chegou a {pct} em {computador}",
@@ -260,6 +268,8 @@ export default secao({
       espera_fora: "A espera entre trocas vai de 30 segundos a 1 hora.",
       criticas_fora: "O gatilho das sessões críticas vai de 50% a 95%.",
       aproveitar_fora: "O prazo da renovação vai de 12 a 168 horas.",
+      prioridade_fora: "O gatilho da prioridade baixa vai de 30% a 95%.",
+      prioridade_invalida: "Escolha alta, normal ou baixa; só o subprojeto pode seguir o projeto de cima.",
       config_desconhecida:
         "A nuvem ainda não tem esta opção. Confira a versão dela em Computadores: se a atualização estiver parada, atualize por lá; senão, tente de novo quando ela chegar à versão nova.",
       fuso_invalido: "Fuso horário desconhecido.",
@@ -491,6 +501,13 @@ export default secao({
       rodizio: "Rotation",
     },
     evento: {
+      criticasSegurando: "No account has headroom below {gatilho} on {computador}: regular sessions wait and only critical ones go on",
+      criticasLiberadas: "An account has headroom again on {computador}: regular sessions are back",
+      prioridadeSegurando: "No account has headroom below {gatilho} on {computador}: sessions of low priority projects wait",
+      prioridadeLiberadas: "Sessions of low priority projects are back on {computador}",
+      prioridadeMudou: "Project {nome} now has {prioridade} priority",
+      prioridadeSegue: "Project {nome} now follows the parent project's priority",
+      prioridadeNome: { alta: "high", normal: "normal", baixa: "low" },
       troca: "{computador}: {de} → {para}",
       trocaSemDe: "{computador} started with {para}",
       aviso: "{conta} reached {pct} on {computador}",
@@ -586,6 +603,8 @@ export default secao({
       espera_fora: "The wait between switches goes from 30 seconds to 1 hour.",
       criticas_fora: "The critical sessions trigger goes from 50% to 95%.",
       aproveitar_fora: "The renewal window goes from 12 to 168 hours.",
+      prioridade_fora: "The low priority trigger goes from 30% to 95%.",
+      prioridade_invalida: "Pick high, normal or low; only a subproject can follow its parent project.",
       config_desconhecida:
         "The cloud doesn't have this option yet. Check its version under Computers: if the update is stuck, update it there; otherwise, try again once it reaches the new version.",
       fuso_invalido: "Unknown time zone.",
