@@ -63,6 +63,7 @@ function receitas(b, ctx) {
       "insert into public.uso_janelas (conta_id, tipo, pct, fonte) values ($1, 'seven_day', 10, $2)", [await conta(), v]),
     "empresas.transbordo": (v) => b.sql("insert into public.empresas (nome, transbordo) values ($1, $1)", [v]),
     "empresas.modo": (v) => b.sql("insert into public.empresas (nome, modo) values ($1, $2)", [`modo ${v}`, v]),
+    "empresas.prioridade": (v) => b.sql("insert into public.empresas (nome, prioridade) values ($1, $2)", [`prioridade ${v}`, v]),
     "pastas_empresa.tipo": async (v) => {
       const [{ id }] = await b.sql("insert into public.empresas (nome) values ($1) returning id", [`regra ${v}`]);
       // a regra de pasta do OpenBot (0049) vale num computador só
