@@ -95,6 +95,11 @@ teste, o CHANGELOG ou a release.
   para a linha de comando mostrar o que vale.
 - **migração lançada** (0.22.3): nenhuma migração do `nuvem/testes/migracoes-lancadas.json` muda no diff (o teste
   pega); mudança e chave nova vão numa migração nova, no fim.
+- **leitura da conta em uso** (0.22.4): `GET /api/ativa` é perguntada por cada sessão a cada 5 a 30 s; nada novo no
+  caminho dela pode lançar sem proteção (exceção no tratador derruba o agente). A consulta (`sessao`, `cwd`) nunca
+  vira 400 e sem ela a resposta é a de antes, byte a byte; os limites do mod e do agente para a pasta são os mesmos.
+- **prioridade por projeto** (0.22.4): `agente_prioridades` manda as regras de todos os projetos do computador (não só
+  dos que não são normais); gravação de prioridade no painel depois do cadastro, e recusa parcial relê a tela.
 
 ## Sempre precisa de gente (risco alto)
 - login e permissão, migração da nuvem, CI, instalador e o lançador das trilhas.

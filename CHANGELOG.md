@@ -7,6 +7,32 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.22.4 · 28/11/2026
+
+Prioridade por projeto: quando as contas estão curtas, as conversas dos projetos de prioridade baixa esperam primeiro,
+para sobrar conta para os outros. Todo projeto nasce Normal: nada muda para quem não escolher.
+
+### O que muda
+
+- **Alta, Normal ou Baixa em cada projeto.** No painel, em Projetos, cada projeto ganha a escolha "Prioridade quando
+  as contas estão curtas". O subprojeto pode também ficar "Igual ao projeto" (é o que vem marcado).
+- **Quem espera.** A conta vale para o computador inteiro, então o único jeito de guardar folga para quem importa é a
+  conversa de menos importância esperar antes. A de prioridade baixa espera quando nenhuma conta está abaixo do
+  gatilho da prioridade baixa (30 a 95, 75 de fábrica, em Troca automática, cartão "Prioridade dos projetos") e
+  continua sozinha quando uma conta volta a ter folga. A Normal segue a regra de sempre (e a das sessões críticas, se
+  estiver ligada). A Alta nunca espera, nem quando as sessões críticas seguram as comuns. Uma conversa marcada como
+  crítica (`/reveza critica`) não espera, em qualquer projeto.
+- **Onde vale.** Nas conversas do assistente com o plugin do Reveza ligado e que usam as contas do computador; não nas
+  de um projeto com contas separadas. A espera usa o mesmo caminho das sessões críticas: o prompt e a ação da conversa
+  são recusados com um aviso próprio, em português ou inglês, e ela volta sozinha.
+- **Computador com versão antiga.** O painel avisa em que computadores, vistos nas últimas 24 horas, a prioridade
+  ainda não vale (abaixo da 0.22.4). Um computador antigo recebe da nuvem a mesma resposta de sempre, e uma conversa
+  com o plugin antigo também.
+- **Painel novo com nuvem velha.** Sem a migração nova na nuvem, a escolha e o cartão não aparecem.
+- **Correção de passagem.** O aviso da espera das sessões críticas aparecia no histórico como "nenhuma chegou a 0%";
+  agora mostra o texto certo.
+- **Atualização da nuvem curta.** Esta versão roda na nuvem só a migração nova (0052) e as permissões.
+
 ## 0.22.3 · 28/11/2026
 
 Opção nova na troca de conta: usar primeiro a conta cuja semana vai renovar com sobra. Vem desligada: nada muda para

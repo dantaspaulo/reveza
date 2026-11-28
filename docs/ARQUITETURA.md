@@ -477,6 +477,45 @@ ligar um projeto que não teria como rodar nunca passa calado. A nuvem segue com
   `rvz_candidatas_trilha` (não vê posse ou atribuição de outro computador, leitura de uso velha, cofre, agenda nem teto
   da semana); a contagem por conversa fica fora.
 
+## 6i. Prioridade por projeto (0.22.4)
+
+Regra central: a conta vale para o computador inteiro, então guardar folga para o que importa só funciona se a sessão
+de menos importância esperar antes. Quem decide é o agente de cada computador; a nuvem só guarda a escolha.
+
+- **Nuvem (0052):** `empresas.prioridade` (alta, normal, baixa; nula é normal no projeto e segue o de cima no
+  subprojeto). `agente_prioridades()` (só computador) devolve os projetos que rodam nele com a prioridade já herdada e
+  as regras de pasta de TODOS eles (a precedência, a regra mais específica vence, precisa das regras dos normais
+  também); sem nenhum diferente de normal, tudo vazio. `painel_prioridade(empresa, prioridade)` (admin): a mesma não
+  registra; auditoria `prioridade` e evento `info` com `prioridade_mudou`, sem `de`/`para` (no painel essas chaves são
+  contas). Chave `prioridade_gatilho` (30 a 95, inteiro, 75) no `painel_config`. Não depende do modo do projeto nem do
+  `separar`; a escolha de conta da nuvem e as trilhas não olham a prioridade.
+- **Agente:** `agente/src/prioridade.ts`. `Prioridades` lê a lista a cada minuto, solta da busca (a chamada à nuvem não
+  tem prazo próprio; a leitura em voo há mais de dois minutos é abandonada e a resposta atrasada dela não vale). Função
+  ausente (nuvem antes da 0052): lista vazia e um registro; outro erro: vale a última lista. O classificador é o das
+  trilhas (conversa incerta vale normal), com memória de até 1000 pastas. `esperaPorPrioridade` (pura): baixa espera
+  sem folga abaixo de B (`prioridade_gatilho`) ou quando a normal esperaria; normal segue as críticas; alta nunca
+  espera; a marca de crítica da sessão vence o projeto. `folgaAbaixo` é a mesma conta da `situacaoCriticas`.
+- **Ponte:** `GET /api/ativa?sessao=&cwd=` (o mod manda a sessão e a pasta; a prova assina só `/api/ativa`, e a ponte
+  corta a consulta antes de conferir, então agente antigo responde como antes). Consulta fora do formato (sessão do
+  mod, pasta absoluta até 4096 sem controle) vale como sem consulta, nunca 400. A resposta leva
+  `criticas: { segurar, gatilho, motivo: "prioridade" }` quando a sessão espera pela prioridade. Sem consulta, sem
+  lista ou lista vazia: a resposta de antes, byte a byte. Um erro ao montar a espera volta à resposta de antes (com um
+  registro), e a ponte responde 500 em vez de cair se a leitura lançar.
+- **Mod:** `enderecoDaAtiva` monta a consulta (sem sessão ou pasta, pasta acima de 4096 ou consulta codificada acima
+  de 8192: sem consulta). O `motivo` escolhe os textos da espera (`textos.prioridade`); a retomada é a mesma das
+  críticas, e o aviso de volta segue o motivo da espera que acabou (a da prioridade também acaba quando o projeto deixa
+  de ser baixa).
+- **Painel:** `painel/src/lib/prioridade.ts` e `secoes/empresas.tsx`. A prioridade grava por `painel_prioridade`, só
+  quando muda e DEPOIS do `painel_unidades_seguro` (a revisão do cadastro inclui a coluna). Cada prioridade grava
+  sozinha: recusa depois de o cadastro ou de outra prioridade gravar relê a tela, sem rascunho com a revisão velha.
+  Nuvem sem a 0052 (sondagem pela coluna, 42703): campo e cartão somem. Computador abaixo da 0.22.4 visto em 24 h: aviso.
+- **Eventos:** `prioridade: segurando/liberadas` (só com projeto baixa no computador; a espera pelo gatilho das
+  críticas tem o evento delas) e `prioridade_mudou`.
+- **Limites conhecidos:** sessões de projeto separado leem `/api/trilha/ativa` e não esperam pela prioridade (o painel
+  diz); `folgaAbaixo` conta todas as contas que o agente conhece, inclusive as das trilhas (já era assim nas críticas);
+  `painel_prioridade` não confere a revisão (dois administradores ao mesmo tempo: vale a última); o `/reveza` e o
+  `/api/estado` ainda não mostram a espera pela prioridade.
+
 ## 7. Nuvem: tabelas (todas com RLS ligado)
 
 | Tabela | Quem lê | Quem escreve |
