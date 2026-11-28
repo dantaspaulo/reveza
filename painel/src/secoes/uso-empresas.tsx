@@ -18,6 +18,7 @@ import { COR_OUTRAS, corConta } from "@/lib/cores"
 import { SEM_DONO, criarClassificador, numerosPorEmpresa, porPeriodoEmpresa, trocasPorEmpresa, nomeUnidade, ordenarUnidades, subirAEmpresa, type Classificar, type NumerosEmpresa } from "@/lib/empresas"
 import { fmtDia, fmtNumero, fmtTokens, fmtUsd } from "@/lib/formato"
 import { diasEntre, type Metrica } from "@/lib/uso"
+import { RelatorioDoMes } from "@/secoes/relatorio-projeto"
 
 const PERIODOS = ["7", "30", "90"] as const
 const NENHUM: Classificar = () => null
@@ -100,7 +101,11 @@ export function UsoPorEmpresa() {
 
   return (
     <section className="flex flex-col gap-4">
-      <h2 className="text-base font-semibold">{t("empresas.op.numeros")}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">{t("empresas.op.numeros")}</h2>
+        {/* 0.23.0 (itens 6 e 14): o relatório do mês por projeto, com a prova de separação */}
+        <RelatorioDoMes dados={dados} />
+      </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {grupo(t("uso.periodo"), periodo, (v) => setPeriodo(v as typeof periodo), PERIODOS.map((p) => [p, t("uso.dias", { n: p })]))}
         {grupo(t("empresas.verPor"), agrupar, (v) => setAgrupar(v as typeof agrupar), [

@@ -11,6 +11,7 @@ import contas from "./textos/contas"
 import empresas from "./textos/empresas"
 import integracoes from "./textos/integracoes"
 import minhaConta from "./textos/minha-conta"
+import relatorio from "./textos/relatorio"
 import saude from "./textos/saude"
 import time from "./textos/time"
 import troca from "./textos/troca"
@@ -25,6 +26,7 @@ export const pt = {
   ...computadores.pt,
   ...uso.pt,
   ...empresas.pt,
+  ...relatorio.pt,
   ...troca.pt,
   ...alertas.pt,
   ...integracoes.pt,
@@ -44,6 +46,7 @@ export const en: Dicionario = {
   ...computadores.en,
   ...uso.en,
   ...empresas.en,
+  ...relatorio.en,
   ...troca.en,
   ...alertas.en,
   ...integracoes.en,

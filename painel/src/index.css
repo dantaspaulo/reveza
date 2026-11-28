@@ -221,3 +221,36 @@
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * 0.23.0: imprimir com o relatório do mês aberto mostra só o relatório (o navegador salva em PDF). O resto da página e
+ * os controles da janela (marcados com print:hidden) ficam fora; a janela deixa de ser fixa e rolável para o relatório
+ * inteiro sair, página após página.
+ */
+@media print {
+  html:has(.relatorio-impressao),
+  body:has(.relatorio-impressao) {
+    height: auto !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+  body:has(.relatorio-impressao) > :not(:has(.relatorio-impressao)) {
+    display: none !important;
+  }
+  body:has(.relatorio-impressao) [data-slot="dialog-content"] {
+    position: static !important;
+    inset: auto !important;
+    transform: none !important;
+    translate: none !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    animation: none !important;
+  }
+  body:has(.relatorio-impressao) [data-slot="dialog-close"] {
+    display: none !important;
+  }
+}
