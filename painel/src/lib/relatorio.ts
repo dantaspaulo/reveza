@@ -51,7 +51,7 @@ function inicioDoMes(ano: number, mes: number, fuso: string): Date {
   return new Date(validos.length ? Math.min(...validos) : Math.max(t1, t2))
 }
 
-function fusoDaPessoa(): string {
+export function fusoDaPessoa(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
 }
 
@@ -259,9 +259,10 @@ export function nomeConta(id: string | null, contas: Pick<Conta, "id" | "email">
 
 /**
  * As regras de hoje, como a nuvem decide. Cada função copia a versão MAIS NOVA da função da nuvem dita ao lado; quem
- * mudar uma delas na nuvem muda aqui também (a 0.23.0 quase saiu com a regra velha da 0039).
+ * mudar uma delas na nuvem muda aqui também (a 0.23.0 quase saiu com a regra velha da 0039). O conselheiro de contas
+ * (conselho.ts, 0.23.1) usa as mesmas.
  */
-function regrasDeHoje(dados: EntradaRelatorio["dados"]) {
+export function regrasDeHoje(dados: Pick<DadosEmpresas, "empresas" | "marcas">) {
   const porId = new Map<string, Empresa>(dados.empresas.map((e) => [e.id, e]))
   const marcasDe = new Map<string, Set<string>>()
   const empresasDaConta = new Map<string, string[]>()
@@ -316,7 +317,7 @@ function regrasDeHoje(dados: EntradaRelatorio["dados"]) {
     if (marcada(conta, unidade)) return "do_projeto"
     return serveTransbordo(conta, unidade) ? "transbordo" : "fora"
   }
-  return { porId, marcasDe, empresasDaConta, unidadeDe, ligada, etiqueta }
+  return { porId, marcasDe, empresasDaConta, unidadeDe, ligada, soDeSeparadas, etiqueta }
 }
 
 const dentro = (iso: string, i: Intervalo) => {
