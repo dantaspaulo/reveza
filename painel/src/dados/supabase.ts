@@ -10,6 +10,7 @@ import { rotuloDestino } from "./rotulos"
 import { codigoDeAcesso } from "../lib/ligacao"
 import { trocaDoEvento } from "../lib/empresas"
 import { prioridadeDe } from "../lib/prioridade"
+import { lerConselhoNuvem, type RespostaConselho } from "../lib/conselho"
 import {
   ErroPainel,
   type CamposConta,
@@ -968,6 +969,19 @@ export class FonteSupabase implements Fonte {
     if (typeof revisao !== "string" || !/^[0-9a-f]{64}$/.test(revisao))
       throw new ErroPainel("falha", "revisão do cadastro inválida")
     return revisao
+  }
+
+  /** 0.23.1 (0053). Só lê: a função confere na nuvem que quem chama é membro (quem não é recebe listas vazias). */
+  async conselhoContas(desde: Date): Promise<RespostaConselho> {
+    const { data, error } = await supabase().rpc("painel_conselho_contas", { p_desde: desde.toISOString() })
+    if (error) {
+      // só a função que falta vira "nuvem antiga"; falha passageira (prazo, rede) é erro, com o tentar de novo
+      if (error.code === "PGRST202" || error.code === "42883") throw new ErroPainel("indisponivel", error.message)
+      erro(error)
+    }
+    const lida = lerConselhoNuvem(data)
+    if (!lida) throw new ErroPainel("falha", "resposta do conselheiro de contas inválida")
+    return lida
   }
 
   async trocas({ de, ate }: Intervalo): Promise<TrocaUso[]> {

@@ -7,6 +7,7 @@ import auth from "./textos/auth"
 import base from "./textos/base"
 import comoFunciona from "./textos/como-funciona"
 import computadores from "./textos/computadores"
+import conselho from "./textos/conselho"
 import contas from "./textos/contas"
 import empresas from "./textos/empresas"
 import integracoes from "./textos/integracoes"
@@ -23,6 +24,7 @@ export const pt = {
   ...auth.pt,
   ...visao.pt,
   ...contas.pt,
+  ...conselho.pt,
   ...computadores.pt,
   ...uso.pt,
   ...empresas.pt,
@@ -43,6 +45,7 @@ export const en: Dicionario = {
   ...auth.en,
   ...visao.en,
   ...contas.en,
+  ...conselho.en,
   ...computadores.en,
   ...uso.en,
   ...empresas.en,

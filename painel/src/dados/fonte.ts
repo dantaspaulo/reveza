@@ -28,6 +28,7 @@ import type {
   TrocaUso,
   WebhookSaida,
 } from "./tipos"
+import type { RespostaConselho } from "@/lib/conselho"
 
 /** O que o painel muda numa empresa (0.17.0). */
 export type CamposEmpresa = Partial<
@@ -96,6 +97,11 @@ export interface Fonte {
   empresas(): Promise<DadosEmpresas>
   /** As trocas de conta do período (eventos "troca"), para contar por empresa. */
   trocas(intervalo: Intervalo): Promise<TrocaUso[]>
+  /**
+   * 0.23.1 (0053): as semanas de cada conta e as horas com falta de conta, desde `desde` (a nuvem corta em 42 dias).
+   * Nuvem sem a função: ErroPainel("indisponivel"); resposta torta: ErroPainel("falha"), nunca conselho pela metade.
+   */
+  conselhoContas(desde: Date): Promise<RespostaConselho>
   /**
    * Avisa quando algo mudou na nuvem (ou no relógio da demonstração). Devolve a função que cancela. `aoEstado` conta
    * como está o tempo real: conectando, ligado, ou caiu (o navegador congelou a aba, a rede caiu, a nuvem recusou).

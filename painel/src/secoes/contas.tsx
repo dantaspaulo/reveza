@@ -103,6 +103,7 @@ import { Link } from "@/lib/rota"
 import { cn } from "@/lib/utils"
 import { bloqueioDaConta, bloqueioUsar, computadoresParaUsar, podeUsarEmAlgum, type BloqueioUsar } from "@/lib/usar-agora"
 import { useDialogo } from "@/hooks/use-dialogo"
+import { ConselhoContas } from "./conselho-contas"
 
 /** Pôr ou tirar uma conta de um projeto, esperando a confirmação quando algum computador sai da conta. */
 interface PedidoAlocar {
@@ -114,6 +115,9 @@ interface PedidoAlocar {
 }
 
 type Traduzir = ReturnType<typeof useT>["t"]
+
+/** 0.23.1: o cadastro vazio que o conselheiro recebe numa nuvem sem projetos. */
+const SEM_CADASTRO = { empresas: [], marcas: [] }
 
 /**
  * O que a tela de Projetos recusaria ao salvar, dito para quem está na tela Contas: tirar a última conta de um projeto
@@ -331,6 +335,14 @@ export default function Contas() {
               <span>{t("fable.nota")}</span>
             </p>
           ) : null}
+          <ConselhoContas
+            cadastro={{
+              // nuvem de antes dos projetos: nenhuma conta presa a projeto, nada a proteger
+              dados: semProjetos ? SEM_CADASTRO : (cadastro.dados ?? null),
+              falhou: !semProjetos && falhou,
+            }}
+            aoRepetir={cadastro.recarregar}
+          />
         </>
       )}
       <EditarConta key={editar.chave} conta={editar.valor ?? null} aberto={editar.aberto} aoFechar={editar.fechar} />

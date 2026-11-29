@@ -9,6 +9,7 @@ import { versao as versaoDoInstalador } from "@/lib/instalador"
 import { localizarDemo } from "./demo-idioma"
 import { cheia, compararVersao, FORMATO_MODELO, normalizarModelo } from "./derivados"
 import { rotuloDestino } from "./rotulos"
+import type { CicloConta, RespostaConselho } from "@/lib/conselho"
 import {
   ErroPainel,
   type CamposConta,
@@ -180,6 +181,20 @@ const MODELO_CONTAS: ModeloConta[] = [
     conectadaDias: 12,
   },
 ]
+
+const SEMANA_DEMO = 7 * DIA
+
+/**
+ * 0.23.1: o pico de cada semana fechada de cada conta (da mais antiga à mais recente), para o conselheiro de contas. A
+ * conta do cliente chega ao limite quase toda semana (o conselho sugere comprar); a pessoal tem uma semana com leitura
+ * irregular (`irregularNa`: quantas semanas antes da atual), que fica fora da conta.
+ */
+const SEMANAS_DEMO: Record<string, { picos: number[]; irregularNa?: number }> = {
+  "conta-trabalho": { picos: [58, 66, 71, 63, 60] },
+  "conta-pessoal": { picos: [52, 64, 49, 70, 61], irregularNa: 2 },
+  "conta-cliente": { picos: [94, 100, 100, 97, 100] },
+  "conta-reserva": { picos: [9, 14, 6, 11, 12] },
+}
 
 const COMPUTADORES_BASE = [
   {
@@ -972,6 +987,59 @@ export class FonteDemo implements Fonte {
     let h = 0x811c9dc5
     for (let i = 0; i < texto.length; i++) h = Math.imul(h ^ texto.charCodeAt(i), 0x01000193) >>> 0
     return h.toString(16).padStart(8, "0").repeat(8)
+  }
+
+  /**
+   * 0.23.1: as semanas de exemplo do conselheiro de contas, como a 0053 devolveria: a semana em andamento de cada conta
+   * acaba na virada do modelo dela e as fechadas vêm antes, de 7 em 7 dias. Conta conectada na demonstração não tem
+   * leitura ainda; a janela corta em 42 dias, como na nuvem.
+   */
+  async conselhoContas(desde: Date): Promise<RespostaConselho> {
+    const agora = this.agora().getTime()
+    const de = Math.max(desde.getTime(), agora - 42 * DIA)
+    const ciclos: CicloConta[] = []
+    for (const conta of this.d.contas) {
+      const modelo = MODELO_CONTAS.find((m) => m.id === conta.id)
+      const semanas = SEMANAS_DEMO[conta.id]
+      if (!modelo || !semanas) continue
+      const teto = conta.tetoSemana && conta.tetoSemana > 0 ? conta.tetoSemana : 100
+      const aberta = agora + modelo.reset7Min * MIN - SEMANA_DEMO
+      const daConta: CicloConta[] = []
+      semanas.picos.forEach((pico, i) => {
+        const k = semanas.picos.length - i
+        const inicio = Math.max(aberta - k * SEMANA_DEMO, de)
+        const fim = aberta - (k - 1) * SEMANA_DEMO - 5 * MIN
+        if (fim <= de) return
+        const ruido = semanas.irregularNa === k ? 160 : 2
+        daConta.push({
+          contaId: conta.id,
+          inicio: new Date(inicio).toISOString(),
+          fim: new Date(fim).toISOString(),
+          pico,
+          pontos: Math.max(0, Math.round((fim - inicio) / (5 * MIN)) - ruido),
+          ruido,
+          horasNoLimite: pico >= teto - 5 ? 6 : 0,
+          horas5hNoLimite: pico >= teto - 5 ? 3 : 0,
+          corte: daConta.length === 0 ? "inicio" : "queda",
+          aberto: false,
+        })
+      })
+      daConta.push({
+        contaId: conta.id,
+        inicio: new Date(Math.max(aberta, de)).toISOString(),
+        fim: new Date(agora).toISOString(),
+        pico: modelo.p7,
+        pontos: Math.max(1, Math.round((agora - Math.max(aberta, de)) / (5 * MIN))),
+        ruido: 0,
+        horasNoLimite: 0,
+        horas5hNoLimite: 0,
+        corte: daConta.length === 0 ? "inicio" : "queda",
+        aberto: true,
+      })
+      ciclos.push(...daConta)
+    }
+    if (this.atrasoMs) await esperar(this.atrasoMs)
+    return { desde: new Date(de).toISOString(), agora: new Date(agora).toISOString(), ciclos, faltas: [] }
   }
 
   async trocas({ de, ate }: Intervalo): Promise<TrocaUso[]> {
