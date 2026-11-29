@@ -321,6 +321,26 @@ const INTERACOES = [
     },
   ],
   [
+    // 0.23.0: o relatório do mês por projeto aberto na tela de Uso (a demonstração não tem projeto separado, então
+    // a prova de separação não aparece aqui; ela tem os testes de relatorio.test e da tela)
+    "i-relatorio",
+    "/uso",
+    async (p) => {
+      await p.getByRole("button", { name: L("Relatório do mês", "Monthly report") }).first().click()
+      await p.getByText(L("Contas usadas", "Accounts used")).first().waitFor()
+    },
+  ],
+  [
+    // 0.23.0: o mesmo relatório como sai no papel (cores claras em qualquer tema, sem o resto da página)
+    "i-relatorio-impressao",
+    "/uso",
+    async (p) => {
+      await p.getByRole("button", { name: L("Relatório do mês", "Monthly report") }).first().click()
+      await p.getByText(L("Contas usadas", "Accounts used")).first().waitFor()
+      await p.emulateMedia({ media: "print" })
+    },
+  ],
+  [
     "i-ingles",
     "/",
     async (p) => {
@@ -448,6 +468,9 @@ try {
         if (so && !so.has(nome) && !so.has("interacoes")) continue
         if (IDIOMA && nome.startsWith("i-ingles")) continue
         erros = []
+        // cada interação começa na tela; as de impressão emulam o papel e fotografam a página inteira
+        await pagina.emulateMedia({ media: null })
+        const impressao = nome.endsWith("-impressao")
         await pagina.goto(`${servidor.url}${caminho}${caminho.includes("?") ? "&" : "?"}demo=1`, {
           waitUntil: "networkidle",
         })
@@ -464,7 +487,10 @@ try {
                 detalhe: sobra,
               })
           }
-          await pagina.screenshot({ path: join(SAIDA, `${PREFIXO}${alvo.nome}-${tema}-${nome}.png`) })
+          await pagina.screenshot({
+            path: join(SAIDA, `${PREFIXO}${alvo.nome}-${tema}-${nome}.png`),
+            fullPage: impressao,
+          })
           fotos++
         } catch (e) {
           problemas.push({
