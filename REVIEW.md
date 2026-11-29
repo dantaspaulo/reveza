@@ -100,6 +100,11 @@ teste, o CHANGELOG ou a release.
   vira 400 e sem ela a resposta é a de antes, byte a byte; os limites do mod e do agente para a pasta são os mesmos.
 - **prioridade por projeto** (0.22.4): `agente_prioridades` manda as regras de todos os projetos do computador (não só
   dos que não são normais); gravação de prioridade no painel depois do cadastro, e recusa parcial relê a tela.
+- **relatório do mês** (0.23.0): a prova de separação em `painel/src/lib/relatorio.ts` copia funções da nuvem
+  (`rvz_unidade_ligada`, `rvz_modo_real`, `rvz_so_de_separadas`, `rvz_serve_trilha`); diff que muda uma delas na nuvem
+  muda também a cópia, com teste. O selo só sai com o cadastro parado do dia 1 até agora e a auditoria lida até antes
+  do dia 1; nada de filtrar as mudanças por alvo. Nenhum nome de outro projeto no relatório (ele vai ao cliente), e a
+  planilha passa por `csv.ts`.
 
 ## Sempre precisa de gente (risco alto)
 - login e permissão, migração da nuvem, CI, instalador e o lançador das trilhas.

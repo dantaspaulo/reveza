@@ -939,6 +939,25 @@ Menu lateral, nada empilhado numa tela só:
    principal; submódulo é ele mesmo), relativa à pasta pessoal, até 300 caracteres. Desde a 0.18.0 a empresa pode
    **separar as contas** (seção 6b): o cadastro tem a chave, e cada empresa separada mostra a conta em uso em cada
    computador. Com a nuvem de antes da 0038, a chave some e o resto segue igual.
+   **Relatório do mês** (0.23.0, só painel e só leitura: `lib/relatorio.ts` e `secoes/relatorio-projeto.tsx`): aberto
+   pelo botão ao lado dos números por projeto. Usa as mesmas funções da tela (`criarClassificador`,
+   `numerosPorEmpresa`, `contasPorEmpresa`, o subprojeto somando no de cima) no intervalo do mês no fuso do navegador
+   (`intervaloDoMes`; a hora de uso conta no mês em que começa). A prova de separação copia regras da nuvem pela versão
+   MAIS NOVA de cada função: a parte do projeto só separa se está ligada (`rvz_unidade_ligada` e `rvz_modo_real`, 0041;
+   não o `separar` da 0039), a conta só deste projeto (`rvz_so_de_separadas`, 0041) e o transbordo
+   (`rvz_serve_trilha`, 0044). Cada helper cita a função e a migração que copia; mudar uma delas na nuvem pede a mesma
+   mudança no painel, com teste. As regras são as de hoje (a nuvem não guarda o cadastro antigo), então o selo só sai
+   com zero mudanças de cadastro na auditoria do dia 1 até agora, de qualquer alvo (`unidade`, `empresa`, `projeto`,
+   `empresa_apagar`, `projeto_apagar`, `pasta_empresa`, `pasta_empresa_apagar`, `conta_empresas`, `remover_conta`,
+   `desfazer_remocao`; `prioridade` não conta), e com o registro mais velho lido anterior ao dia 1 (sem a contagem do
+   PostgREST: a leitura que não chega ao dia 1 vale como incompleta). A auditoria é lida só por administrador (RLS),
+   até 1000 linhas; recusa, falha e leitura incompleta tiram o selo, cada uma com o seu texto. Horas são horas
+   distintas (`hora`), não linhas. Uso sem conta (antes do agente, ou de conta removida: `uso_tokens.conta_id` vira
+   nulo) tira o selo, e projeto separado sem uso no mês não tem selo. O uso de fora sai sem o nome dos outros projetos.
+   A janela guarda o último relatório bom de cada mês e projeto e não volta ao esqueleto na releitura de 5 min. A
+   impressão esconde o resto da página (`body:has(.relatorio-impressao)`) e, no `@media print`, põe as cores do tema
+   claro na janela. Para a prova de um mês passado deixar de depender das regras de hoje, cada linha de uso teria de
+   gravar a unidade decidida naquela hora (versão própria, no agente e na nuvem).
 5. **Plano da semana** (até a 0.12.0): saiu do menu na 0.13.0. O ritmo da semana virou o selo **Gastando rápido** na tela
    Contas, e o endereço `/plano` abre Contas.
 6. **Troca automática**: liga e desliga, modo (só no limite, limiar, rodízio), limiares, intervalo, ordem, agenda.

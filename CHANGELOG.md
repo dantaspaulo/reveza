@@ -7,6 +7,40 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.23.0 · 29/11/2026
+
+Relatório do mês por projeto: quanto cada projeto usou no mês, para precificar ou cobrar, com a prova de que o trabalho
+ficou nas contas do projeto. É só leitura e só no painel: nada muda no que o Reveza decide.
+
+### O que muda
+
+- **Onde abrir.** Na tela de Uso, o botão **Relatório do mês**, ao lado dos números por projeto. Escolha o mês (os
+  últimos 12) e um projeto ou todos. O mês vai da 0h do dia 1 à 0h do dia 1 seguinte, no fuso do navegador; o mês
+  atual vai até agora e diz "mês em andamento".
+- **O que mostra.** Por projeto: custo equivalente (pela tabela de preço da API, também em real pela PTAX, como na tela
+  de Uso; não é cobrança), tokens, respostas, sessões, agentes, computadores, a parte do custo do mês, as contas usadas
+  com o custo de cada uma e as pastas. As contas são as mesmas da tela de Uso: no mesmo período, o total bate. Com um
+  projeto escolhido, o total do mês não aparece, só a parte dele em %.
+- **Repartir o que você paga.** O campo opcional "Quanto você paga por mês pelas contas" fica só no navegador e reparte
+  o valor pela parte de cada projeto; a soma das partes bate com o valor digitado.
+- **Planilha e impressão.** Baixe a planilha (CSV; célula que começa com `=`, `+`, `-` ou `@` sai neutralizada) ou
+  imprima só o relatório, legível também no tema escuro (o navegador salva em PDF).
+- **Prova de separação.** Nos projetos com as contas separadas, cada conta usada no mês ganha uma etiqueta pelas regras
+  de hoje do projeto: conta do projeto, transbordo permitido, fora das regras de hoje ou sem conta registrada (uso de
+  antes do agente ou de conta removida). A conta de cada hora é a que o Reveza registrou no computador naquela hora; as
+  regras são as mesmas que a nuvem usa para escolher a conta (o modo real de cada parte do projeto, com a herança do
+  subprojeto).
+- **Quando sai o selo.** O selo "todo o uso registrado ficou nas contas do projeto ou no transbordo permitido" só sai
+  com uso no mês, nenhuma hora fora das regras nem sem conta, e o cadastro de projetos e contas parado do dia 1 até
+  agora. Qualquer mudança de cadastro nesse intervalo, de qualquer projeto ou conta, tira o selo, porque as regras de
+  hoje já não seriam as do mês inteiro; o relatório mostra quantas e quando, só com data e tipo. O histórico do
+  cadastro só é lido por administrador: para os outros, e quando a leitura falha ou não chega ao dia 1, a prova sai sem
+  o selo. Sem o selo, o texto sempre diz o motivo.
+- **Uso de fora.** Se as contas só deste projeto serviram a outro uso, o relatório mostra em quantas horas e quanto
+  custou, sem o nome dos outros projetos (o relatório pode ir ao cliente).
+- **Nada muda na nuvem nem nos computadores.** Sem migração nova: o relatório lê o que o painel já lê. Funciona também
+  no modo demonstração, com dados de exemplo.
+
 ## 0.22.4 · 28/11/2026
 
 Prioridade por projeto: quando as contas estão curtas, as conversas dos projetos de prioridade baixa esperam primeiro,
