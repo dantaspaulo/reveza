@@ -10,12 +10,13 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useConsulta, useEstado } from "@/dados/contexto"
+import { useConsulta, useDados, useEstado } from "@/dados/contexto"
 import type { DadosEmpresas, RegistroAuditoria } from "@/dados/tipos"
 import { useT } from "@/i18n"
+import { COTACAO_DEMO, useCotacaoDolar, type Cotacao } from "@/lib/cotacao"
 import { baixarArquivo, paraCsv } from "@/lib/csv"
 import { SEM_DONO, nomeUnidade, ordenarUnidades } from "@/lib/empresas"
-import { fmtDia, fmtHora, fmtNumero, fmtPct, fmtTokens, fmtUsd } from "@/lib/formato"
+import { fmtBrl, fmtDia, fmtHora, fmtNumero, fmtPct, fmtTokens, fmtUsd } from "@/lib/formato"
 import {
   intervaloDoMes,
   lerValorMensal,
@@ -28,9 +29,11 @@ import {
   type ProvaSeparacao,
 } from "@/lib/relatorio"
 
-/** Quantas linhas da auditoria a tela lê (as mais novas primeiro); abaixo disso a leitura chegou ao fim. */
+/** Quantas linhas da auditoria a tela lê (as mais novas primeiro). */
 const LIMITE_AUDITORIA = 1000
 const PASTAS_NO_RELATORIO = 8
+/** Quantas datas de mudança do cadastro a prova escreve (o número de mudanças vem inteiro). */
+const DATAS_DE_MUDANCA = 5
 /** O valor mensal fica só neste navegador. */
 const CHAVE_VALOR = "reveza.relatorio.valor"
 const TODOS = ""
@@ -52,10 +55,14 @@ function guardar(texto: string) {
   }
 }
 
-/** A auditoria lida, com a marca de que chegou até o começo do mês (o limite de linhas não cortou o que importa). */
-export function historicoLido(registros: RegistroAuditoria[], de: Date, limite = LIMITE_AUDITORIA): HistoricoCadastro {
+/**
+ * A auditoria lida, com a marca de que chegou até o começo do mês: só quando o registro mais velho lido é anterior ao
+ * dia 1. Vir menos linhas que o limite não basta (o Supabase de quem instala pode ter um teto de linhas menor, e o corte
+ * pareceria completo); sem nenhum registro anterior, a prova sai sem o selo, que é o lado seguro.
+ */
+export function historicoLido(registros: RegistroAuditoria[], de: Date): HistoricoCadastro {
   const maisVelho = registros.reduce((m, r) => Math.min(m, Date.parse(r.em)), Infinity)
-  return { registros, completo: registros.length < limite || maisVelho < de.getTime() }
+  return { registros, completo: maisVelho < de.getTime() }
 }
 
 /** O botão "Relatório do mês" e a janela. Sem projeto cadastrado, a tela de Uso nem mostra esta parte. */
@@ -84,6 +91,8 @@ export function RelatorioDoMes({ dados }: { dados: DadosEmpresas }) {
 function Conteudo({ dados }: { dados: DadosEmpresas }) {
   const { t, idioma } = useT()
   const estado = useEstado()
+  const { fonte } = useDados()
+  const cotacao = useCotacaoDolar(idioma === "pt-BR", fonte.demo ? COTACAO_DEMO : undefined)
   const [agora] = React.useState(() => new Date())
   const meses = React.useMemo(() => mesesRecentes(agora, 12), [agora])
   const [mes, setMes] = React.useState(meses[0])
@@ -94,11 +103,13 @@ function Conteudo({ dados }: { dados: DadosEmpresas }) {
 
   const de = intervalo?.de ?? agora
   const ate = intervalo?.ate ?? agora
-  const uso = useConsulta((f) => f.uso({ de, ate }), [de, ate])
-  const sessoes = useConsulta((f) => f.sessoes({ de, ate }), [de, ate])
+  // cada leitura volta marcada com o mês: na releitura de 5 em 5 minutos o mesmo mês segue na tela (sem piscar), e na
+  // troca de mês o anterior nunca aparece com o nome do novo
+  const uso = useConsulta((f) => f.uso({ de, ate }).then((linhas) => ({ mes, linhas })), [de, ate])
+  const sessoes = useConsulta((f) => f.sessoes({ de, ate }).then((lista) => ({ mes, lista })), [de, ate])
   // a auditoria é só para administrador (no banco também): quem não é nem pede, e a prova sai sem o selo
   const auditoria = useConsulta(
-    (f) => (admin ? f.auditoria(LIMITE_AUDITORIA) : Promise.resolve(null)),
+    (f) => (admin ? f.auditoria(LIMITE_AUDITORIA).then((registros) => ({ mes, registros })) : Promise.resolve(null)),
     [admin, de]
   )
 
@@ -118,25 +129,34 @@ function Conteudo({ dados }: { dados: DadosEmpresas }) {
     [estado.contas, t]
   )
 
-  const lendo = uso.carregando || sessoes.carregando || auditoria.carregando
   const falhou = !!(uso.erro || sessoes.erro)
+  const usoDoMes = uso.dados?.mes === mes ? uso.dados.linhas : null
+  const sessoesDoMes = sessoes.dados?.mes === mes ? sessoes.dados.lista : null
+  const auditoriaDoMes = auditoria.dados?.mes === mes ? auditoria.dados.registros : null
   const relatorio = React.useMemo(() => {
-    if (!intervalo || lendo || falhou || !uso.dados || !sessoes.dados) return null
-    // auditoria que falhou vale como sem acesso: a prova sai sem o selo, nunca com ele
-    const historico = admin && auditoria.dados && !auditoria.erro ? historicoLido(auditoria.dados, intervalo.de) : null
+    if (!intervalo || falhou || !usoDoMes || !sessoesDoMes) return null
+    // a auditoria que falhou para o administrador tem texto próprio; sem selo nos dois casos
+    let historico: HistoricoCadastro | null | "falha" = null
+    if (admin) {
+      if (auditoria.erro) historico = "falha"
+      else if (auditoriaDoMes) historico = historicoLido(auditoriaDoMes, intervalo.de)
+      else return null // ainda lendo
+    }
     return montarRelatorio({
-      uso: uso.dados,
-      sessoes: sessoes.dados,
+      uso: usoDoMes,
+      sessoes: sessoesDoMes,
       dados,
       intervalo,
       valorMensal: valor.valor,
       historico,
       projeto: projeto || undefined,
     })
-  }, [intervalo, lendo, falhou, uso.dados, sessoes.dados, auditoria.dados, auditoria.erro, admin, dados, valor.valor, projeto])
+  }, [intervalo, falhou, usoDoMes, sessoesDoMes, auditoriaDoMes, auditoria.erro, admin, dados, valor.valor, projeto])
 
-  const nomeMes = (m: string) =>
-    new Date(`${m}-15T12:00:00`).toLocaleDateString(idioma, { month: "long", year: "numeric" })
+  const nomeMes = (m: string) => {
+    const nome = new Date(`${m}-15T12:00:00`).toLocaleDateString(idioma, { month: "long", year: "numeric" })
+    return nome.charAt(0).toLocaleUpperCase(idioma) + nome.slice(1)
+  }
 
   function baixar() {
     if (!relatorio) return
@@ -164,7 +184,7 @@ function Conteudo({ dados }: { dados: DadosEmpresas }) {
               name="mes"
               value={mes}
               onChange={(e) => setMes(e.target.value)}
-              className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm capitalize outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
             >
               {meses.map((m) => (
                 <option key={m} value={m}>
@@ -259,6 +279,14 @@ function Conteudo({ dados }: { dados: DadosEmpresas }) {
                 <span className="text-xs text-muted-foreground">{t("relatorio.total")}</span>
                 <span className="text-2xl font-semibold tabular-nums">{fmtUsd(relatorio.total.usd, idioma)}</span>
               </div>
+              {cotacao ? (
+                <span className="text-sm tabular-nums">
+                  {t("relatorio.emReal", {
+                    valor: fmtBrl(relatorio.total.usd * cotacao.valor, idioma),
+                    dia: fmtDia(`${cotacao.dia}T12:00:00`, idioma),
+                  })}
+                </span>
+              ) : null}
               {relatorio.valorMensal !== null ? (
                 <span className="text-sm tabular-nums">
                   {t("relatorio.rateioTotal", { valor: fmtNumero(relatorio.valorMensal, idioma, 2) })}
@@ -269,7 +297,7 @@ function Conteudo({ dados }: { dados: DadosEmpresas }) {
           ) : null}
 
           {relatorio.linhas.map((l) => (
-            <Projeto key={l.id} l={l} nome={nomeProjeto(l.id)} daConta={daConta} />
+            <Projeto key={l.id} l={l} nome={nomeProjeto(l.id)} daConta={daConta} cotacao={cotacao} />
           ))}
         </div>
       )}
@@ -281,14 +309,16 @@ function Projeto({
   l,
   nome,
   daConta,
+  cotacao,
 }: {
   l: LinhaRelatorio
   nome: string
   daConta: (id: string | null) => string
+  cotacao: Cotacao | null
 }) {
   const { t, tn, idioma } = useT()
   const numeros: [string, string][] = [
-    [t("relatorio.col.custo"), fmtUsd(l.usd, idioma)],
+    [t("relatorio.col.custo"), cotacao ? `${fmtUsd(l.usd, idioma)} · ${fmtBrl(l.usd * cotacao.valor, idioma)}` : fmtUsd(l.usd, idioma)],
     [t("relatorio.col.parte"), fmtPct(l.parte * 100, idioma, 1)],
     ...(l.rateio !== null ? [[t("relatorio.col.rateio"), fmtNumero(l.rateio, idioma, 2)] as [string, string]] : []),
     [t("relatorio.col.tokens"), fmtTokens(l.tokens, idioma)],
@@ -360,13 +390,26 @@ function Prova({ p, daConta }: { p: ProvaSeparacao; daConta: (id: string | null)
         <Icone className="size-4" aria-hidden />
         {t("relatorio.prova.titulo")}
       </span>
-      <p className={p.selo ? "font-medium" : ""}>{p.selo ? t("relatorio.prova.selo") : t("relatorio.prova.semSelo")}</p>
+      <p className={p.selo ? "font-medium" : ""}>
+        {p.selo
+          ? t("relatorio.prova.selo")
+          : p.contas.length === 0
+            ? t("relatorio.prova.semUso")
+            : p.fora > 0 || p.semConta > 0
+              ? t("relatorio.prova.semSelo")
+              : t("relatorio.prova.semSeloMotivo")}
+      </p>
       {p.historico === "sem_acesso" ? <p className="text-xs">{t("relatorio.prova.semAcesso")}</p> : null}
+      {p.historico === "falha" ? <p className="text-xs">{t("relatorio.prova.falha")}</p> : null}
       {p.historico === "incompleto" ? <p className="text-xs">{t("relatorio.prova.incompleto")}</p> : null}
       {p.mudancas.length ? (
         <p className="text-xs">
           {tn("relatorio.prova.mudancas", p.mudancas.length, {
-            quando: p.mudancas.map((m) => quando(m.em)).join(", "),
+            quando:
+              p.mudancas
+                .slice(0, DATAS_DE_MUDANCA)
+                .map((m) => quando(m.em))
+                .join(", ") + (p.mudancas.length > DATAS_DE_MUDANCA ? ", ..." : ""),
           })}
         </p>
       ) : null}
@@ -387,8 +430,8 @@ function Prova({ p, daConta }: { p: ProvaSeparacao; daConta: (id: string | null)
       {p.usdSemSeparar > 0 ? (
         <p className="text-xs text-muted-foreground">{t("relatorio.prova.semSeparar", { valor: fmtUsd(p.usdSemSeparar, idioma) })}</p>
       ) : null}
-      {p.usoDeFora.linhas > 0 ? (
-        <p className="text-xs">{tn("relatorio.prova.usoDeFora", p.usoDeFora.linhas, { valor: fmtUsd(p.usoDeFora.usd, idioma) })}</p>
+      {p.usoDeFora.horas > 0 ? (
+        <p className="text-xs">{tn("relatorio.prova.usoDeFora", p.usoDeFora.horas, { valor: fmtUsd(p.usoDeFora.usd, idioma) })}</p>
       ) : null}
       <p className="text-xs text-muted-foreground">{t("relatorio.prova.origem")}</p>
     </div>

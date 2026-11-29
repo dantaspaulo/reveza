@@ -104,6 +104,7 @@ function entrada(o: Partial<EntradaRelatorio> = {}): EntradaRelatorio {
 }
 
 const daLinha = (r: ReturnType<typeof montarRelatorio>, id: string) => r.linhas.find((l) => l.id === id)!
+const reg = (id: number, em: string, acao: string, alvo: string): RegistroAuditoria => ({ id, em, quem: "x", acao, alvo })
 
 describe("mês no fuso de quem abre", () => {
   it("Brasil (-03:00): da 0h do dia 1 à 0h do dia 1 do mês seguinte, em UTC", () => {
@@ -122,6 +123,15 @@ describe("mês no fuso de quem abre", () => {
     const depois = linha({ hora: "2026-10-31T19:00:00Z", usd: 7 })
     const r = montarRelatorio(entrada({ uso: [antes, depois], dados, intervalo: i }))
     expect(daLinha(r, "alfa").usd).toBe(7)
+  })
+
+  it("horário de verão que pula a 0h do dia 1: o mês começa no primeiro instante que existe", () => {
+    // Paraguai, 1/10/2017: à 0h o relógio foi a 1h (de -04:00 para -03:00); 23h59 de 30/9 era 03:59Z
+    const out = intervaloDoMes("2017-10", AGORA, "America/Asuncion")!
+    expect(out.de.toISOString()).toBe("2017-10-01T04:00:00.000Z")
+    expect(intervaloDoMes("2017-09", AGORA, "America/Asuncion")!.ate.toISOString()).toBe("2017-10-01T04:00:00.000Z")
+    // sem a virada, nada muda
+    expect(intervaloDoMes("2017-11", AGORA, "America/Asuncion")!.de.toISOString()).toBe("2017-11-01T03:00:00.000Z")
   })
 
   it("mês atual: em andamento", () => {
@@ -254,6 +264,15 @@ describe("o valor mensal das contas", () => {
     expect(lerValorMensal("abc").erro).toBe("invalido")
     expect(lerValorMensal("10abc").erro).toBe("invalido")
     expect(lerValorMensal("1e3").erro).toBe("invalido")
+  })
+
+  it("o sinal antes ou depois da moeda, e a moeda depois do número", () => {
+    expect(lerValorMensal("-R$ 300").erro).toBe("negativo")
+    expect(lerValorMensal("R$ -300").erro).toBe("negativo")
+    expect(lerValorMensal("300 R$").valor).toBe(300)
+    expect(lerValorMensal("1.234,56 BRL").valor).toBe(1234.56)
+    expect(lerValorMensal("US$ 99.90").valor).toBe(99.9)
+    expect(lerValorMensal("R$").erro).toBe("invalido")
   })
 
   it("rateio: a soma das partes bate o valor digitado (o resto no maior)", () => {
@@ -400,28 +419,132 @@ describe("prova de separação", () => {
   it("contas só deste projeto usadas por outros: o valor, sem dizer quem", () => {
     const uso = [linha({}), linha({ pasta: "~/beta/x", contaId: "c1", usd: 6 }), linha({ pasta: "~/nada", contaId: "c1", usd: 1 })]
     const p = daLinha(montarRelatorio(entrada({ dados: ligado(), uso })), "alfa").prova!
-    expect(p.usoDeFora).toEqual({ usd: 7, linhas: 2, contas: ["c1"] })
+    // em horas distintas (a mesma hora com outro modelo ou pasta conta uma vez)
+    expect(p.usoDeFora).toEqual({ usd: 7, horas: 1, contas: ["c1"] })
     expect(JSON.stringify(p)).not.toContain("beta")
   })
 
-  it("regras ou contas do projeto mudaram no mês: quantas e quando, e o selo vem com elas", () => {
-    const reg = (id: number, em: string, acao: string, alvo: string): RegistroAuditoria => ({ id, em, quem: "x", acao, alvo })
+  it("o cadastro mudou do dia 1 até agora, em qualquer projeto: quantas e quando, sem selo", () => {
     const historico: HistoricoCadastro = {
       completo: true,
       registros: [
         reg(1, "2026-11-03T10:00:00Z", "conta_empresas", "c1"),
         reg(2, "2026-11-04T10:00:00Z", "unidade", "alfa"),
-        reg(3, "2026-11-05T10:00:00Z", "unidade", "beta"), // outro projeto: não conta
-        reg(4, "2026-11-06T10:00:00Z", "pasta_empresa", "r9"), // a regra não diz o projeto: conta
+        reg(3, "2026-11-05T10:00:00Z", "unidade", "beta"), // outro projeto: também conta
+        reg(4, "2026-11-06T10:00:00Z", "pasta_empresa", "r9"),
         reg(5, "2026-11-07T10:00:00Z", "config", "x"), // não é do cadastro
-        reg(6, "2026-11-08T10:00:00Z", "conta_empresas", "c2"), // conta que o projeto não usou nem tem
-        reg(7, "2026-10-20T10:00:00Z", "unidade", "alfa"), // fora do mês
+        reg(6, "2026-11-08T10:00:00Z", "conta_empresas", "c2"), // conta de outro projeto: também conta
+        reg(7, "2026-10-20T10:00:00Z", "unidade", "alfa"), // antes do mês
         reg(8, "2026-11-09T10:00:00Z", "prioridade", "alfa"), // não muda a separação
       ],
     }
     const p = daLinha(montarRelatorio(entrada({ dados: ligado(), uso: [linha({})], historico })), "alfa").prova!
-    expect(p.mudancas.map((m) => m.em)).toEqual(["2026-11-03T10:00:00Z", "2026-11-04T10:00:00Z", "2026-11-06T10:00:00Z"])
+    expect(p.mudancas.map((m) => m.em)).toEqual([
+      "2026-11-03T10:00:00Z",
+      "2026-11-04T10:00:00Z",
+      "2026-11-05T10:00:00Z",
+      "2026-11-06T10:00:00Z",
+      "2026-11-08T10:00:00Z",
+    ])
+    expect(JSON.stringify(p.mudancas)).not.toContain("beta")
+    expect(p.selo).toBe(false)
+  })
+
+  it("só mudanças fora do cadastro (configuração, prioridade) ou de antes do mês: o selo fica", () => {
+    const historico: HistoricoCadastro = {
+      completo: true,
+      registros: [reg(1, "2026-11-07T10:00:00Z", "config", "x"), reg(2, "2026-11-09T10:00:00Z", "prioridade", "alfa"), reg(3, "2026-10-20T10:00:00Z", "unidade", "alfa")],
+    }
+    const p = daLinha(montarRelatorio(entrada({ dados: ligado(), uso: [linha({})], historico })), "alfa").prova!
+    expect(p.mudancas).toEqual([])
     expect(p.selo).toBe(true)
+  })
+
+  it("mudança depois do fim do mês (as regras de hoje já não são as daquele mês): tira o selo e aparece", () => {
+    const historico: HistoricoCadastro = { completo: true, registros: [reg(1, "2026-11-05T10:00:00Z", "unidade", "alfa")] }
+    const intervalo = intervaloDoMes("2026-10", AGORA, SP)!
+    const uso = [linha({ hora: "2026-10-10T12:00:00Z" })]
+    const p = daLinha(montarRelatorio(entrada({ dados: ligado(), uso, intervalo, historico })), "alfa").prova!
+    expect(p.mudancas).toEqual([{ em: "2026-11-05T10:00:00Z", acao: "unidade" }])
+    expect(p.selo).toBe(false)
+  })
+
+  it("mudança de outra unidade (regra de pasta, contas dela) tira o selo", () => {
+    for (const r of [reg(1, "2026-11-05T10:00:00Z", "pasta_empresa", "r:~/beta"), reg(2, "2026-11-05T10:00:00Z", "conta_empresas", "c2")]) {
+      const p = daLinha(montarRelatorio(entrada({ dados: ligado(), uso: [linha({})], historico: { completo: true, registros: [r] } })), "alfa").prova!
+      expect(p.mudancas, r.acao).toHaveLength(1)
+      expect(p.selo, r.acao).toBe(false)
+    }
+  })
+
+  it("conta removida: o uso dela fica sem conta e o remover_conta sem alvo conhecido entra na lista, sem selo", () => {
+    const historico: HistoricoCadastro = { completo: true, registros: [reg(1, "2026-11-12T10:00:00Z", "remover_conta", "c-que-saiu")] }
+    const uso = [linha({}), linha({ contaId: null, hora: "2026-11-11T12:00:00Z" })]
+    const p = daLinha(montarRelatorio(entrada({ dados: ligado(), uso, historico })), "alfa").prova!
+    expect(p.mudancas).toEqual([{ em: "2026-11-12T10:00:00Z", acao: "remover_conta" }])
+    expect(p.semConta).toBe(1)
+    expect(p.selo).toBe(false)
+  })
+
+  it("horas são horas distintas: 2 modelos e 2 pastas na mesma hora dão 1 hora", () => {
+    const uso = [
+      linha({ modelo: "m1" }),
+      linha({ modelo: "m2" }),
+      linha({ pasta: "~/alfa/outra", projeto: "outra" }),
+      linha({ hora: "2026-11-10T13:00:00Z" }),
+    ]
+    const p = daLinha(montarRelatorio(entrada({ dados: ligado(), uso })), "alfa").prova!
+    expect(p.contas).toEqual([expect.objectContaining({ contaId: "c1", horas: 2, usd: 4 })])
+    expect(p.fora).toBe(0)
+  })
+
+  it("conta fora: o número de horas é de horas distintas, não de linhas", () => {
+    const uso = [linha({ contaId: "c2", modelo: "m1" }), linha({ contaId: "c2", modelo: "m2" })]
+    const p = daLinha(montarRelatorio(entrada({ dados: ligado(), uso })), "alfa").prova!
+    expect(p.fora).toBe(1)
+    expect(p.contas[0]).toMatchObject({ etiqueta: "fora", horas: 1 })
+  })
+
+  it("projeto separado sem uso no mês: nada a conferir, sem selo", () => {
+    const p = daLinha(montarRelatorio(entrada({ dados: ligado(), uso: [linha({ pasta: "~/beta/x", contaId: "c2" })] })), "alfa").prova!
+    expect(p.contas).toEqual([])
+    expect(p.selo).toBe(false)
+  })
+
+  it("histórico que o administrador não conseguiu ler: falha, sem selo", () => {
+    const p = daLinha(montarRelatorio(entrada({ dados: ligado(), uso: [linha({})], historico: "falha" })), "alfa").prova!
+    expect(p.historico).toBe("falha")
+    expect(p.selo).toBe(false)
+  })
+
+  it("conta marcada só num subprojeto sem modo (segue o projeto de cima, separado): o transbordo qualquer não a serve", () => {
+    // rvz_so_de_separadas (0041) olha rvz_unidade_ligada, não o separar do subprojeto
+    const dados = cadastro({
+      empresas: [
+        empresa("alfa", { separar: true }),
+        empresa("alfa-api", { pai: "alfa" }),
+        empresa("beta", { separar: true, transbordo: "qualquer" }),
+      ],
+      marcas: [marca("c1", "alfa"), marca("c5", "alfa-api"), marca("c2", "beta")],
+      regras: [regra("~/alfa", "alfa"), regra("~/alfa/api", "alfa-api"), regra("~/beta", "beta")],
+    })
+    const p = daLinha(montarRelatorio(entrada({ dados, uso: [linha({ pasta: "~/beta/x", contaId: "c5" })] })), "beta").prova!
+    expect(p.contas[0]).toMatchObject({ contaId: "c5", etiqueta: "fora" })
+    expect(p.selo).toBe(false)
+  })
+
+  it("conta marcada só num subprojeto desligado (com separar antigo no cadastro): o transbordo qualquer a serve", () => {
+    const dados = cadastro({
+      empresas: [
+        empresa("alfa", { separar: true }),
+        empresa("alfa-api", { pai: "alfa", modo: "desligado", separar: true }),
+        empresa("beta", { separar: true, transbordo: "qualquer" }),
+      ],
+      marcas: [marca("c1", "alfa"), marca("c5", "alfa-api"), marca("c2", "beta")],
+      regras: [regra("~/alfa", "alfa"), regra("~/alfa/api", "alfa-api"), regra("~/beta", "beta")],
+    })
+    const p = daLinha(montarRelatorio(entrada({ dados, uso: [linha({ pasta: "~/beta/x", contaId: "c5" })] })), "beta").prova!
+    expect(p.contas[0]).toMatchObject({ contaId: "c5", etiqueta: "transbordo" })
   })
 
   it("histórico só do administrador: sem acesso, sem selo; histórico cortado: incompleto, sem selo", () => {

@@ -4,7 +4,7 @@
 // falha sem números pela metade, quem não é administrador, a prova de separação, a planilha e a impressão.
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AuthDemo } from "@/auth/auth"
 import { SessaoProvider } from "@/auth/sessao"
@@ -12,10 +12,11 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { DadosFixos } from "@/dados/contexto"
 import { FonteDemo } from "@/dados/demo"
-import type { LinhaUso } from "@/dados/tipos"
+import type { Instantaneo, LinhaUso } from "@/dados/tipos"
 import { I18nProvider } from "@/i18n"
 import { baixarArquivo } from "@/lib/csv"
-import { fmtUsd } from "@/lib/formato"
+import { COTACAO_DEMO } from "@/lib/cotacao"
+import { fmtBrl, fmtUsd } from "@/lib/formato"
 import { intervaloDoMes, mesesRecentes } from "@/lib/relatorio"
 import { UsoPorEmpresa } from "./uso-empresas"
 
@@ -26,6 +27,7 @@ vi.mock("@/lib/csv", async (original) => ({
 
 let raiz: Root | undefined
 let tela: HTMLDivElement
+let fonteAtual: FonteDemo
 
 beforeAll(() => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { value: true, configurable: true })
@@ -36,7 +38,14 @@ beforeAll(() => {
   Object.assign(globalThis, { ResizeObserver: ResizeObserverFalso })
 })
 
+// relógio fixo no meio do mês: a hora cheia de agora nunca cai no mês anterior, em fuso nenhum
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] })
+  vi.setSystemTime(new Date("2026-11-15T15:00:00Z"))
+})
+
 afterEach(async () => {
+  vi.useRealTimers()
   if (raiz) await act(async () => raiz?.unmount())
   tela?.remove()
   raiz = undefined
@@ -51,17 +60,22 @@ async function montar(preparar?: (fonte: FonteDemo) => void) {
   const fonte = new FonteDemo({ atrasoMs: 0, relogio: false })
   preparar?.(fonte)
   const estado = await fonte.carregar()
+  fonteAtual = fonte
   tela = document.createElement("div")
   document.body.append(tela)
   raiz = createRoot(tela)
+  await renderizar(estado)
+  return { fonte, estado }
+}
+
+async function renderizar(estado: Instantaneo) {
   await act(async () => {
     raiz?.render(
       <ThemeProvider><I18nProvider><TooltipProvider><SessaoProvider auth={new AuthDemo()}>
-        <DadosFixos fonte={fonte} estado={estado}><UsoPorEmpresa /></DadosFixos>
+        <DadosFixos fonte={fonteAtual} estado={estado}><UsoPorEmpresa /></DadosFixos>
       </SessaoProvider></TooltipProvider></I18nProvider></ThemeProvider>
     )
   })
-  return fonte
 }
 
 function botao(nome: string, onde: ParentNode = document.body): HTMLButtonElement {
@@ -132,7 +146,7 @@ function separarAgencia(f: FonteDemo, uso: LinhaUso[]) {
 
 describe("Relatório do mês (0.23.0)", () => {
   it("abre pela tela de Uso no mês atual, com todos os projetos e o total igual ao uso do mês", async () => {
-    const fonte = await montar()
+    const { fonte } = await montar()
     await abrir()
     const mes = mesesRecentes(new Date(), 1)[0]
     expect(campo<HTMLSelectElement>("select[name=mes]").value).toBe(mes)
@@ -177,7 +191,7 @@ describe("Relatório do mês (0.23.0)", () => {
   })
 
   it("leitura do uso que falha mostra o erro, nunca números pela metade", async () => {
-    const fonte = await montar()
+    const { fonte } = await montar()
     vi.spyOn(fonte, "uso").mockRejectedValue(new Error("rede"))
     await abrir()
     const texto = janela().textContent ?? ""
@@ -187,7 +201,7 @@ describe("Relatório do mês (0.23.0)", () => {
   })
 
   it("trocar de mês com a leitura falhando não deixa o mês anterior na tela nem na planilha", async () => {
-    const fonte = await montar()
+    const { fonte } = await montar()
     await abrir()
     expect(janela().querySelector(".relatorio-impressao")).not.toBeNull()
     vi.spyOn(fonte, "uso").mockRejectedValue(new Error("rede"))
@@ -220,7 +234,7 @@ describe("Relatório do mês (0.23.0)", () => {
   })
 
   it("quem não é administrador vê o relatório, sem ler a auditoria e sem o selo", async () => {
-    const fonte = await montar((f) => {
+    const { fonte } = await montar((f) => {
       f.dados.eu.papel = "leitura"
       separarAgencia(f, [linha("~/code/api-pagamentos", "conta-trabalho", 4)])
     })
@@ -242,6 +256,86 @@ describe("Relatório do mês (0.23.0)", () => {
     expect(nome).toBe(`reveza-relatorio-${mesesRecentes(new Date(), 1)[0]}.csv`)
     expect(conteudo.split("\r\n")[0]).toBe("tipo,projeto,item,custo_usd,tokens,respostas,sessoes,agentes,computadores,parte_pct,rateio,etiqueta")
     expect(conteudo).toContain("projeto,Agência,")
+  })
+
+  it("a releitura de 5 em 5 minutos com a janela aberta não volta ao esqueleto", async () => {
+    const { fonte, estado } = await montar()
+    await abrir()
+    expect(janela().querySelector(".relatorio-impressao")).not.toBeNull()
+    // a próxima leitura não termina: a tela segue com o relatório do mesmo mês, botões ligados
+    const uso = vi.spyOn(fonte, "uso").mockReturnValue(new Promise(() => {}))
+    vi.spyOn(fonte, "sessoes").mockReturnValue(new Promise(() => {}))
+    await renderizar({ ...estado, agora: new Date(Date.parse(estado.agora) + 10 * 60_000).toISOString() })
+    expect(uso).toHaveBeenCalled()
+    expect(janela().querySelector(".relatorio-impressao")).not.toBeNull()
+    expect(botao("Baixar planilha", janela()).disabled).toBe(false)
+    expect(botao("Imprimir", janela()).disabled).toBe(false)
+  })
+
+  it("o nome do mês sai com a maiúscula só no começo", async () => {
+    await montar()
+    await abrir()
+    const mes = campo<HTMLSelectElement>("select[name=mes]")
+    expect(mes.options[0]!.textContent).toBe("Novembro de 2026")
+    expect(mes.className).not.toContain("capitalize")
+  })
+
+  it("o custo também em real pela PTAX, como na tela de Uso", async () => {
+    const { fonte } = await montar()
+    await abrir()
+    const intervalo = intervaloDoMes(mesesRecentes(new Date(), 1)[0], new Date())!
+    const total = fonte.dados.uso
+      .filter((l) => Date.parse(l.hora) >= intervalo.de.getTime() && Date.parse(l.hora) < intervalo.ate.getTime())
+      .reduce((s, l) => s + l.usd, 0)
+    const texto = relatorio().textContent ?? ""
+    expect(texto).toContain(fmtBrl(total * COTACAO_DEMO.valor, "pt-BR"))
+    expect(texto).toContain("PTAX")
+  })
+
+  it("prova: o cadastro mudou desde o dia 1, a prova diz quando e não dá o selo", async () => {
+    await montar((f) => {
+      separarAgencia(f, [linha("~/code/api-pagamentos", "conta-trabalho", 4)])
+      f.dados.auditoria.unshift({ id: 99, em: new Date(Date.now() - 3_600_000).toISOString(), quem: "Administração", acao: "unidade", alvo: "empresa-agencia" })
+    })
+    await abrir()
+    const texto = relatorio().textContent ?? ""
+    expect(texto).toContain("O cadastro dos projetos ou das contas mudou 1 vez desde o começo deste mês")
+    expect(texto).not.toContain("Todo o uso registrado ficou nas contas do projeto")
+  })
+
+  it("prova: histórico lido todo depois do dia 1 (nada anterior) é incompleto, sem selo", async () => {
+    await montar((f) => {
+      separarAgencia(f, [linha("~/code/api-pagamentos", "conta-trabalho", 4)])
+      f.dados.auditoria.splice(0, f.dados.auditoria.length, { id: 1, em: new Date(Date.now() - 3_600_000).toISOString(), quem: "Administração", acao: "config", alvo: "x" })
+    })
+    await abrir()
+    const texto = relatorio().textContent ?? ""
+    expect(texto).toContain("não chega ao começo do mês")
+    expect(texto).not.toContain("Todo o uso registrado ficou nas contas do projeto")
+  })
+
+  it("prova: a leitura do histórico falhou para o administrador, texto próprio e sem selo", async () => {
+    const { fonte } = await montar((f) => separarAgencia(f, [linha("~/code/api-pagamentos", "conta-trabalho", 4)]))
+    vi.spyOn(fonte, "auditoria").mockRejectedValue(new Error("rede"))
+    await abrir()
+    const texto = relatorio().textContent ?? ""
+    expect(texto).toContain("Não deu para ler o histórico do cadastro")
+    expect(texto).not.toContain("só administradores leem")
+    expect(texto).not.toContain("Todo o uso registrado ficou nas contas do projeto")
+  })
+
+  it("prova: uso sem conta diz que pode ser de conta removida", async () => {
+    await montar((f) => separarAgencia(f, [linha("~/code/api-pagamentos", null, 4)]))
+    await abrir()
+    expect(relatorio().textContent).toContain("sem conta registrada (uso de antes do agente ou de conta removida)")
+  })
+
+  it("prova: projeto separado sem uso no mês não ganha o selo", async () => {
+    await montar((f) => separarAgencia(f, []))
+    await abrir()
+    const texto = relatorio().textContent ?? ""
+    expect(texto).toContain("Sem uso no mês para conferir")
+    expect(texto).not.toContain("Todo o uso registrado ficou nas contas do projeto")
   })
 
   it("imprime só o relatório: controles fora da impressão", async () => {

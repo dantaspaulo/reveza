@@ -249,6 +249,21 @@
     box-shadow: none !important;
     padding: 0 !important;
     animation: none !important;
+    /* claro em qualquer tema: o navegador não imprime o fundo escuro e o texto claro do tema sumiria no papel */
+    color-scheme: light;
+    --background: oklch(0.99 0 0);
+    --foreground: oklch(0.145 0 0);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.145 0 0);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.145 0 0);
+    --primary: oklch(0.205 0 0);
+    --primary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.965 0 0);
+    --muted-foreground: oklch(0.52 0 0);
+    --border: oklch(0.915 0 0);
+    background: white !important;
+    color: black !important;
   }
   body:has(.relatorio-impressao) [data-slot="dialog-close"] {
     display: none !important;

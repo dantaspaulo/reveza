@@ -5,8 +5,9 @@
 // total de um projeto no relatório é o mesmo da tela no mesmo período.
 //
 // A prova usa a conta que o Reveza registrou no computador em cada hora (a sessão de uma trilha já vem na conta da
-// trilha) e as regras de HOJE, espelhando a nuvem: rvz_unidade_de, rvz_marcada, rvz_serve_trilha (0044) e
-// rvz_so_de_separadas. A nuvem não guarda o cadastro de antes; quando ele mudou no mês, a prova diz quantas vezes e quando.
+// trilha) e as regras de HOJE, espelhando a nuvem (regrasDeHoje). A nuvem não guarda o cadastro de antes: as regras de
+// hoje só provam o mês quando o cadastro não mudou do dia 1 até agora. Com mudança, a prova diz quantas e quando, e não
+// dá o selo.
 
 import type { Conta, DadosEmpresas, Empresa, Intervalo, LinhaUso, RegistroAuditoria, SessaoUso } from "@/dados/tipos"
 import { SEM_DONO, criarClassificador, numerosPorEmpresa, subirAEmpresa } from "./empresas"
@@ -36,14 +37,18 @@ function deslocamento(instante: number, fuso: string): number {
   return comoUtc - Math.floor(instante / 1000) * 1000
 }
 
-/** A 0h do dia 1 do mês (mes de 0 a 11, pode passar de 11) no fuso, como instante em UTC. */
+/**
+ * A 0h do dia 1 do mês (mes de 0 a 11, pode passar de 11) no fuso, como instante em UTC. Na virada do horário de verão
+ * o deslocamento muda: dos dois candidatos, vale o que mostra 0h no relógio do fuso (os dois: o primeiro); quando o
+ * relógio pulou a 0h (nenhum mostra), o mês começa no primeiro instante que existe, o candidato mais tarde.
+ */
 function inicioDoMes(ano: number, mes: number, fuso: string): Date {
   const parede = Date.UTC(ano, mes, 1)
-  let t = parede - deslocamento(parede, fuso)
-  // na virada do horário de verão o deslocamento muda: confere no instante achado
-  const d2 = deslocamento(t, fuso)
-  if (parede - d2 !== t) t = parede - d2
-  return new Date(t)
+  const t1 = parede - deslocamento(parede, fuso)
+  const t2 = parede - deslocamento(t1, fuso)
+  const mostra0h = (t: number) => t + deslocamento(t, fuso) === parede
+  const validos = [t1, t2].filter(mostra0h)
+  return new Date(validos.length ? Math.min(...validos) : Math.max(t1, t2))
 }
 
 function fusoDaPessoa(): string {
@@ -83,15 +88,27 @@ export function mesesRecentes(agora: Date, quantos = 12, fuso: string = fusoDaPe
   return r
 }
 
+const MOEDA = "(R\\$|US\\$|\\$|€|£|BRL|USD|EUR)"
+
 /**
- * "Quanto você paga por mês pelas contas": vírgula ou ponto, com ou sem o símbolo da moeda. Com os dois, o último é o
- * dos centavos; com um só, 1 ou 2 casas depois dele são centavos e 3 casas são milhar.
+ * "Quanto você paga por mês pelas contas": vírgula ou ponto, com ou sem a moeda (antes ou depois do número, o sinal antes
+ * ou depois dela). Com os dois separadores, o último é o dos centavos; com um só, 1 ou 2 casas depois dele são centavos
+ * e 3 casas são milhar.
  */
 export function lerValorMensal(texto: string): { valor: number | null; erro: "negativo" | "invalido" | null } {
-  let t = texto.replace(/\s+/g, "").replace(/^(R\$|US\$|\$|€|£)/i, "")
+  let t = texto.replace(/\s+/g, "")
   if (!t) return { valor: null, erro: null }
-  const negativo = t.startsWith("-")
-  if (negativo) t = t.slice(1)
+  let negativo = false
+  const tirarSinal = () => {
+    if (t.startsWith("-")) {
+      negativo = true
+      t = t.slice(1)
+    }
+  }
+  tirarSinal()
+  t = t.replace(new RegExp(`^${MOEDA}`, "i"), "")
+  tirarSinal()
+  t = t.replace(new RegExp(`${MOEDA}$`, "i"), "")
   if (!/^[\d.,]+$/.test(t) || !/\d/.test(t)) return { valor: null, erro: "invalido" }
   const ultimoP = t.lastIndexOf(".")
   const ultimaV = t.lastIndexOf(",")
@@ -149,26 +166,30 @@ export interface ContaNaProva {
   etiqueta: EtiquetaConta
   usd: number
   tokens: number
-  /** Horas (linhas de uso por hora) em que a conta serviu ao projeto. */
+  /** Horas distintas em que a conta serviu ao projeto (a mesma hora com outro modelo, pasta ou computador conta uma vez). */
   horas: number
   primeira: string
   ultima: string
 }
 
 export interface ProvaSeparacao {
+  /** Vazia: o projeto não teve uso na parte separada no mês (nada a conferir, sem selo). */
   contas: ContaNaProva[]
-  /** Linhas de uso em conta fora das regras de hoje. */
+  /** Horas distintas com uso em conta fora das regras de hoje. */
   fora: number
-  /** Linhas de uso sem conta registrada. */
+  /** Horas distintas com uso sem conta registrada (de antes do agente ou de conta removida). */
   semConta: number
   /** Custo do projeto em partes sem as contas separadas (não entra na prova). */
   usdSemSeparar: number
-  /** As contas só deste projeto usadas por outros projetos ou pelo uso sem projeto (sem dizer quem). */
-  usoDeFora: { usd: number; linhas: number; contas: string[] }
-  /** Mudanças do cadastro no mês que podem mexer nesta prova, em ordem de hora. */
+  /** As contas só deste projeto usadas por outros projetos ou pelo uso sem projeto (sem dizer quem), em horas distintas. */
+  usoDeFora: { usd: number; horas: number; contas: string[] }
+  /** Mudanças do cadastro do dia 1 do mês até agora, de qualquer projeto ou conta, em ordem de hora (só data e tipo). */
   mudancas: { em: string; acao: string }[]
-  historico: "ok" | "sem_acesso" | "incompleto"
-  /** Todo o uso registrado (da parte separada) ficou nas contas do projeto ou no transbordo permitido hoje. */
+  historico: "ok" | "sem_acesso" | "incompleto" | "falha"
+  /**
+   * Houve uso na parte separada, todo ele nas contas do projeto ou no transbordo permitido hoje, e o cadastro não mudou
+   * do dia 1 até agora (só assim as regras de hoje são as daquele mês).
+   */
   selo: boolean
 }
 
@@ -205,17 +226,30 @@ export interface EntradaRelatorio {
   dados: Pick<DadosEmpresas, "empresas" | "marcas" | "regras" | "agentes" | "computadores">
   intervalo: IntervaloMes
   valorMensal: number | null
-  historico: HistoricoCadastro | null
+  /** null: a pessoa não pode ler a auditoria (só administrador); "falha": podia, mas a leitura falhou. */
+  historico: HistoricoCadastro | null | "falha"
   /** Só este projeto de cima (a parte continua sendo do total do mês). */
   projeto?: string
 }
 
-/** Ações da auditoria que mudam um projeto (alvo: o id dele). */
-const ACOES_UNIDADE = new Set(["unidade", "empresa", "projeto"])
-/** Ações cujo alvo não diz o projeto (a regra apagada, o projeto apagado): contam para todos. */
-const ACOES_SEM_PROJETO = new Set(["pasta_empresa", "pasta_empresa_apagar", "empresa_apagar", "projeto_apagar"])
-/** Ações sobre uma conta (alvo: o id dela). */
-const ACOES_CONTA = new Set(["conta_empresas", "remover_conta", "desfazer_remocao"])
+/**
+ * As ações da auditoria que mudam o cadastro de que a prova depende (projetos, regras de pasta, contas marcadas, contas
+ * removidas). Qualquer uma, de qualquer alvo, do dia 1 até agora tira o selo: um filtro por alvo deixava passar calada a
+ * mudança de outra unidade, a de depois do mês e a da conta que já saiu (o alvo dela não casa com mais nada).
+ * "prioridade" e "config" não mudam a separação.
+ */
+const ACOES_CADASTRO = new Set([
+  "unidade",
+  "empresa",
+  "projeto",
+  "empresa_apagar",
+  "projeto_apagar",
+  "pasta_empresa",
+  "pasta_empresa_apagar",
+  "conta_empresas",
+  "remover_conta",
+  "desfazer_remocao",
+])
 
 /** O nome da conta para a tela e a planilha: o e-mail, ou o começo do id quando ela já saiu. */
 export function nomeConta(id: string | null, contas: Pick<Conta, "id" | "email">[]): string {
@@ -223,7 +257,10 @@ export function nomeConta(id: string | null, contas: Pick<Conta, "id" | "email">
   return contas.find((c) => c.id === id)?.email ?? id.slice(0, 8)
 }
 
-/** As regras de hoje, como a nuvem decide (ver o topo do arquivo). */
+/**
+ * As regras de hoje, como a nuvem decide. Cada função copia a versão MAIS NOVA da função da nuvem dita ao lado; quem
+ * mudar uma delas na nuvem muda aqui também (a 0.23.0 quase saiu com a regra velha da 0039).
+ */
 function regrasDeHoje(dados: EntradaRelatorio["dados"]) {
   const porId = new Map<string, Empresa>(dados.empresas.map((e) => [e.id, e]))
   const marcasDe = new Map<string, Set<string>>()
@@ -233,13 +270,14 @@ function regrasDeHoje(dados: EntradaRelatorio["dados"]) {
     marcasDe.get(m.empresaId)!.add(m.contaId)
     empresasDaConta.set(m.contaId, [...(empresasDaConta.get(m.contaId) ?? []), m.empresaId])
   }
+  // rvz_unidade_de (0041)
   const unidadeDe = (id: string): string => {
     const e = porId.get(id)
     if (!e?.pai) return id
     if (e.modo === "ligado" || e.modo === "desligado" || marcasDe.has(id)) return id
     return e.pai
   }
-  // rvz_modo_real: o projeto em teste (ou sem modo) segue o separar do projeto de cima
+  // rvz_unidade_ligada e rvz_modo_real (0041): o projeto em teste (ou sem modo) segue o separar do projeto de cima
   const ligada = (id: string) => {
     const e = porId.get(id)
     if (!e) return false
@@ -247,15 +285,18 @@ function regrasDeHoje(dados: EntradaRelatorio["dados"]) {
     if (e.modo === "ligado" || e.modo === "desligado") return e.modo === "ligado"
     return porId.get(e.pai)?.separar === true
   }
+  // rvz_marcada (0041)
   const marcada = (conta: string, id: string) => {
     if (marcasDe.has(id)) return marcasDe.get(id)!.has(conta)
     const pai = porId.get(id)?.pai
     return !!pai && !!marcasDe.get(pai)?.has(conta)
   }
+  // rvz_so_de_separadas (0041): a conta é marcada e só em unidades ligadas (o modo real, não o separar)
   const soDeSeparadas = (conta: string) => {
     const es = empresasDaConta.get(conta)
-    return !!es?.length && es.every((id) => porId.get(id)?.separar === true)
+    return !!es?.length && es.every((id) => ligada(id))
   }
+  // rvz_serve_trilha com transbordo (0044): só as contas dela não usa transbordo nem herda
   const serveTransbordo = (conta: string, id: string) => {
     const e = porId.get(id)
     if (!e || e.soContasDela) return false
@@ -361,70 +402,76 @@ function prova(
   const familia = new Set([id, ...e.dados.empresas.filter((x) => x.pai === id).map((x) => x.id)])
   if (![...familia].some((u) => hoje.unidadeDe(u) === u && hoje.ligada(u))) return null
 
-  const porConta = new Map<string, ContaNaProva>()
-  let fora = 0
-  let semConta = 0
+  // horas distintas: o uso vem em uma linha por hora, modelo, pasta, computador e projeto
+  const porConta = new Map<string, ContaNaProva & { _horas: Set<string> }>()
+  const horasFora = new Set<string>()
+  const horasSemConta = new Set<string>()
   let usdSemSeparar = 0
-  const usadas = new Set<string>()
   for (const { l, fino } of linhasDe.get(id) ?? []) {
-    if (l.contaId) usadas.add(l.contaId)
     const unidade = hoje.unidadeDe(fino ?? id)
     if (!hoje.ligada(unidade)) {
       usdSemSeparar += l.usd
       continue
     }
     const et = hoje.etiqueta(l.contaId, unidade)
-    if (et === "fora") fora++
-    if (et === "sem_conta") semConta++
+    if (et === "fora") horasFora.add(l.hora)
+    if (et === "sem_conta") horasSemConta.add(l.hora)
     const k = `${l.contaId ?? ""}\u0000${et}`
-    const c = porConta.get(k) ?? { contaId: l.contaId, etiqueta: et, usd: 0, tokens: 0, horas: 0, primeira: l.hora, ultima: l.hora }
+    const c = porConta.get(k) ?? {
+      contaId: l.contaId,
+      etiqueta: et,
+      usd: 0,
+      tokens: 0,
+      horas: 0,
+      primeira: l.hora,
+      ultima: l.hora,
+      _horas: new Set<string>(),
+    }
     c.usd += l.usd
     c.tokens += tokensDa(l)
-    c.horas += 1
+    c._horas.add(l.hora)
     if (l.hora < c.primeira) c.primeira = l.hora
     if (l.hora > c.ultima) c.ultima = l.hora
     porConta.set(k, c)
   }
+  const contas: ContaNaProva[] = [...porConta.values()]
+    .map(({ _horas, ...c }) => ({ ...c, horas: _horas.size }))
+    .sort((a, b) => b.usd - a.usd)
 
   // as contas só deste projeto (marcadas só nele ou nos subprojetos dele)
   const exclusivas = new Set<string>()
   for (const [conta, es] of hoje.empresasDaConta) if (es.every((x) => familia.has(x))) exclusivas.add(conta)
-  const usoDeFora = { usd: 0, linhas: 0, contas: [] as string[] }
+  let usdDeFora = 0
+  const horasDeFora = new Set<string>()
   const contasDeFora = new Set<string>()
   for (const [cima, xs] of linhasDe) {
     if (cima === id) continue
     for (const { l } of xs) {
       if (!l.contaId || !exclusivas.has(l.contaId)) continue
-      usoDeFora.usd += l.usd
-      usoDeFora.linhas += 1
+      usdDeFora += l.usd
+      horasDeFora.add(l.hora)
       contasDeFora.add(l.contaId)
     }
   }
-  usoDeFora.contas = [...contasDeFora].sort()
 
-  const historico: ProvaSeparacao["historico"] = !e.historico ? "sem_acesso" : e.historico.completo ? "ok" : "incompleto"
-  const contasDoProjeto = new Set<string>(usadas)
-  for (const u of familia) for (const c of hoje.marcasDe.get(u) ?? []) contasDoProjeto.add(c)
-  const mudancas = (e.historico?.registros ?? [])
-    .filter((r) => dentro(r.em, e.intervalo))
-    .filter(
-      (r) =>
-        (ACOES_UNIDADE.has(r.acao) && !!r.alvo && familia.has(r.alvo)) ||
-        ACOES_SEM_PROJETO.has(r.acao) ||
-        (ACOES_CONTA.has(r.acao) && !!r.alvo && contasDoProjeto.has(r.alvo))
-    )
+  const historico: ProvaSeparacao["historico"] =
+    e.historico === "falha" ? "falha" : !e.historico ? "sem_acesso" : e.historico.completo ? "ok" : "incompleto"
+  const desde = e.intervalo.de.getTime()
+  const registros = e.historico && e.historico !== "falha" ? e.historico.registros : []
+  const mudancas = registros
+    .filter((r) => ACOES_CADASTRO.has(r.acao) && Date.parse(r.em) >= desde)
     .map((r) => ({ em: r.em, acao: r.acao }))
     .sort((a, b) => a.em.localeCompare(b.em))
 
   return {
-    contas: [...porConta.values()].sort((a, b) => b.usd - a.usd),
-    fora,
-    semConta,
+    contas,
+    fora: horasFora.size,
+    semConta: horasSemConta.size,
     usdSemSeparar,
-    usoDeFora,
+    usoDeFora: { usd: usdDeFora, horas: horasDeFora.size, contas: [...contasDeFora].sort() },
     mudancas,
     historico,
-    selo: fora === 0 && semConta === 0 && historico === "ok",
+    selo: contas.length > 0 && horasFora.size === 0 && horasSemConta.size === 0 && historico === "ok" && mudancas.length === 0,
   }
 }
 

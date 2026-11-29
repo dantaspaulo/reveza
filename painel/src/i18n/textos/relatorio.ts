@@ -29,6 +29,7 @@ export default secao({
       total: "Custo equivalente do mês",
       totalDica: "Pela tabela de preço da API, como na tela de Uso. Não é cobrança.",
       rateioTotal: "Valor repartido: {valor}",
+      emReal: "{valor} pela PTAX de {dia}",
       col: {
         custo: "Custo",
         parte: "Parte do mês",
@@ -49,11 +50,13 @@ export default secao({
           "A conta de cada hora é a que o Reveza registrou no computador naquela hora; as regras são as de hoje do projeto.",
         selo: "Todo o uso registrado ficou nas contas do projeto ou no transbordo permitido.",
         semSelo: "Parte do uso não ficou nas contas do projeto. Veja as contas marcadas abaixo.",
+        semSeloMotivo: "Pelas regras de hoje, o uso ficou nas contas do projeto, mas a prova sai sem o selo: veja o motivo abaixo.",
+        semUso: "Sem uso no mês para conferir.",
         etiqueta: {
           do_projeto: "conta do projeto",
           transbordo: "transbordo permitido",
           fora: "fora das regras de hoje",
-          sem_conta: "sem conta registrada",
+          sem_conta: "sem conta registrada (uso de antes do agente ou de conta removida)",
         },
         horas: { um: "{n} hora, de {de} a {ate}", outros: "{n} horas, de {de} a {ate}" },
         semSeparar: "Partes do projeto sem as contas separadas: {valor} (fora da prova).",
@@ -62,11 +65,12 @@ export default secao({
           outros: "As contas só deste projeto serviram a outro uso em {n} horas ({valor}).",
         },
         mudancas: {
-          um: "O cadastro do projeto ou das contas dele mudou {n} vez neste mês ({quando}): a prova usa as regras de hoje.",
+          um: "O cadastro dos projetos ou das contas mudou {n} vez desde o começo deste mês ({quando}). A conferência usa as regras de hoje, que já não são as do mês inteiro: a prova sai sem o selo.",
           outros:
-            "O cadastro do projeto ou das contas dele mudou {n} vezes neste mês ({quando}): a prova usa as regras de hoje.",
+            "O cadastro dos projetos ou das contas mudou {n} vezes desde o começo deste mês ({quando}). A conferência usa as regras de hoje, que já não são as do mês inteiro: a prova sai sem o selo.",
         },
         semAcesso: "Sem acesso ao histórico do cadastro (só administradores leem): a prova sai sem o selo.",
+        falha: "Não deu para ler o histórico do cadastro agora: a prova sai sem o selo.",
         incompleto: "O histórico do cadastro lido não chega ao começo do mês: a prova sai sem o selo.",
       },
       csv: {
@@ -103,6 +107,7 @@ export default secao({
       total: "Month's equivalent cost",
       totalDica: "At API list prices, as on the Usage screen. Not a charge.",
       rateioTotal: "Amount split: {valor}",
+      emReal: "{valor} at the PTAX rate of {dia}",
       col: {
         custo: "Cost",
         parte: "Share of month",
@@ -123,11 +128,13 @@ export default secao({
           "Each hour's account is the one Reveza recorded on the computer at that hour; the rules are the project's current ones.",
         selo: "All recorded usage stayed on the project's accounts or on allowed overflow.",
         semSelo: "Part of the usage did not stay on the project's accounts. See the flagged accounts below.",
+        semSeloMotivo: "By current rules, the usage stayed on the project's accounts, but the proof has no seal: see why below.",
+        semUso: "No usage this month to check.",
         etiqueta: {
           do_projeto: "project account",
           transbordo: "allowed overflow",
           fora: "outside current rules",
-          sem_conta: "no account recorded",
+          sem_conta: "no account recorded (usage from before the agent or from a removed account)",
         },
         horas: { um: "{n} hour, from {de} to {ate}", outros: "{n} hours, from {de} to {ate}" },
         semSeparar: "Project parts without separate accounts: {valor} (outside the proof).",
@@ -136,10 +143,12 @@ export default secao({
           outros: "This project's own accounts served other usage in {n} hours ({valor}).",
         },
         mudancas: {
-          um: "The project's or its accounts' setup changed {n} time this month ({quando}): the proof uses current rules.",
-          outros: "The project's or its accounts' setup changed {n} times this month ({quando}): the proof uses current rules.",
+          um: "The projects' or accounts' setup changed {n} time since the start of this month ({quando}). The check uses current rules, which no longer cover the whole month: the proof has no seal.",
+          outros:
+            "The projects' or accounts' setup changed {n} times since the start of this month ({quando}). The check uses current rules, which no longer cover the whole month: the proof has no seal.",
         },
         semAcesso: "No access to the setup history (admins only): the proof has no seal.",
+        falha: "Couldn't read the setup history right now: the proof has no seal.",
         incompleto: "The setup history read doesn't reach the start of the month: the proof has no seal.",
       },
       csv: {
