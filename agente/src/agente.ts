@@ -2763,7 +2763,8 @@ export class Agente {
         return { status: 200, corpo: { ok: true, login_id: l.id, url: l.url, janela: l.janela, estado: l.estado, mensagem: l.mensagem } };
       }
       case "codigo_login": {
-        const r = this.logins.codigo(String(corpo.login_id ?? ""), String(corpo.codigo ?? ""));
+        // espera a resposta do login (até 4 s): o painel mostra a recusa do Claude Code em vez de só "enviado"
+        const r = await this.logins.enviarCodigo(String(corpo.login_id ?? ""), String(corpo.codigo ?? ""));
         return { status: r.ok ? 200 : 400, corpo: r };
       }
       case "cancelar_login": {
@@ -3257,8 +3258,8 @@ export class Agente {
         const l = this.logins.iniciar(email);
         return { status: 200, corpo: { ok: true, id: l.id } };
       },
-      codigoLogin: (corpo: Record<string, unknown>): Resposta => {
-        const r = this.logins.codigo(String(corpo.id ?? ""), String(corpo.codigo ?? ""));
+      codigoLogin: async (corpo: Record<string, unknown>): Promise<Resposta> => {
+        const r = await this.logins.enviarCodigo(String(corpo.id ?? ""), String(corpo.codigo ?? ""));
         return { status: r.ok ? 200 : 400, corpo: r };
       },
       adotar: async (): Promise<Resposta> => {

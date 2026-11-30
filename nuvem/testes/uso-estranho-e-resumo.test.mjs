@@ -126,7 +126,6 @@ test("N5b: notebook fechado desde antes de H-1 (há 3 dias) não segura; o que d
   const conta = await b.conta(pc, "fora@exemplo.com", 20);
   await leituras(b, conta, SUBIDA);
   const fechado = await b.computador("fechado");
-  await b.sql("update public.computadores set visto_em = now() - interval '3 days' where id = $1", [fechado.pc]);
   const h = await horaH(b);
   await b.sql("update public.computadores set visto_em = $2 where id = $1", [fechado.pc, new Date(h.getTime() - 61 * 60_000).toISOString()]);
   await b.sql("select public.vigiar()");
@@ -140,6 +139,15 @@ test("N5b: notebook fechado desde antes de H-1 (há 3 dias) não segura; o que d
   await c2.b.sql("update public.computadores set visto_em = $2 where id = $1", [sumiu.pc, new Date(h2.getTime() - 30 * 60_000).toISOString()]);
   await c2.b.sql("select public.vigiar()");
   assert.deepEqual(await avisos(c2.b), [], "deu notícia em H-1 e sumiu: o uso dele de H-1 ainda pode chegar");
+
+  // revisão 2: o caso do nome, de verdade (o de cima regrava a hora logo depois)
+  const c3 = await cenario();
+  const conta3 = await c3.b.conta(c3.pc, "fora@exemplo.com", 20);
+  await leituras(c3.b, conta3, SUBIDA);
+  const dias = await c3.b.computador("dias");
+  await c3.b.sql("update public.computadores set visto_em = now() - interval '3 days' where id = $1", [dias.pc]);
+  await c3.b.sql("select public.vigiar()");
+  assert.equal((await avisos(c3.b)).length, 1, "fechado há 3 dias: não segura");
 });
 
 test("N6: um aviso por conta a cada 24 h", async () => {

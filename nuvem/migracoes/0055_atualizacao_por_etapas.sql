@@ -160,6 +160,18 @@ begin
       jsonb_build_object('etapa', 'aprovada', 'computador', v_pc.id, 'para', v_e ->> 'para', 'minutos', v_min));
     return 1;
   end if;
+  -- o primeiro que quase não fica ligado (acorda de vez em quando, aberto poucos minutos por dia) dá notícia em menos de
+  -- 6 h e não cede: passadas 48 h mais o tempo de observação sem aprovar, um aviso, uma vez só, que diz como não esperar.
+  -- Não muda nada sozinho: ceder ao próximo voltaria para ele, que segue na versão nova (revisão 2 da 0.24.0).
+  if (v_e ->> 'avisou_demora')::boolean is not true
+     and (v_e ->> 'desde')::timestamptz < now() - interval '48 hours' - make_interval(mins => v_min) then
+    v_e := v_e || jsonb_build_object('avisou_demora', true);
+    perform public.rvz_evento('info',
+      format('A %s espera %s há mais de %s h: ele ficou ligado só %s dos %s min de uso que os outros esperam. Para os outros seguirem sem esperar, escolha "Não esperar" em Computadores, Atualizar, Antes dos outros.',
+             v_e ->> 'para', coalesce(v_pc.nome, 'um computador'), 48 + v_min / 60, floor(v_pres / 60)::int, v_min),
+      jsonb_build_object('etapa', 'demorada', 'computador', v_pc.id, 'para', v_e ->> 'para', 'minutos', v_min,
+                         'presente', floor(v_pres / 60)::int));
+  end if;
   update public.config set valor = v_e || jsonb_build_object('presente_s', round(v_pres), 'contado_em', now()), mudado_em = now()
    where chave = 'atualizacao_etapa';
   return 0;
@@ -272,7 +284,9 @@ begin
           return jsonb_build_object('pode', false, 'motivo', 'falhou');
         end if;
         -- a vez parada já respondeu "falhou" lá em cima; chegar aqui é o Retomar do painel (a vez parada saiu)
+        -- parado há mais de 6 h não recomeça (cederia a vez 5 min depois, com dois avisos contraditórios)
         if exists (select 1 from public.computadores where id = (v_e ->> 'computador')::uuid and not revogado
+                     and visto_em > now() - interval '6 hours'
                      and public.rvz_versao_num(versao) >= public.rvz_versao_num(v_e ->> 'para')) then
           perform public.rvz_etapa_comecar((v_e ->> 'computador')::uuid, v_e ->> 'para');
           return jsonb_build_object('pode', false, 'motivo', 'observando');
@@ -387,6 +401,9 @@ begin
   -- voltou para a anterior. A que está em andamento fica: apagá-la daria a vez a outro computador com este ainda no meio,
   -- e o resultado dele (inclusive a volta para a anterior) não acharia a vez para parar os outros.
   if p_chave = 'atualizar_sozinho' then
+    -- a mesma trava da vez e da vigia: sem ela, o Retomar no mesmo instante em que o portão para a vez se perdia
+    -- (revisão 2 da 0.24.0; o apagar sem trava já era assim antes)
+    perform pg_advisory_xact_lock(778802);
     delete from public.config where chave = 'atualizacao_vez' and valor ->> 'estado' is distinct from 'em_andamento';
     -- a etapa que falhou com outro no meio da vez: se a vez dele parou por outro motivo (45 min, volta para a anterior)
     -- e acabou de ser destravada aqui, o Retomar vale já (revisão da 0.24.0: sem isto, a pergunta seguinte parava a vez

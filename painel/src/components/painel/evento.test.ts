@@ -230,6 +230,16 @@ describe("textoEvento da conta saindo e da folga acabando (0.13.0)", () => {
     const { pt, en } = await import("@/i18n/dicionario")
     const { traduzir } = await import("@/i18n/traduzir")
     for (const dic of [pt, en]) expect(traduzir(dic, {}, "evento.etapaCedida", { para: "0.24.0", computador: "pc" })).not.toBe("evento.etapaCedida")
+    // o primeiro que quase não fica ligado: o aviso diz quanto ele ficou e como não esperar (revisão 2 da 0.24.0)
+    const demorada = textoEvento(evento("info", { etapa: "demorada", computador: "pc-x", para: "0.24.0", minutos: 60, presente: 12 }), estado, i)
+    expect(demorada.titulo).toMatch(/^\[evento\.etapaDemorada \{.*"presente":12.*\}\]$/)
+    expect(demorada.titulo).toMatch(/"minutos":60/)
+    expect(textoEvento(evento("info", { etapa: "demorada", presente: "12" }), estado, i).titulo).toMatch(/"presente":"\?"/)
+    for (const dic of [pt, en]) {
+      const tx = traduzir(dic, {}, "evento.etapaDemorada", { para: "0.24.0", computador: "pc", presente: 12, minutos: 60 })
+      expect(tx).not.toBe("evento.etapaDemorada")
+      expect(tx).toMatch(/12/)
+    }
   })
 })
 

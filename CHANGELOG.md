@@ -11,7 +11,8 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 
 Oito melhorias numa versão: três avisos novos no painel (gasto à toa, uso estranho e resumo da semana), a atualização
 sozinha em etapas, um treino diário da troca de conta, a conta à vista na barra do Mac e numa ilha flutuante, e a
-instalação conversando com o Claude Code. Nada muda o que o Reveza decide: os avisos só apontam e a barra só lê.
+instalação conversando com o Claude Code. Nada muda o que o Reveza decide: os avisos só apontam e a barra só lê. E uma
+correção no Entrar de novo: o código do e-mail colado no painel não deixa mais o login parado em silêncio.
 
 ### O que muda
 
@@ -21,8 +22,8 @@ instalação conversando com o Claude Code. Nada muda o que o Reveza decide: os 
   diz "confira": nunca afirma desperdício como fato e não faz consulta nova.
 - **Uso estranho (alerta).** A nuvem avisa quando uma conta sobe 10 pontos ou mais na janela de 5 h sem nenhuma
   resposta pelo Reveza (uso pelo site, pelo aplicativo ou por um computador sem ele). Pela mediana das leituras limpas,
-  julgando a hora só depois de os computadores ativos naquela hora darem notícia (um computador desligado não segura o
-  aviso); um aviso por conta a cada 24 h. Evento novo
+  julgando a hora só depois de os computadores ativos naquela hora darem notícia (um computador desligado deixa de
+  segurar o aviso em até 3 h); um aviso por conta a cada 24 h. Evento novo
   `uso_estranho` em Alertas e Integrações (canal e webhook antigos não ganham sozinhos: marque no painel).
 - **Resumo da semana.** Às segundas, para os canais que marcarem `resumo_semana`: custo dos últimos 7 dias contra os 7
   anteriores, trocas, os 5 projetos que mais gastaram e os avisos por motivo. Se falhar, o resumo do dia sai igual.
@@ -45,13 +46,21 @@ instalação conversando com o Claude Code. Nada muda o que o Reveza decide: os 
   menu). A barra só lê um retrato que o agente grava (sem login, token nem chave) e diz "agente parado" quando ele para
   de atualizar. Desligada de fábrica; precisa das ferramentas de linha de comando da Apple (`xcode-select --install`).
   `reveza barra desligar` tira; desinstalar o Reveza tira junto. Só no macOS. A primeira montagem pode levar alguns
-  minutos; o `reveza doctor` só pede ligar de novo quando a barra muda de formato, não a cada versão.
+  minutos; o `reveza doctor` só pede ligar de novo quando o app da barra muda numa versão nova, não a cada versão.
 - **Instalar conversando.** O plugin do Reveza traz a habilidade `reveza-instalar`: no Claude Code, peça "instala o
   Reveza" e ele confere o computador, pergunta o jeito, instala o jeito sem segredo e confere no fim. O passo que pede
   token ou código de acesso fica sempre no seu terminal, nunca no chat.
+- **Correção: o código do e-mail no Entrar de novo.** O login da conta manda um código por e-mail, que vai na página
+  do login, no navegador; o campo do painel é para o código comprido que a página mostra no fim. Colado no painel, o
+  código do e-mail ia ao login, que respondia "isso é um código de verificação" e seguia esperando, e o painel só
+  dizia "enviado": parecia que nada acontecia. Agora o painel reconhece o código curto (só números) e diz onde ele vai,
+  e mostra embaixo do campo a resposta do login a cada código (conectada, recusado e por quê, ou "recebido"). O agente
+  novo também recusa o código do e-mail e devolve a resposta do login, sem nunca repetir o código; o
+  `reveza contas conectar` pergunta de novo quando o código é recusado.
 - **Atualizar.** A nuvem ganha duas migrações (0054, avisos e resumo; 0055, etapas), aplicadas pela atualização da
   nuvem; o cartão, os eventos, a opção "Antes dos outros" e o resumo chegam com a atualização completa (funções e
-  painel); o treino, o retrato da barra e a conferência nova do instalador chegam ao atualizar cada computador.
+  painel); o treino, o retrato da barra, a conferência nova do instalador e a resposta do login ao código chegam ao atualizar
+  cada computador (o aviso do código do e-mail no painel vale já, com qualquer agente).
 
 ## 0.23.1 · 30/11/2026
 

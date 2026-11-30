@@ -16,7 +16,7 @@ import type { Credenciais } from "./credenciais/tipos.js";
 import { guardaDoSistema, SEGREDO_COFRE, type Guarda } from "./cofre/guarda.js";
 import { doctor, textoDoctor, type Conferencia, type DepsDoctor } from "./doctor.js";
 import { treinar } from "./treino.js";
-import { avisoDaVersaoDaBarra, desligarBarra, estadoDaBarra, ligarBarra, type OpcoesBarra } from "./barra.js";
+import { avisoDaVersaoDaBarra, desligarBarra, estadoDaBarra, FONTE_DA_BARRA, ligarBarra, type OpcoesBarra } from "./barra.js";
 import { CredenciaisSombra } from "./credenciais/sombra.js";
 import { ambienteDoUsuario, consertar, instalarMod, pastaDoPrograma, resumoConserto } from "./conserto.js";
 import { GithubOficial } from "./atualizar.js";
@@ -740,12 +740,20 @@ async function cmdConectar(amb: Ambiente, a: Args): Promise<number> {
     if (con.url && !mostrouUrl && (con.janela || ++esperas >= 3)) {
       mostrouUrl = true;
       for (const linha of textoDoTerminal(con.janela, con.url, email)) amb.saida(linha);
-      void amb.perguntar(t("Código (ou só espere): ", "Code (or just wait): ")).then(async (codigo) => {
+      // o código recusado (o do e-mail, por exemplo) não encerra o login: pergunta de novo, até 3 vezes (30/11/2026)
+      const pedirCodigo = async (vez: number): Promise<void> => {
+        const codigo = await amb.perguntar(t("Código (ou só espere): ", "Code (or just wait): "));
         if (!codigo.trim()) return;
         const r = await pedirPonte(porta, "POST", "/api/contas/codigo", { id: corpo.id, codigo: codigo.trim() }, chaveDaPonte(amb.c.ponteChave, false));
-        const c = r?.corpo as { ok?: boolean; erro?: string } | undefined;
-        if (!c?.ok) amb.erro(t(`o código não foi aceito: ${c?.erro ?? "o agente não respondeu"}`, `the code was not accepted: ${c?.erro ?? "the agent did not respond"}`));
-      });
+        const c = r?.corpo as { ok?: boolean; erro?: string; resposta?: string } | undefined;
+        if (c?.ok) {
+          if (typeof c.resposta === "string" && c.resposta) amb.saida(c.resposta);
+          return;
+        }
+        amb.erro(t(`o código não foi aceito: ${c?.erro ?? "o agente não respondeu"}`, `the code was not accepted: ${c?.erro ?? "the agent did not respond"}`));
+        if (c && vez < 3) await pedirCodigo(vez + 1);
+      };
+      void pedirCodigo(1);
     }
     if (con.estado !== "aguardando") {
       (con.estado === "ok" ? amb.saida : amb.erro)(con.mensagem);
@@ -1131,7 +1139,7 @@ function opcoesBarra(amb: Ambiente): OpcoesBarra {
   return {
     home: amb.c.home,
     base: amb.c.base,
-    fonte: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "barra", "RevezaBarra.swift"),
+    fonte: FONTE_DA_BARRA,
     exec: amb.exec,
     uid: typeof process.getuid === "function" ? process.getuid() : 0,
     versao: VERSAO,

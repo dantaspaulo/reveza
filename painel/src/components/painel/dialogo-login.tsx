@@ -54,6 +54,27 @@ export function janelaDoLogin(v: unknown): JanelaDoLogin | null {
   return { aberto: j.aberto, navegador, privado: j.privado }
 }
 
+/**
+ * O código de verificação que o login manda por e-mail (só números) vai na página do login, no navegador; aqui vai o
+ * código comprido que a página mostra no fim. Colado aqui, o login respondia "That looks like a verification code" e
+ * seguia esperando, e o painel só dizia "enviado" (30/11/2026). A mesma régua do agente (logins.ts).
+ */
+export function pareceCodigoDoEmail(codigo: string): boolean {
+  return /^\d{4,10}$/.test(codigo.replace(/[\s-]/g, ""))
+}
+
+export type RespostaDoCodigo = { tipo: "esperando" | "ok" | "erro"; texto: string | null }
+
+/** O que o computador respondeu ao código. O texto vem de um computador: só texto, curto. */
+export function respostaDoCodigo(c: Comando | null): RespostaDoCodigo | null {
+  if (!c) return null
+  const texto = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 300) : null)
+  if (c.estado === "recusado") return { tipo: "erro", texto: texto(c.resposta?.erro) }
+  if (c.estado === "expirado") return { tipo: "erro", texto: null }
+  if (c.estado === "feito") return { tipo: "ok", texto: texto(c.resposta?.resposta) }
+  return { tipo: "esperando", texto: null }
+}
+
 /** Acompanha um comando até ele terminar (o computador busca a cada 5 s). */
 export function useComando(id: number | null) {
   const { fonte } = useDados()
@@ -113,6 +134,10 @@ export function DialogoLogin({
   const [codigo, setCodigo] = React.useState("")
   const [enviando, setEnviando] = React.useState(false)
   const cmd = useComando(cmdId)
+  // o último código mandado: a resposta do login aparece embaixo do campo (antes, só um "enviado" que sumia)
+  const [cmdCodigoId, setCmdCodigoId] = React.useState<number | null>(null)
+  const respCodigo = respostaDoCodigo(useComando(cmdCodigoId))
+  const [doEmail, setDoEmail] = React.useState(false)
   // A resposta do "conectar" traz o login aberto no computador: o id (para mandar o código) e o endereço oficial.
   const loginId = typeof cmd?.resposta?.login_id === "string" ? cmd.resposta.login_id : null
   const url = urlDeLogin(cmd?.resposta?.url)
@@ -234,11 +259,19 @@ export function DialogoLogin({
                 className="flex flex-col gap-2"
                 onSubmit={async (e) => {
                   e.preventDefault()
-                  const [ok] = await acao(
+                  // o do e-mail nem sai daqui: diz onde ele vai (o computador antigo o mandaria ao login, que só esperaria)
+                  if (pareceCodigoDoEmail(codigo)) {
+                    setDoEmail(true)
+                    return
+                  }
+                  const [ok, c] = await acao(
                     () => fonte.comando(pc, "codigo_login", { login_id: loginId, codigo: codigo.trim() }),
                     t("contas.login.codigoEnviado")
                   )
-                  if (ok) setCodigo("")
+                  if (ok) {
+                    setCodigo("")
+                    setCmdCodigoId(c.id)
+                  }
                 }}
               >
                 <FieldLabel htmlFor="login-codigo">{t("contas.login.codigo")}</FieldLabel>
@@ -246,14 +279,36 @@ export function DialogoLogin({
                   <Input
                     id="login-codigo"
                     value={codigo}
-                    onChange={(e) => setCodigo(e.target.value)}
+                    onChange={(e) => {
+                      setCodigo(e.target.value)
+                      setDoEmail(false)
+                    }}
                     autoComplete="off"
                     className="font-mono"
+                    aria-describedby="login-codigo-resposta"
                   />
                   <Button type="submit" variant="outline" disabled={!codigo.trim()}>
                     {t("contas.login.enviarCodigo")}
                   </Button>
                 </div>
+                <p
+                  id="login-codigo-resposta"
+                  role="status"
+                  aria-live="polite"
+                  className={
+                    doEmail || respCodigo?.tipo === "erro" ? "text-xs text-erro" : "text-xs text-muted-foreground"
+                  }
+                >
+                  {doEmail
+                    ? t("contas.login.codigoDoEmail")
+                    : respCodigo?.tipo === "esperando"
+                      ? t("contas.login.codigoEsperando")
+                      : respCodigo?.tipo === "erro"
+                        ? (respCodigo.texto ?? t("contas.login.codigoSemResposta"))
+                        : respCodigo?.tipo === "ok"
+                          ? (respCodigo.texto ?? t("contas.login.codigoRecebido"))
+                          : null}
+                </p>
               </form>
             ) : null}
           </div>

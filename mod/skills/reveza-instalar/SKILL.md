@@ -92,7 +92,8 @@ painel online, o instalador pode pedir os tokens: aí a pessoa roda no terminal 
 - Cada conta a mais entra pelo login oficial, no navegador: a pessoa roda no terminal dela
   `~/.reveza/bin/reveza contas conectar <e-mail>` e entra com aquela conta. Com painel online, também dá pelo painel.
 - No macOS, ofereça o ícone na barra com a ilha flutuante (a conta em uso e a de cada agente do OpenBot):
-  `~/.reveza/bin/reveza barra ligar`. Pergunte antes: ele compila um app pequeno e o põe para abrir no login.
+  `~/.reveza/bin/reveza barra ligar`. Pergunte antes: ele compila um app pequeno e o põe para abrir no login. A
+  primeira compilação pode passar de 2 min: rode com prazo de 10 min (timeout 600000) e espere a resposta dele.
 - Nas sessões do Claude Code, a conta em uso e a janela de 5 h aparecem na linha de status, e `/reveza` mostra o
   resumo.
 

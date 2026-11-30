@@ -264,6 +264,65 @@ test("U12: o primeiro parado há mais de 6 h não segura os outros: quem pede ga
   assert.equal((await eventos(b2, "dados ->> 'etapa' = 'observando'")).length, 0);
 });
 
+test("U12b: Retomar com o primeiro parado há mais de 6 h: não recomeça com ele; o próximo vira o primeiro", async () => {
+  // revisão 2 da 0.24.0: recomeçava com o parado e, 5 min depois, cedia a vez (dois avisos contraditórios)
+  const { b, admin, pc1, pc2, pc3 } = await preparar();
+  await pioneiro(b, pc1);
+  await vigiar(b);
+  await trocaFalhou(b, pc1);
+  await vigiar(b);
+  assert.equal((await etapa(b)).estado, "falhou");
+  await b.sql("update public.computadores set visto_em = now() - interval '7 hours' where id = $1", [pc1.pc]);
+  await b.rpc(admin, "painel_config", { p_chave: "atualizar_sozinho", p_valor: "assim_que_sair" });
+  assert.deepEqual(await vez(b, pc2), { pode: true });
+  const observando = await eventos(b, "dados ->> 'etapa' = 'observando'");
+  assert.equal(observando.length, 1, "só o 'chegou primeiro' do começo, nenhum novo com o parado");
+  await vigiar(b);
+  await ola(b, pc2, "1.0.1");
+  assert.deepEqual(await vez(b, pc3), { pode: false, motivo: "observando" });
+  assert.equal((await etapa(b)).computador, pc2.pc);
+});
+
+test("U13: o primeiro que quase não fica ligado: depois de 48 h mais a observação sem aprovar, um aviso (uma vez só) que diz como não esperar", async () => {
+  // revisão 2 da 0.24.0: o notebook que acorda de vez em quando (visto em menos de 6 h) segurava os outros por dias sem aviso
+  const { b, pc1, pc2 } = await preparar();
+  await pioneiro(b, pc1);
+  await vigiar(b);
+  await rodou(b, 600);
+  await b.sql(`update public.config set valor = valor || jsonb_build_object('desde', now() - interval '47 hours')
+                where chave = 'atualizacao_etapa'`);
+  await vigiar(b);
+  assert.equal((await eventos(b, "dados ->> 'etapa' = 'demorada'")).length, 0, "47 h: ainda não");
+  await b.sql(`update public.config set valor = valor || jsonb_build_object('desde', now() - interval '50 hours')
+                where chave = 'atualizacao_etapa'`);
+  await vigiar(b);
+  await vigiar(b);
+  const avisos = await eventos(b, "dados ->> 'etapa' = 'demorada'");
+  assert.equal(avisos.length, 1, "uma vez só");
+  assert.equal(avisos[0].tipo, "info");
+  assert.equal(avisos[0].dados.computador, pc1.pc);
+  assert.equal(avisos[0].dados.para, "1.0.1");
+  assert.equal(avisos[0].dados.minutos, 60);
+  assert.ok(avisos[0].dados.presente >= 10 && avisos[0].dados.presente < 60, String(avisos[0].dados.presente));
+  assert.match(avisos[0].texto, /pc1/);
+  assert.match(avisos[0].texto, /Não esperar/);
+  // o aviso não muda nada: segue observando, e os outros esperam
+  assert.equal((await etapa(b)).estado, "observando");
+  assert.deepEqual(await vez(b, pc2), { pode: false, motivo: "observando" });
+  // o prazo é 48 h mais o tempo de observação: com 24 h de observação, 72 h
+  const { b: b2, pc1: q1 } = await preparar({ observar: 1440 });
+  await pioneiro(b2, q1);
+  await vigiar(b2);
+  await b2.sql(`update public.config set valor = valor || jsonb_build_object('desde', now() - interval '50 hours')
+                 where chave = 'atualizacao_etapa'`);
+  await vigiar(b2);
+  assert.equal((await eventos(b2, "dados ->> 'etapa' = 'demorada'")).length, 0);
+  await b2.sql(`update public.config set valor = valor || jsonb_build_object('desde', now() - interval '73 hours')
+                 where chave = 'atualizacao_etapa'`);
+  await vigiar(b2);
+  assert.equal((await eventos(b2, "dados ->> 'etapa' = 'demorada'")).length, 1);
+});
+
 test("U4c: o primeiro voltou para uma versão anterior: para todos; o Retomar dá a vez ao próximo, que vira o primeiro", async () => {
   const { b, admin, pc1, pc2, pc3 } = await preparar();
   await pioneiro(b, pc1);

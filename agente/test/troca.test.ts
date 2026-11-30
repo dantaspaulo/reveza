@@ -914,6 +914,133 @@ describe("conexão de conta", () => {
     assert.deepEqual(proc.escrito, ["codigo-da-pagina\n"]);
   });
 
+  // 30/11: o código do e-mail colado no painel. O Claude Code 2.1.332 responde "That looks like a verification code" e
+  // segue esperando; o painel dizia só "enviado" e parecia não fazer nada.
+  test("L1: o código do e-mail (só números) não vai ao login: diz onde ele vai", async () => {
+    m = await montar();
+    const l = m.agente.logins.iniciar("b@exemplo.com");
+    const proc = m.cli.logins[m.cli.logins.length - 1]!.proc;
+    for (const c of ["123456", " 123 456 ", "12-34-56", "8765"]) {
+      const r = m.agente.logins.codigo(l.id, c);
+      assert.equal(r.ok, false, c);
+      assert.match(r.erro ?? "", /código de verificação do e-mail/, c);
+      assert.match(r.erro ?? "", /página do login/, c);
+    }
+    assert.deepEqual(proc.escrito, [], "nada chegou ao login");
+    // o código da página (com letras, ou o código#estado) segue indo
+    assert.deepEqual(m.agente.logins.codigo(l.id, "AbC123#xyz789"), { ok: true });
+    assert.deepEqual(m.agente.logins.codigo(l.id, "123"), { ok: true }, "curto demais para ser o do e-mail: vai, e o login responde");
+  });
+
+  test("L2: a resposta do login ao código volta para quem mandou, sem o prefixo do pedido e sem o código", async () => {
+    m = await montar();
+    const l = m.agente.logins.iniciar("b@exemplo.com");
+    const proc = m.cli.logins[m.cli.logins.length - 1]!.proc;
+    const p = m.agente.logins.enviarCodigo(l.id, "segredo#estado");
+    proc.emitir("Paste code here if prompted > \x1b[31mSomething about segredo#estado here.\x1b[0m");
+    const r = await p;
+    assert.equal(r.ok, true);
+    assert.equal(r.resposta, "Something about … here.");
+    assert.ok(!JSON.stringify(r).includes("segredo"), "o código nunca volta na resposta");
+    assert.deepEqual(proc.escrito, ["segredo#estado\n"]);
+  });
+
+  test("L3: o login que termina logo depois do código: a resposta é o fim dele (recusado ou conectado)", async () => {
+    m = await montar();
+    const l = m.agente.logins.iniciar("b@exemplo.com");
+    const proc = m.cli.logins[m.cli.logins.length - 1]!.proc;
+    const p = m.agente.logins.enviarCodigo(l.id, "velho#estado");
+    proc.emitir("Paste code here if prompted > Couldn't log in: That code wasn't accepted.");
+    proc.fim(1);
+    const r = await p;
+    assert.equal(r.ok, false);
+    assert.match(r.erro ?? "", /não terminou/);
+    assert.match(r.erro ?? "", /wasn't accepted/);
+    // a recusa escrita um instante antes de o processo acabar: vale o fim (o erro), não a linha solta
+    const l1 = m.agente.logins.iniciar("b@exemplo.com");
+    const proc1 = m.cli.logins[m.cli.logins.length - 1]!.proc;
+    const p1 = m.agente.logins.enviarCodigo(l1.id, "velho#estado");
+    proc1.emitir("Paste code here if prompted > Couldn't log in: That code wasn't accepted.");
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    proc1.fim(1);
+    assert.equal((await p1).ok, false);
+    // conectado
+    const l2 = m.agente.logins.iniciar("b@exemplo.com");
+    const proc2 = m.cli.logins[m.cli.logins.length - 1]!.proc;
+    const p2 = m.agente.logins.enviarCodigo(l2.id, "bom#estado");
+    m.cred.d.set(l2.pasta, blob("B1"));
+    proc2.fim(0);
+    const r2 = await p2;
+    assert.equal(r2.ok, true);
+    assert.match(r2.resposta ?? "", /b@exemplo\.com/);
+  });
+
+  test("L4: sem resposta do login em 4 s, devolve só o recebido (o painel diz para esperar)", async () => {
+    m = await montar();
+    const l = m.agente.logins.iniciar("b@exemplo.com");
+    const antes = m.relogio.agoraMs();
+    const r = await m.agente.logins.enviarCodigo(l.id, "quieto#estado");
+    assert.deepEqual(r, { ok: true });
+    // o relógio falso anda também com o vigia do login (dorme 2 s por volta): aqui só o piso dos 4 s
+    const passou = m.relogio.agoraMs() - antes;
+    assert.ok(passou >= 4000, String(passou));
+    assert.equal(l.estado, "aguardando", "a espera não encerra o login");
+    // o código do e-mail não espera nada
+    const antes2 = m.relogio.agoraMs();
+    assert.equal((await m.agente.logins.enviarCodigo(l.id, "123456")).ok, false);
+    assert.equal(m.relogio.agoraMs(), antes2);
+  });
+
+  // revisão do código do login (30/11): o fim do login inclui o registro na nuvem, sem prazo próprio; o comando do código
+  // roda dentro da busca. Esperar o fim inteiro seguraria a busca; esperar só a linha trocaria o "conectada" por ela.
+  async function perfilSeguro(m: Awaited<ReturnType<typeof montar>>) {
+    const original = m.api.perfil.bind(m.api);
+    let soltar!: () => void;
+    const segura = new Promise<void>((r) => (soltar = r));
+    m.api.perfil = async (tok: string) => {
+      await segura;
+      return original(tok);
+    };
+    return soltar;
+  }
+  const voltas = async (n: number) => {
+    for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
+  };
+
+  test("L5: o processo acabou com uma linha e o perfil demora: a resposta é o fim (conectada), não a linha", async () => {
+    m = await montar();
+    const soltar = await perfilSeguro(m);
+    const l = m.agente.logins.iniciar("b@exemplo.com");
+    const proc = m.cli.logins[m.cli.logins.length - 1]!.proc;
+    const p = m.agente.logins.enviarCodigo(l.id, "bom#estado");
+    proc.emitir("Login successful.");
+    m.cred.d.set(l.pasta, blob("B1"));
+    proc.fim(0);
+    await voltas(8);
+    soltar();
+    const r = await p;
+    assert.equal(r.ok, true);
+    assert.match(r.resposta ?? "", /b@exemplo\.com/);
+  });
+
+  test("L6: o fim do login preso (nuvem ou API sem resposta) não prende o comando: volta no prazo", async () => {
+    m = await montar();
+    const soltar = await perfilSeguro(m);
+    const l = m.agente.logins.iniciar("b@exemplo.com");
+    const proc = m.cli.logins[m.cli.logins.length - 1]!.proc;
+    const p = m.agente.logins.enviarCodigo(l.id, "bom#estado");
+    m.cred.d.set(l.pasta, blob("B1"));
+    proc.fim(0);
+    const PRESO = Symbol("preso");
+    const r = await Promise.race([p, voltas(400).then(() => PRESO)]);
+    soltar();
+    assert.notEqual(r, PRESO, "o comando do código ficou esperando o fim do login");
+    assert.deepEqual(r, { ok: true });
+    await l.concluido;
+    assert.equal(l.estado, "ok", "o login termina sozinho depois");
+  });
+
   test("login que pede Enter no fim: quando a credencial aparece, confirma", async () => {
     m = await montar();
     const l = m.agente.logins.iniciar("b@exemplo.com");

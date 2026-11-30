@@ -796,13 +796,17 @@ a dele, pelo instalador da própria versão nova, num processo separado, com a c
   firmou nele depois de chegar (o evento `erro` com `motivo: troca_falhou`; o alerta "computador parado" não conta,
   porque computador desligado não é defeito da versão) ou ele voltar para uma versão anterior. A falha para a vez
   (`estado: falhou`), sai um alerta `atualizacao_falhou` com `parte: etapa`, e o Retomar do painel recomeça a
-  observação do zero (ou, se o primeiro saiu da versão, o próximo vira o primeiro). A vez de outro computador no meio
-  da atualização não se corta: a falha para a vez quando ela acabar (`parou_vez`); se a vez dele parou de outro jeito
-  (45 min, volta para a anterior), o mesmo Retomar que a destrava marca a etapa como já parada, e um clique basta.
+  observação do zero (ou, se o primeiro saiu da versão ou está parado há mais de 6 h, o próximo vira o primeiro). O
+  Retomar pega a mesma trava da vez e da vigia (778802). A vez de outro computador no meio da atualização não se corta:
+  a falha para a vez quando ela acabar (`parou_vez`); se a vez dele parou de outro jeito (45 min, volta para a
+  anterior), o mesmo Retomar que a destrava marca a etapa como já parada, e um clique basta.
   Primeiro revogado não segura ninguém, e o parado há mais de 6 h também não: quem pedir a vez ganha, vira o primeiro
-  quando chegar na versão nova, e sai um evento `info` com `etapa: cedida` (o painel diz quem esperava e desde quando).
-  Computador parado há mais de 6 h também não abre etapa por estar na versão nova. Versão mais nova no meio abre outra
-  etapa. O agente não muda: os de antes leem `observando` como motivo desconhecido e perguntam de novo em 5 min.
+  quando chegar na versão nova, e sai um evento `info` com `etapa: cedida` (o painel diz quem esperava; a data fica no
+  texto do evento). Computador parado há mais de 6 h também não abre etapa por estar na versão nova. O primeiro que
+  quase não fica ligado (dá notícia em menos de 6 h, mas soma pouco tempo) não cede: passadas 48 h mais o tempo de
+  observação sem aprovar, sai uma vez um evento `info` com `etapa: demorada` (quanto ele ficou e o "Não esperar" como
+  saída); nada muda sozinho, porque ceder ao próximo voltaria para ele, que segue na versão nova. Versão mais nova no
+  meio abre outra etapa. O agente não muda: os de antes leem `observando` como motivo desconhecido e perguntam de novo em 5 min.
 - **Conferir que subiu** (instalador, `instalador/lib/subiu.mjs`): o agente novo responde na ponte local com a versão
   nova em 30 s e, desde a 0.24.0, se o de antes falava com a nuvem (`status --json` lido antes de trocar o programa:
   `nuvem.ligada` e `nuvem.online`), fala com ela em até 2 min. Senão o instalador volta para a anterior (a cópia do
@@ -918,8 +922,12 @@ de status do mod).
   compilação boa descarrega o de antes, troca o `.app` em `~/.reveza/barra/` (LSUIElement, sem ícone no Dock), grava
   `~/Library/LaunchAgents/ai.reveza.barra.plist` (RunAtLoad, volta se cair, sessão gráfica) e carrega. Desligar
   descarrega e tira o plist e o `.app` (o retrato fica: é do agente). `reveza servico remover` (e o `--desinstalar`)
-  desliga a barra junto. O `doctor` avisa quando a barra ligada é de outra versão do agente: o app novo só chega
-  ligando de novo (a atualização não recompila sozinha).
+  desliga a barra junto. O app novo só chega ligando de novo (a atualização não recompila sozinha), então o ligar grava
+  o sha256 do fonte compilado (`~/.reveza/barra/fonte.sha256`) só depois de o app carregar, e o `doctor` avisa quando
+  ele difere do fonte instalado agora ou falta (correção no app, formato novo, ou o ligar que não carregou); outra
+  versão do agente com o mesmo fonte não avisa (revisão da 0.24.0). O prazo do `swiftc` é de 5 min e mata a árvore
+  toda (o `swift-frontend` junto); a pasta `.compilando-*` que sobra de um ligar morto de fora some no próximo ligar ou
+  desligar, se tiver mais de 10 min.
 
 ## 8. Autenticação e acesso
 

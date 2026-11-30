@@ -164,9 +164,10 @@ export default secao({
           naoAbriu: "{computador} não conseguiu abrir o navegador. Termine o login por aqui.",
         },
         conectada: "Pronto: a conta está conectada.",
-        abrirAqui: "Abra o login, entre na conta e cole abaixo o código que a página mostrar.",
+        abrirAqui:
+          "Abra o login e entre na conta (o código que chega no e-mail vai na própria página). No fim, cole abaixo o código comprido que a página mostrar.",
         outroAparelho:
-          "Não está nesse computador? Abra o login aqui, entre na conta e cole abaixo o código que a página mostrar.",
+          "Não está nesse computador? Abra o login aqui e entre na conta (o código que chega no e-mail vai na própria página). No fim, cole abaixo o código comprido que a página mostrar.",
         abrirLogin: "Abrir o login",
         copiarLogin: "Copiar o endereço",
         anonima:
@@ -174,10 +175,16 @@ export default secao({
         semEndereco:
           "O computador não mandou o endereço do login. No terminal dele, rode: reveza contas conectar {email}",
         terminal: "Prefere o terminal? No computador escolhido: reveza contas conectar {email}",
-        codigo: "Código que a página do login mostrou",
+        codigo: "Código comprido que a página mostra no fim (não é o do e-mail)",
         enviarCodigo: "Enviar o código",
         cancelar: "Cancelar o login",
         codigoEnviado: "Código enviado ao computador",
+        codigoDoEmail:
+          "Esse é o código que chegou no e-mail: ele vai na página do login, no navegador. Digite lá, clique em Autorizar e cole aqui só o código comprido que a página mostrar depois.",
+        codigoEsperando: "Enviando o código ao computador…",
+        codigoRecebido:
+          "O login recebeu o código. Se a conta não aparecer conectada em alguns segundos, comece de novo pelo Entrar de novo.",
+        codigoSemResposta: "O computador não respondeu a tempo. Confira se ele está ligado e comece de novo.",
       },
     },
   },
@@ -345,9 +352,10 @@ export default secao({
           naoAbriu: "{computador} could not open the browser. Finish the sign-in here.",
         },
         conectada: "Done: the account is connected.",
-        abrirAqui: "Open the sign-in, sign in to the account and paste below the code the page shows.",
+        abrirAqui:
+          "Open the sign-in and sign in to the account (the code that arrives by email goes on the page itself). At the end, paste below the long code the page shows.",
         outroAparelho:
-          "Not at that computer? Open the sign-in here, sign in to the account and paste below the code the page shows.",
+          "Not at that computer? Open the sign-in here and sign in to the account (the code that arrives by email goes on the page itself). At the end, paste below the long code the page shows.",
         abrirLogin: "Open the sign-in",
         copiarLogin: "Copy the address",
         anonima:
@@ -355,10 +363,16 @@ export default secao({
         semEndereco:
           "The computer did not send the sign-in address. In its terminal, run: reveza contas conectar {email}",
         terminal: "Prefer the terminal? On the chosen computer: reveza contas conectar {email}",
-        codigo: "Code shown by the sign-in page",
+        codigo: "The long code the page shows at the end (not the email one)",
         enviarCodigo: "Send the code",
         cancelar: "Cancel sign-in",
         codigoEnviado: "Code sent to the computer",
+        codigoDoEmail:
+          "That is the code that arrived by email: it goes on the sign-in page, in the browser. Enter it there, click Authorize and paste here only the long code the page shows afterwards.",
+        codigoEsperando: "Sending the code to the computer…",
+        codigoRecebido:
+          "The sign-in got the code. If the account does not show as connected in a few seconds, start again with Sign in again.",
+        codigoSemResposta: "The computer did not answer in time. Check that it is on and start again.",
       },
     },
   },

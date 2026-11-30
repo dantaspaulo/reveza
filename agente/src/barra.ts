@@ -2,8 +2,10 @@
 // comando `reveza barra ligar | desligar | estado`. A barra só lê: nunca troca conta, nunca fala com a nuvem, nunca vê
 // login, token ou chave. O retrato vai a ~/.reveza/barra.json (0600) só quando muda, e a cada 5 min como sinal de vida.
 // Desligada de fábrica; fora do macOS, nada muda.
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Executor } from "./util/executor.js";
 import type { Log } from "./util/log.js";
 import { t } from "./i18n.js";
@@ -143,8 +145,17 @@ const pastaBarra = (o: OpcoesBarra) => path.join(o.base, "barra");
 const pastaApp = (o: OpcoesBarra) => path.join(pastaBarra(o), "RevezaBarra.app");
 const binario = (o: OpcoesBarra) => path.join(pastaApp(o), "Contents", "MacOS", "RevezaBarra");
 const arquivoVersao = (o: OpcoesBarra) => path.join(pastaBarra(o), "versao");
-/** O formato do retrato que o app montado lê (BARRA_FORMATO na hora do ligar): só a mudança dele pede ligar de novo. */
-const arquivoFormato = (o: Pick<OpcoesBarra, "base">) => path.join(o.base, "barra", "formato");
+/** O resumo (sha256) do fonte que o app montado compilou, gravado só depois de ele carregar (revisão 2 da 0.24.0). */
+const arquivoFonte = (o: Pick<OpcoesBarra, "base">) => path.join(o.base, "barra", "fonte.sha256");
+/** O fonte que vem com o agente instalado: dist/src/barra.js -> agente/barra/RevezaBarra.swift (o mesmo do cli). */
+export const FONTE_DA_BARRA = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "barra", "RevezaBarra.swift");
+function resumoDoFonte(fonte: string): string | null {
+  try {
+    return createHash("sha256").update(fs.readFileSync(fonte)).digest("hex");
+  } catch {
+    return null;
+  }
+}
 /** A primeira compilação com AppKit monta o cache de módulos do SDK e passa fácil dos 20 s de fábrica do executor. */
 const PRAZO_COMPILAR_MS = 300_000;
 const PRAZO_ACHAR_MS = 60_000;
@@ -221,6 +232,28 @@ async function descarregar(o: OpcoesBarra): Promise<void> {
   }
 }
 
+/**
+ * A pasta temporária de uma compilação interrompida de fora (o processo morto sem rodar o `finally`) sobra: some no
+ * próximo ligar ou desligar, só a de mais de 10 min (uma compilação em curso, de outro ligar, fica).
+ */
+function limparCompilacoesVelhas(o: Pick<OpcoesBarra, "base">): void {
+  const pasta = path.join(o.base, "barra");
+  let nomes: string[] = [];
+  try {
+    nomes = fs.readdirSync(pasta).filter((n) => n.startsWith(".compilando-"));
+  } catch {
+    return;
+  }
+  for (const n of nomes) {
+    const p = path.join(pasta, n);
+    try {
+      if (Date.now() - fs.lstatSync(p).mtimeMs > 10 * 60_000) fs.rmSync(p, { recursive: true, force: true });
+    } catch {
+      // sumiu no meio: nada a fazer
+    }
+  }
+}
+
 /** Compila o app numa pasta temporária, troca o de antes só com a compilação boa e carrega no launchd do usuário. */
 export async function ligarBarra(o: OpcoesBarra): Promise<ResultadoBarra> {
   if (o.sistema !== "macos" && o.sistema !== "darwin") return soMac();
@@ -237,12 +270,15 @@ export async function ligarBarra(o: OpcoesBarra): Promise<ResultadoBarra> {
     };
   }
   fs.mkdirSync(pastaBarra(o), { recursive: true, mode: 0o700 });
+  limparCompilacoesVelhas(o);
+  const fonteCompilado = resumoDoFonte(o.fonte);
   const tmp = fs.mkdtempSync(path.join(pastaBarra(o), ".compilando-"));
   try {
     const novo = path.join(tmp, "RevezaBarra.app");
     const bin = path.join(novo, "Contents", "MacOS", "RevezaBarra");
     fs.mkdirSync(path.dirname(bin), { recursive: true });
-    const r = await o.exec.rodar([swiftc, "-O", "-o", bin, o.fonte, "-framework", "AppKit"], { timeoutMs: PRAZO_COMPILAR_MS });
+    // `arvore`: o prazo mata também o swift-frontend (quem compila de fato), que órfão seguiria gastando memória
+    const r = await o.exec.rodar([swiftc, "-O", "-o", bin, o.fonte, "-framework", "AppKit"], { timeoutMs: PRAZO_COMPILAR_MS, arvore: true });
     if (r.codigo !== 0 || !fs.existsSync(bin)) {
       // o compilador morto pelo prazo sai sem mensagem: dizer o provável motivo, em vez de um erro vazio
       const erro =
@@ -256,10 +292,10 @@ export async function ligarBarra(o: OpcoesBarra): Promise<ResultadoBarra> {
     fs.chmodSync(bin, 0o755);
     fs.writeFileSync(path.join(novo, "Contents", "Info.plist"), infoPlist(o.versao));
     await descarregar(o);
+    fs.rmSync(arquivoFonte(o), { force: true }); // volta só quando o app novo carregar
     fs.rmSync(pastaApp(o), { recursive: true, force: true });
     fs.renameSync(novo, pastaApp(o));
     fs.writeFileSync(arquivoVersao(o), o.versao);
-    fs.writeFileSync(arquivoFormato(o), String(BARRA_FORMATO));
     const pl = plistDaBarra(o.home);
     fs.mkdirSync(path.dirname(pl), { recursive: true });
     fs.writeFileSync(pl, plistLaunchd(o), { mode: 0o644 });
@@ -269,6 +305,7 @@ export async function ligarBarra(o: OpcoesBarra): Promise<ResultadoBarra> {
       b = await o.exec.rodar(["launchctl", "bootstrap", `gui/${o.uid}`, pl]);
     }
     if (b.codigo !== 0) return { ok: false, texto: t(`launchctl bootstrap falhou: ${b.erro.trim() || b.codigo}`, `launchctl bootstrap failed: ${b.erro.trim() || b.codigo}`) };
+    if (fonteCompilado) fs.writeFileSync(arquivoFonte(o), fonteCompilado);
     return {
       ok: true,
       texto: t(
@@ -291,7 +328,8 @@ export async function desligarBarra(o: OpcoesBarra): Promise<ResultadoBarra> {
   fs.rmSync(plistDaBarra(o.home), { force: true });
   fs.rmSync(pastaApp(o), { recursive: true, force: true });
   fs.rmSync(arquivoVersao(o), { force: true });
-  fs.rmSync(arquivoFormato(o), { force: true });
+  fs.rmSync(arquivoFonte(o), { force: true });
+  limparCompilacoesVelhas(o);
   return { ok: true, texto: t("barra desligada", "menu bar off") };
 }
 
@@ -307,21 +345,26 @@ export function estadoDaBarra(o: Pick<OpcoesBarra, "home" | "base">): { ligada: 
 }
 
 /**
- * Para o doctor: a barra ligada foi montada para outro formato do retrato (o app novo só chega ligando de novo). Outra
- * versão do agente com o mesmo formato não avisa: o app de antes lê igual, e a versão nova chega sozinha a cada lançamento.
+ * Para o doctor: o app da barra só se monta no `reveza barra ligar`, então a correção nele (ou um formato novo do
+ * retrato) só chega ligando de novo. Compara o fonte que foi compilado com o instalado agora: outra versão do agente com
+ * o mesmo fonte não avisa (revisão 1 da 0.24.0), e o fonte que mudou avisa mesmo com o formato igual (revisão 2). Sem o
+ * registro do ligar (não terminou de carregar, ou montada antes dele), também avisa.
  */
-export function avisoDaVersaoDaBarra(o: Pick<OpcoesBarra, "home" | "base" | "versao">): string | null {
+export function avisoDaVersaoDaBarra(o: Pick<OpcoesBarra, "home" | "base" | "versao"> & { fonte?: string }): string | null {
   const e = estadoDaBarra(o);
   if (!e.ligada) return null;
-  let formato: string | null = null;
+  const atual = resumoDoFonte(o.fonte ?? FONTE_DA_BARRA);
+  if (!atual) return null; // sem o fonte neste computador não há barra nova a trazer
+  let montado: string | null = null;
   try {
-    formato = fs.readFileSync(arquivoFormato(o), "utf8").trim();
+    montado = fs.readFileSync(arquivoFonte(o), "utf8").trim();
   } catch {
-    formato = null;
+    montado = null;
   }
-  if (formato === String(BARRA_FORMATO)) return null;
+  if (montado === atual) return null;
+  const quando = e.versao ? t(`montada na ${e.versao}`, `built with ${e.versao}`) : t("montada antes", "built earlier");
   return t(
-    `a barra do Mac é da ${e.versao ?? "versão anterior"} e o agente é da ${o.versao}: rode reveza barra ligar para trazer a nova`,
-    `the menu bar is from ${e.versao ?? "the previous version"} and the agent is ${o.versao}: run reveza barra ligar to get the new one`,
+    `a barra do Mac não está em dia com o agente ${o.versao} (${quando}): rode reveza barra ligar para trazer a nova`,
+    `the menu bar is not up to date with agent ${o.versao} (${quando}): run reveza barra ligar to get the new one`,
   );
 }

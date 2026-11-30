@@ -245,13 +245,17 @@ describe("reveza barra (só macOS)", () => {
     const { o, exec } = preparar();
     // revisão da 0.24.0: a primeira compilação com AppKit passa dos 20 s de fábrica do executor (que mata o processo)
     const prazos = new Map<string, number | undefined>();
+    const arvores = new Map<string, boolean | undefined>();
     const rodar = exec.rodar.bind(exec);
     exec.rodar = async (argv: string[], op: Parameters<typeof rodar>[1] = {}) => {
       prazos.set(path.basename(argv[0] ?? ""), (op as { timeoutMs?: number }).timeoutMs);
+      arvores.set(path.basename(argv[0] ?? ""), (op as { arvore?: boolean }).arvore);
       return rodar(argv, op);
     };
     const r = await ligarBarra(o);
     assert.ok((prazos.get("swiftc") ?? 0) >= 300_000, `prazo do swiftc: ${prazos.get("swiftc")}`);
+    // revisão 2: o prazo mata a árvore toda (o swift-frontend é quem compila; órfão, seguiria gastando memória)
+    assert.equal(arvores.get("swiftc"), true);
     assert.ok((prazos.get("xcrun") ?? 0) >= 60_000, `prazo do xcrun: ${prazos.get("xcrun")}`);
     assert.equal(r.ok, true, r.texto);
     const app = path.join(o.base, "barra", "RevezaBarra.app");
@@ -287,7 +291,7 @@ describe("reveza barra (só macOS)", () => {
     assert.equal(fs.readFileSync(bin, "utf8"), "o de antes");
     assert.equal(exec.chamadas.some((c) => c.argv[0] === "launchctl"), false);
     // a pasta temporária da compilação não sobra
-    assert.deepEqual(fs.readdirSync(path.join(o.base, "barra")).sort(), ["RevezaBarra.app", "formato", "versao"]);
+    assert.deepEqual(fs.readdirSync(path.join(o.base, "barra")).sort(), ["RevezaBarra.app", "fonte.sha256", "versao"]);
     // o compilador que sai com erro deixando o binário pela metade também não troca nada
     cfg.sobra = true;
     assert.equal((await ligarBarra(o)).ok, false);
@@ -321,7 +325,7 @@ describe("reveza barra (só macOS)", () => {
     assert.equal(r.ok, true);
     assert.equal(fs.existsSync(plistDe(o.home)), false);
     assert.equal(fs.existsSync(path.join(o.base, "barra", "RevezaBarra.app")), false);
-    assert.deepEqual(fs.readdirSync(path.join(o.base, "barra")), [], "nem a versão nem o formato sobram");
+    assert.deepEqual(fs.readdirSync(path.join(o.base, "barra")), [], "nem a versão nem o registro do fonte sobram");
     assert.equal(estadoDaBarra(o).ligada, false);
     assert.ok(exec.chamadas.some((c) => c.argv[1] === "bootout"));
     // o retrato (dado do agente) fica
@@ -343,16 +347,55 @@ describe("reveza barra (só macOS)", () => {
     assert.equal(exec.chamadas.filter((c) => c.argv[1] === "bootstrap").length, 5);
   });
 
-  test("B13: barra ligada para outro formato do retrato: aviso para ligar de novo; outra versão do agente com o mesmo formato, mesma versão ou desligada: nada", async () => {
-    // revisão da 0.24.0: avisar a cada versão nova (que chega sozinha) era ruído no doctor; o app só fica velho quando o formato muda
+  test("B13: o fonte da barra mudou desde o ligar: aviso para ligar de novo; outra versão do agente com o mesmo fonte, ou desligada: nada", async () => {
+    // revisão 1 da 0.24.0: avisar a cada versão nova era ruído; revisão 2: só o formato deixava calada a correção do app
+    // (o app só se monta no ligar). O que conta é o fonte que foi compilado contra o que está instalado agora.
     const { o } = preparar();
     assert.equal(avisoDaVersaoDaBarra(o), null);
     await ligarBarra(o);
     assert.equal(avisoDaVersaoDaBarra(o), null);
-    assert.equal(avisoDaVersaoDaBarra({ ...o, versao: "0.25.0" }), null, "o mesmo formato: o app de antes lê igual");
-    fs.writeFileSync(path.join(o.base, "barra", "formato"), String(BARRA_FORMATO - 1));
-    assert.match(avisoDaVersaoDaBarra({ ...o, versao: "0.25.0" }) ?? "", /reveza barra ligar/);
-    fs.rmSync(path.join(o.base, "barra", "formato"));
-    assert.match(avisoDaVersaoDaBarra(o) ?? "", /reveza barra ligar/, "sem o formato gravado (montada por uma versão sem ele): liga de novo");
+    assert.equal(avisoDaVersaoDaBarra({ ...o, versao: "0.25.0" }), null, "o mesmo fonte: nada a trazer");
+    fs.writeFileSync(o.fonte, "// app com uma correção");
+    const aviso = avisoDaVersaoDaBarra({ ...o, versao: "0.25.0" }) ?? "";
+    assert.match(aviso, /reveza barra ligar/, "o fonte mudou (correção no app, mesmo formato): liga de novo");
+    assert.doesNotMatch(aviso, /é da 0\.24\.0 e o agente é da 0\.24\.0/);
+    assert.equal(avisoDaVersaoDaBarra({ ...o, fonte: path.join(o.base, "nao-existe.swift") }), null, "sem o fonte aqui, nada a trazer");
+    await ligarBarra(o);
+    assert.equal(avisoDaVersaoDaBarra(o), null, "ligou de novo com o fonte novo");
+    fs.rmSync(path.join(o.base, "barra", "fonte.sha256"));
+    assert.match(avisoDaVersaoDaBarra(o) ?? "", /reveza barra ligar/, "sem o registro do fonte (não terminou de ligar): liga de novo");
+    await desligarBarra(o);
+    assert.equal(avisoDaVersaoDaBarra(o), null, "desligada: nada");
+  });
+
+  test("B15: a pasta de uma compilação interrompida de fora some no ligar e no desligar; a de uma em curso fica", async () => {
+    // revisão 2 da 0.24.0: o processo morto (o Bash do assistente corta em 2 min) não roda o finally e a pasta sobrava
+    const { o } = preparar();
+    const pasta = path.join(o.base, "barra");
+    const velha = path.join(pasta, ".compilando-velha");
+    const nova = path.join(pasta, ".compilando-nova");
+    fs.mkdirSync(path.join(velha, "RevezaBarra.app"), { recursive: true });
+    fs.mkdirSync(nova, { recursive: true });
+    const antes = new Date(Date.now() - 20 * 60_000);
+    fs.utimesSync(velha, antes, antes);
+    assert.equal((await ligarBarra(o)).ok, true);
+    assert.equal(fs.existsSync(velha), false);
+    assert.equal(fs.existsSync(nova), true, "a de menos de 10 min pode ser de outro ligar em curso");
+    fs.mkdirSync(velha);
+    fs.utimesSync(velha, antes, antes);
+    await desligarBarra(o);
+    assert.equal(fs.existsSync(velha), false);
+    assert.equal(fs.existsSync(nova), true);
+  });
+
+  test("B14: o launchctl recusa carregar: o doctor não diz que está tudo em dia", async () => {
+    // revisão 2 da 0.24.0 (JÁ EXISTIA): o registro do ligar era gravado antes do bootstrap, e a barra que não carregou
+    // ficava calada no doctor
+    const { o, exec } = preparar();
+    assert.equal((await ligarBarra(o)).ok, true);
+    const certo = exec.responder!;
+    exec.responder = (argv) => (argv[1] === "bootstrap" ? { codigo: 5, saida: "", erro: "Bootstrap failed: 5" } : certo(argv));
+    assert.equal((await ligarBarra(o)).ok, false);
+    assert.match(avisoDaVersaoDaBarra(o) ?? "", /reveza barra ligar/);
   });
 });

@@ -28,9 +28,26 @@ export interface Login {
   conta: string | null;
   pasta: string;
   saida: string[];
+  /** Quantas linhas o login já escreveu (a `saida` guarda só as últimas): a resposta ao código são as que vêm depois. */
+  vistas: number;
   proc: Processo;
   /** Resolve quando o login terminou e foi conferido. */
   concluido: Promise<void>;
+}
+
+/**
+ * O código de verificação que o login manda por e-mail (só números) vai na página do login, no navegador; aqui vai o
+ * código comprido que a página mostra no fim. O Claude Code 2.1.332 responde ao do e-mail "That looks like a
+ * verification code" e segue esperando: no painel, parecia que nada acontecia (30/11/2026).
+ */
+export function pareceCodigoDoEmail(codigo: string): boolean {
+  return /^\d{4,10}$/.test(codigo.replace(/[\s-]/g, ""));
+}
+
+/** Uma linha do login para mostrar: sem cor de terminal e sem o "Paste code here if prompted >" que vem antes. */
+function linhaDoLogin(l: string): string {
+  // eslint-disable-next-line no-control-regex
+  return l.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/^.*?if prompted\s*>\s*/i, "").trim();
 }
 
 // Só letras, números e . _ % + - (começando por letra ou número): um hífen na frente viraria opção na linha de comando
@@ -115,6 +132,7 @@ export class Logins {
       conta: null,
       pasta,
       saida: [],
+      vistas: 0,
       proc,
       concluido: Promise.resolve(),
     };
@@ -122,6 +140,7 @@ export class Logins {
     proc.aoLinha((linha) => {
       login.saida.push(linha.slice(0, 300));
       login.saida.splice(0, Math.max(0, login.saida.length - 40));
+      login.vistas++;
       // o primeiro endereço https da saída é o do login oficial para outro aparelho (o Claude Code 2.1.29x imprime "If
       // the browser didn't open, visit: https://claude.com/cai/oauth/authorize?..."); sem pontuação grudada no fim
       const m = /https:\/\/[^\s"'<>]+/.exec(linha);
@@ -197,7 +216,47 @@ export class Logins {
     const c = codigo.trim();
     if (!c || c.length > 4000) return { ok: false, erro: t("código vazio", "empty code") };
     if (/[\r\n\0]/.test(c)) return { ok: false, erro: t("o código é uma linha só", "the code must be a single line") };
+    if (pareceCodigoDoEmail(c)) {
+      return {
+        ok: false,
+        erro: t(
+          "Esse é o código de verificação do e-mail: digite-o na página do login, no navegador, e clique em Autorizar. Aqui vai só o código comprido que a página mostra depois.",
+          "That is the email verification code: enter it on the sign-in page, in the browser, and click Authorize. Only the long code the page shows afterwards goes here.",
+        ),
+      };
+    }
     if (!l.proc.vivo || !l.proc.escrever(c + "\n")) return { ok: false, erro: t("o login já terminou", "the sign-in has already finished") };
+    return { ok: true };
+  }
+
+  /**
+   * O código e, em até `limiteS`, o que o login respondeu a ele: o fim do login (conectada, ou o motivo de não ter
+   * terminado) ou a linha que ele escreveu. Sem isto, quem colou o código via só "enviado" e a recusa do Claude Code ficava
+   * na saída do processo (30/11/2026). O código nunca volta na resposta.
+   */
+  async enviarCodigo(id: string, codigo: string, limiteS = 4): Promise<{ ok: boolean; erro?: string; resposta?: string }> {
+    const l = this.mapa.get(id);
+    const antes = l?.vistas ?? 0;
+    const r = this.codigo(id, codigo);
+    if (!r.ok || !l) return r;
+    const c = codigo.trim();
+    const semCodigo = (s: string) => s.split(c).join("…").slice(0, 300);
+    const fim = () => (l.estado === "ok" ? { ok: true, resposta: semCodigo(l.mensagem) } : { ok: false, erro: semCodigo(l.mensagem) });
+    // por voltas de 250 ms, e não pelo relógio: outro laço do login (vigiar) também dorme, e o tempo contado andaria aos saltos
+    let voltasDepoisDaLinha = 0;
+    for (let i = 0; i < limiteS * 4; i++) {
+      await this.relogio.dormir(250);
+      if (l.estado !== "aguardando") return fim();
+      // o processo acabou: o fim dele muda o estado logo (o perfil da conta vem da API). Espera dentro do prazo, e nunca
+      // pelo `concluido`, que inclui o registro na nuvem (sem prazo próprio) e seguraria a busca que trouxe o comando.
+      if (!l.proc.vivo) continue;
+      if (l.vistas > antes) {
+        // a recusa costuma vir junto com o fim do processo: até 750 ms para o fim chegar e valer no lugar da linha
+        if (++voltasDepoisDaLinha < 3) continue;
+        const novas = l.saida.slice(-Math.min(l.vistas - antes, l.saida.length)).map(linhaDoLogin).filter(Boolean);
+        if (novas.length) return { ok: true, resposta: semCodigo(novas.join(" ")) };
+      }
+    }
     return { ok: true };
   }
 

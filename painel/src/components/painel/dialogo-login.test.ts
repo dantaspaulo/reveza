@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 
-import { janelaDoLogin, urlDeLogin } from "./dialogo-login"
+import type { Comando } from "@/dados/tipos"
+
+import { janelaDoLogin, pareceCodigoDoEmail, respostaDoCodigo, urlDeLogin } from "./dialogo-login"
 
 describe("urlDeLogin", () => {
   it("abre só o login oficial em https", () => {
@@ -51,5 +53,46 @@ describe("janelaDoLogin", () => {
   it("nome de navegador com qualquer coisa além de letras e espaço não aparece", () => {
     expect(janelaDoLogin({ aberto: true, navegador: "<img src=x onerror=alert(1)>", privado: true })?.navegador).toBeNull()
     expect(janelaDoLogin({ aberto: true, navegador: "x".repeat(41), privado: true })?.navegador).toBeNull()
+  })
+})
+
+// 30/11/2026: o código do e-mail colado no painel. O login respondia "That looks like a verification code" e seguia
+// esperando, e o painel só dizia "enviado": parecia que nada acontecia.
+describe("pareceCodigoDoEmail", () => {
+  it("o código curto, só de números (com espaço ou hífen), é o do e-mail", () => {
+    for (const c of ["123456", " 123 456 ", "12-34-56", "8765", "0123456789"]) expect(pareceCodigoDoEmail(c), c).toBe(true)
+  })
+  it("o código da página (letras, o # do estado, comprido) segue indo", () => {
+    for (const c of ["AbC123#xyz789", "a1b2c3", "123", "", "12345678901", "1234567#89"]) expect(pareceCodigoDoEmail(c), c).toBe(false)
+  })
+})
+
+describe("respostaDoCodigo", () => {
+  const cmd = (estado: Comando["estado"], resposta: Record<string, unknown> | null = null): Comando => ({
+    id: 9,
+    computadorId: "pc",
+    acao: "codigo_login",
+    estado,
+    criadoEm: "2026-11-30T18:00:00Z",
+    resposta,
+  })
+  it("sem comando: nada; pendente ou reservado: esperando o computador", () => {
+    expect(respostaDoCodigo(null)).toBeNull()
+    expect(respostaDoCodigo(cmd("pendente"))).toEqual({ tipo: "esperando", texto: null })
+    expect(respostaDoCodigo(cmd("reservado"))).toEqual({ tipo: "esperando", texto: null })
+  })
+  it("recusado: o erro que o computador mandou (o do e-mail, o login que terminou)", () => {
+    expect(respostaDoCodigo(cmd("recusado", { ok: false, erro: "  Esse é o código do e-mail  " }))).toEqual({ tipo: "erro", texto: "Esse é o código do e-mail" })
+    expect(respostaDoCodigo(cmd("recusado", { ok: false, erro: 42 }))).toEqual({ tipo: "erro", texto: null })
+    expect(respostaDoCodigo(cmd("expirado"))).toEqual({ tipo: "erro", texto: null })
+  })
+  it("feito: a resposta do login (agente novo) ou nada (agente antigo, que só dizia ok)", () => {
+    expect(respostaDoCodigo(cmd("feito", { ok: true, resposta: "b@x.com entrou de novo." }))).toEqual({ tipo: "ok", texto: "b@x.com entrou de novo." })
+    expect(respostaDoCodigo(cmd("feito", { ok: true }))).toEqual({ tipo: "ok", texto: null })
+  })
+  it("o texto vem de um computador: só texto e no máximo 300 caracteres", () => {
+    const r = respostaDoCodigo(cmd("recusado", { erro: "x".repeat(900) }))
+    expect(r?.texto?.length).toBe(300)
+    expect(respostaDoCodigo(cmd("feito", { resposta: { html: "<b>" } }))).toEqual({ tipo: "ok", texto: null })
   })
 })
