@@ -29,6 +29,10 @@ import { idiomaAtual, t, t as t_ } from "./i18n.js";
 import { aplicarAutoUpdater, ASSISTENTE_CONFERIR_S, autoDesligado, erroDoUpdate, modoAssistente, type ModoAssistente } from "./assistente.js";
 import { conferirCodigo, entregarChave, impressaoDaChave, LIGACAO_DUPLA } from "./ligar.js";
 import { Logins, EMAIL_VALIDO, type Login } from "./logins.js";
+import { LoginsAgy, type LoginAgy } from "./logins-agy.js";
+import { importarContasAgy } from "./importar-agy.js";
+import { ARQUIVO_TOKEN_AGY } from "./credenciais/agy.js";
+import type { Blob } from "./credenciais/blob.js";
 import { ErroNuvem, TIPOS_EVENTO_NUVEM, type Atribuicao, type ComandoNuvem, type JanelaNuvem, type Nuvem, type PedidoLigacao, type PontoNuvem } from "./nuvem/tipos.js";
 import { PosseCofre } from "./posse.js";
 import { chaveDaPonte, criarPonte, type ConsultaAtiva, type Resposta } from "./ponte.js";
@@ -121,7 +125,10 @@ export const PUBLICACAO_VALIDA_MS = 40 * 60_000;
 /** O instalador sai com este código quando outra publicação segue viva neste computador (travarPublicacao): esperar. */
 export const PUBLICACAO_OCUPADA = 75;
 
-const ACOES = new Set(["conectar", "entrar_de_novo", "cancelar_login", "codigo_login", "atualizar", "diagnostico", "retomar_sessao", "ligar"]);
+const ACOES = new Set([
+  "conectar", "entrar_de_novo", "cancelar_login", "codigo_login", "atualizar", "diagnostico", "retomar_sessao", "ligar",
+  "conectar_agy", "entrar_de_novo_agy", "cancelar_login_agy", "codigo_login_agy",
+]);
 
 /** O registro da atualização em andamento, com o que o agente já contou dela. */
 type Pendente = AtualizacaoPendente & {
@@ -201,6 +208,8 @@ export class Agente {
   trocadorAgy: Trocador;
   contador: Contador;
   logins: Logins;
+  /** Os logins do agy pelo painel (v4, logins-agy.ts): um por vez, com a foto/restauração do token ativo. */
+  loginsAgy: LoginsAgy;
   posse: PosseCofre | null = null;
   /** A posse das contas do agy (v3): a mesma PosseCofre, sobre o Trocador e as credenciais dele. */
   posseAgy: PosseCofre | null = null;
@@ -386,6 +395,20 @@ export class Agente {
     });
     this.contador = new Contador(d.c.registro, d.c.projetos, (ts, sessao) => this.trocador.contaEm(ts, sessao), () => d.relogio.agora(), this.pastas);
     this.logins = new Logins(this.trocador, this.cred, d.cli, d.relogio, (login, id) => this.loginTerminou(login, id));
+    // Os logins do agy pelo painel (v4): as peças dele (as mesmas da posseAgy, que são sem estado), o caminho
+    // de importação de um token só e o término espelhando o do Claude. Enquanto um login destes está aberto,
+    // o arquivo ativo do agy não é de conta nenhuma: o ciclo dele, a posse da ativa dele e a atribuição da
+    // nuvem esperam (cicloAgy, a busca e aplicarAtribuicaoAgy conferem loginsAgy.emAndamento()).
+    const pecasLoginAgy = pecasAgy(d.exec ?? executorReal, d.c);
+    this.loginsAgy = new LoginsAgy(
+      this.trocadorAgy,
+      pecasLoginAgy.cred,
+      pecasLoginAgy.cli,
+      d.relogio,
+      path.join(d.c.base, "login-agy"),
+      (blob) => this.importarTokenAgy(blob),
+      (login, id) => this.loginAgyTerminou(login, id),
+    );
     if (d.nuvem) {
       this.posse = new PosseCofre(() => this.estado, this.trocador, this.cred, d.nuvem, () => this.chave, this.cj, d.relogio, d.log, () =>
         this.salvar(),
@@ -642,6 +665,7 @@ export class Agente {
   parar(): void {
     this.parado = true;
     this.logins.encerrar();
+    this.loginsAgy.encerrar();
     this.ponte?.close();
   }
 
@@ -866,6 +890,10 @@ export class Agente {
    * curta, como a leitura do Claude (a nuvem só aceita o número de quem tem a conta em mãos).
    */
   async cicloAgy(): Promise<void> {
+    // Com um login do agy aberto pelo painel (v4), o arquivo ativo não é da conta ativa (é o login novo
+    // nascendo, ou nada): conferir a principal, ler uso e decidir mexeriam no arquivo errado. O ciclo espera
+    // o login terminar — são minutos, e ele restaura a ativa ao sair.
+    if (this.loginsAgy.emAndamento()) return;
     const temAgy = Object.values(this.estado.contas).some((c) => provedorDe(c) === "agy");
     if (!temAgy) return;
     const tr = this.trocadorAgy;
@@ -1429,17 +1457,19 @@ export class Agente {
         await this.reconciliarContas();
         await this.informarLogins();
         await this.garantirPosseDaAtiva();
-        await this.garantirPosseDaAtivaAgy();
+        // Com um login do agy aberto (v4), o arquivo ativo dele não é o login da conta ativa: a posse dela,
+        // a subida do login dela ao cofre e a troca pela atribuição esperam o login terminar e restaurar.
+        if (!this.loginsAgy.emAndamento()) await this.garantirPosseDaAtivaAgy();
         await this.posse.processarSaidas();
         await this.posse.subirAtivaSePreciso();
         if (this.posseAgy) {
           await this.posseAgy.processarSaidas();
-          await this.posseAgy.subirAtivaSePreciso();
+          if (!this.loginsAgy.emAndamento()) await this.posseAgy.subirAtivaSePreciso();
         }
       }
       if (!this.d.sombra) this.anotarDaNuvem(r.atribuicao, r.enxugar === true);
       if (r.atribuicao) await this.aplicarAtribuicao(r.atribuicao);
-      if (r.atribuicao_agy) await this.aplicarAtribuicaoAgy(r.atribuicao_agy);
+      if (r.atribuicao_agy && !this.loginsAgy.emAndamento()) await this.aplicarAtribuicaoAgy(r.atribuicao_agy);
       if (this.trilhas) {
         // a principal já está certa: a falha de uma trilha não segura o resto da busca
         this.trilhas.ligadas = r.trilhas === true;
@@ -2956,6 +2986,32 @@ export class Agente {
         const r = this.logins.cancelar(String(corpo.login_id ?? ""));
         return { status: r.ok ? 200 : 400, corpo: r };
       }
+      case "conectar_agy":
+      case "entrar_de_novo_agy": {
+        // o espelho do conectar do Claude, para o outro provedor (logins-agy.ts): as ações são outras porque
+        // o programa, o arquivo de token e o endereço do login são outros — um agente sem a v4 nem as aceita
+        let email = typeof corpo.email === "string" ? corpo.email.trim().toLowerCase() : "";
+        if (cmd.acao === "entrar_de_novo_agy" && typeof corpo.conta_id === "string") {
+          const id = this.posseAgy?.porContaId(corpo.conta_id);
+          if (id) email = this.estado.contas[id]!.email;
+        }
+        if (!EMAIL_VALIDO.test(email)) return recusa(400, "e-mail inválido");
+        const lista = this.permitidas();
+        if (lista && !lista.has(email)) return recusa(403, "este computador só conecta as contas da lista dele (contas-permitidas.txt)");
+        const obstaculo = await this.loginsAgy.obstaculo();
+        if (obstaculo) return recusa(409, obstaculo);
+        const l = await this.loginsAgy.iniciar(email);
+        await this.loginsAgy.aguardarEndereco(l);
+        return { status: 200, corpo: { ok: true, login_id: l.id, url: l.url, janela: null, estado: l.estado, mensagem: l.mensagem } };
+      }
+      case "codigo_login_agy": {
+        const r = this.loginsAgy.codigo(String(corpo.login_id ?? ""), String(corpo.codigo ?? ""));
+        return { status: r.ok ? 200 : 400, corpo: r };
+      }
+      case "cancelar_login_agy": {
+        const r = this.loginsAgy.cancelar(String(corpo.login_id ?? ""));
+        return { status: r.ok ? 200 : 400, corpo: r };
+      }
       case "atualizar": {
         // com a versão no corpo, é atualizar o PROGRAMA (só X.Y.Z ou "mais_nova"); sem nada, é reler as contas
         if (Object.keys(corpo).length) {
@@ -3052,6 +3108,39 @@ export class Agente {
   }
 
   // ------------------------------------------------------------------------------------------------ contas novas
+
+  /**
+   * O token que um login do agy produziu, pelo caminho do `reveza agy importar` (importar-agy.ts): o blob vai
+   * sozinho para uma pasta temporária e a importação de sempre o cadastra — dedup pelo hash, e-mail do
+   * `id_token_email` do arquivo, conta em contas-agy. A pasta temporária some no fim; o token fica só na conta.
+   */
+  private async importarTokenAgy(blob: Blob): Promise<{ id: string; email: string | null } | null> {
+    const dir = fs.mkdtempSync(path.join(this.d.c.base, "login-agy-imp-"));
+    try {
+      fs.writeFileSync(path.join(dir, ARQUIVO_TOKEN_AGY), JSON.stringify(blob), { mode: 0o600 });
+      const { cred } = pecasAgy(this.d.exec ?? executorReal, this.d.c);
+      const rel = await importarContasAgy({ de: dir, estado: this.estado, trocador: this.trocadorAgy, cred, salvar: () => this.salvar() });
+      const c = rel.contas[0];
+      return c ? { id: c.id, email: c.email } : null;
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  /** O término de um login do agy (v4): o espelho do loginTerminou, sem leitura de uso — a conta nova está
+   * estacionada (a ativa foi restaurada) e a leitura dela é a do ciclo do agy, nas bordas, como a de qualquer
+   * conta importada. O registro na nuvem é o de sempre (registrarNaNuvem roteia pela posse do provedor). */
+  private async loginAgyTerminou(login: LoginAgy, id: string | null): Promise<void> {
+    if (this.d.nuvem && !this.d.sombra) {
+      void this.d.nuvem
+        .evento("conexao", login.mensagem, { login_id: login.id, estado: login.estado, email: login.email, provedor: "agy" })
+        .catch(() => undefined);
+    }
+    if (!id) return;
+    this.salvar();
+    await this.registrarNaNuvem(id);
+    this.salvar();
+  }
 
   private async loginTerminou(login: Login, id: string | null): Promise<void> {
     if (this.d.nuvem && !this.d.sombra) {
