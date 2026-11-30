@@ -714,6 +714,9 @@ export class Agente {
         // Na sombra, outro gestor já lê as mesmas contas: ler 5 vezes menos não dobra o pedido no serviço de uso.
         const fator = this.d.sombra ? FATOR_LEITURA_SOMBRA : 1;
         for (const [id, c] of Object.entries(this.estado.contas)) {
+          // Conta de outro provedor (agy): quem lê é o ciclo dela (cicloAgy). O Trocador do Claude não acha
+          // o login dela no formato dele e a marcaria "sem login guardado" à toa, entre uma leitura e outra.
+          if (provedorDe(c) !== "claude") continue;
           const ultima = this.trocador.ultimaLeitura[id] ?? 0;
           if (id === ativa) {
             const fresca = c.fonte === "sessao" && t - (c.lidoEm ?? 0) < MEDIDA_FRESCA_S;
@@ -744,6 +747,8 @@ export class Agente {
   async lerUsoConta(id: string, forcar = false): Promise<void> {
     const c = this.estado.contas[id];
     if (!c) return;
+    // Conta do agy: quem lê é o Trocador dela, nunca o do Claude (ver o comentário no ciclo()).
+    if (provedorDe(c) === "agy") return this.trocadorAgy.lerUso(id, forcar);
     if (!this.posse || this.d.sombra || id === this.estado.ativa || !c.contaId) return this.trocador.lerUso(id, forcar);
     if (this.posse.temPosse(id)) {
       await this.trocador.lerUso(id, forcar);
