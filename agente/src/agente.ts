@@ -14,16 +14,17 @@ import type { Cli } from "./claudecli.js";
 import { ClaudeJson } from "./claudejson.js";
 import { tocarSom } from "./som.js";
 import { pedirConfirmacao } from "./confirmar.js";
-import type { Executor } from "./util/executor.js";
+import { executorReal, type Executor } from "./util/executor.js";
+import { novoTrocadorAgy } from "./montagem-agy.js";
 import { CICLO_S, COMANDO_VALIDO_S, FATOR_LEITURA_SOMBRA, FILA_VALIDA_OPENBOT_S, FILA_VALIDA_S, OPENBOT_APOS_TROCA_S, OPENBOT_INTERVALO_S, LEITURA_VALIDA_S, LER_ATIVA_PERTO_S, LER_ATIVA_S, LER_ESTACIONADA_AVISO_S, LER_ESTACIONADA_S, MEDIDA_FRESCA_S, POSSE_S, VERSAO, VENCIDO_EM_S, type Caminhos, type Sistema } from "./config.js";
 import { expiraEm, hashToken, temRenovacao } from "./credenciais/blob.js";
 import { PRINCIPAL } from "./credenciais/tipos.js";
 import { CredenciaisSombra } from "./credenciais/sombra.js";
 import type { Credenciais } from "./credenciais/tipos.js";
-import { agendarRodizio, candidata, decidir, esgotada, gatilhoDeTroca, horasDoAproveitar, pctEfetivo, sorteioReal } from "./decisao.js";
+import { agendarRodizio, aplicarVistaDoProvedor, candidata, decidir, esgotada, gatilhoDeTroca, horasDoAproveitar, pctEfetivo, sorteioReal, vistaDoProvedor } from "./decisao.js";
 import { folgaAbaixo, GATILHO_CRITICAS_PADRAO, gatilhoValido, lembrarCritica, marcarCritica, sessaoCritica, sessaoValida, situacaoCriticas } from "./criticas.js";
 import { esperaPorPrioridade, gatilhoPrioridade, Prioridades } from "./prioridade.js";
-import { carregarEstadoDoAgente, salvarCopiaBoa, salvarEstado, type ContaLocal, type EstadoLocal, type ItemFila, type Modo, type Recuperacao, type UltimaAtualizacaoAssistente } from "./estado.js";
+import { carregarEstadoDoAgente, provedorDe, salvarCopiaBoa, salvarEstado, type ContaLocal, type EstadoLocal, type ItemFila, type Modo, type Recuperacao, type UltimaAtualizacaoAssistente } from "./estado.js";
 import { idiomaAtual, t, t as t_ } from "./i18n.js";
 import { aplicarAutoUpdater, ASSISTENTE_CONFERIR_S, autoDesligado, erroDoUpdate, modoAssistente, type ModoAssistente } from "./assistente.js";
 import { conferirCodigo, entregarChave, impressaoDaChave, LIGACAO_DUPLA } from "./ligar.js";
@@ -196,6 +197,8 @@ export const REMOVIDAS_S = 300;
 export class Agente {
   estado: EstadoLocal;
   trocador: Trocador;
+  /** O segundo Trocador, o do agy (v2): mesmo estado, ativa e relógios próprios (estado.ts), peças dele. */
+  trocadorAgy: Trocador;
   contador: Contador;
   logins: Logins;
   posse: PosseCofre | null = null;
@@ -211,6 +214,9 @@ export class Agente {
   private emRegistro = false;
   private aviso: string | null = null;
   private semLivre: string | null = null;
+  /** Os episódios de aviso/sem-livre do ciclo do agy, separados dos do Claude (o texto não se mistura). */
+  private avisoAgy: string | null = null;
+  private semLivreAgy: string | null = null;
   /** Por rotina (REVEZA_ROTINA), as sessões que o agente já viu e quando viu cada uma pela primeira vez. */
   private rotinas = new Map<string, Map<string, number>>();
   /** A continuação ao OpenBot que está saindo agora, e quando saiu a última (uma por vez, espaçadas). */
@@ -350,6 +356,21 @@ export class Agente {
       },
     }, () => this.salvar());
     this.trocador.sombra = d.sombra;
+    // O Trocador do agy (v2): as peças dele (montagem-agy.ts) sobre o MESMO estado — a ativa e os relógios dele
+    // são os campos próprios do estado, e as contas dele são só as com provedor "agy". Sem posse nem nuvem: a
+    // decisão da nuvem é por computador e só conhece contas do Claude (não há função dela para o agy, e esta
+    // versão não muda o esquema dela); o ciclo do agy é LOCAL, como o de uma instalação sem nuvem, com os
+    // mesmos limiares da configuração. Sem conta do agy cadastrada, o ciclo dele não faz nada.
+    this.trocadorAgy = novoTrocadorAgy({
+      estado: this.estado,
+      c: d.c,
+      exec: d.exec ?? executorReal,
+      relogio: d.relogio,
+      log: d.log,
+      salvar: () => this.salvar(),
+      ganchos: { podeRenovar: () => !d.sombra },
+    });
+    this.trocadorAgy.sombra = d.sombra;
     this.pastas = new Pastas(d.c.home, undefined, () => {
       this.agentesOpenBot();
       return this.pastasDosAgentes;
@@ -707,6 +728,9 @@ export class Agente {
       });
       for (const id of pendentes) await this.lerUsoConta(id);
       if (!this.comNuvem || this.d.sombra) await this.agir();
+      // o ciclo do agy (v2) roda sempre (a decisão dele é local, com ou sem nuvem): um erro nele nunca
+      // derruba o ciclo do Claude
+      await this.cicloAgy().catch((e) => this.d.log.erro(`ciclo do agy: ${(e as Error).message}`));
       this.salvar();
     } finally {
       this.emCiclo = false;
@@ -805,6 +829,96 @@ export class Agente {
       } else {
         this.estado.proxima = this.estado.ativa ? candidata(this.estado, t) : null;
         this.semLivre = null;
+      }
+      this.salvar();
+    });
+  }
+
+  /**
+   * O ciclo do agy (v2), irmão menor do `ciclo()`: confere a principal dele, lê o uso das contas dele que
+   * venceram e decide LOCAL — a nuvem não decide pelo agy (a decisão dela é por computador e só conhece o
+   * Claude; ver o comentário da montagem no construtor). Sem nenhuma conta do agy, não faz nada e não roda o
+   * programa dele. A leitura de uso do agy é a da credencial ativa (o /usage é dela): a da ativa é a que vale
+   * para decidir; a das estacionadas roda na pasta delas, como a renovação já fazia na v1.
+   */
+  async cicloAgy(): Promise<void> {
+    const temAgy = Object.values(this.estado.contas).some((c) => provedorDe(c) === "agy");
+    if (!temAgy) return;
+    const tr = this.trocadorAgy;
+    await tr.geral.com(async () => {
+      const t = this.d.relogio.agora();
+      if (this.estado.config.modo === "rodizio" && !this.estado.proximoRodizioAgyEm) {
+        const vista = vistaDoProvedor(this.estado, "agy");
+        agendarRodizio(vista, t, this.d.aleatorio);
+        aplicarVistaDoProvedor(this.estado, vista, "agy");
+      }
+      const ativa = await tr.conferirPrincipalDentro();
+      const fator = this.d.sombra ? FATOR_LEITURA_SOMBRA : 1;
+      for (const [id, c] of Object.entries(this.estado.contas)) {
+        if (provedorDe(c) !== "agy" || c.pausada) continue;
+        const ultima = tr.ultimaLeitura[id] ?? 0;
+        const intervalo = (id === ativa ? LER_ATIVA_S : LER_ESTACIONADA_S) * fator;
+        if (t - ultima >= intervalo) await tr.lerUso(id).catch((e) => this.d.log.erro(`leitura de uso do agy de ${c.email}: ${(e as Error).message}`));
+      }
+    });
+    await this.agirAgy();
+    this.salvar();
+  }
+
+  /**
+   * A decisão local do agy: a mesma `decidir()` do Claude sem nuvem, sobre a vista do provedor (decisao.ts) —
+   * mesmos limiares da configuração (aviso, troca, modo, espera entre trocas), candidatas só entre as contas
+   * dele. Sem retomada de sessão: a sessão aberta do agy não troca de conta (docs/AGY.md).
+   */
+  async agirAgy(): Promise<void> {
+    const tr = this.trocadorAgy;
+    await tr.geral.com(async () => {
+      const t = this.d.relogio.agora();
+      const vista = vistaDoProvedor(this.estado, "agy");
+      const [acao, alvo] = decidir(vista, t, false, this.d.sorteio ?? sorteioReal);
+      aplicarVistaDoProvedor(this.estado, vista, "agy");
+      const ativa = tr.ativaAtual;
+      if (acao === "aviso") {
+        this.estado.proximaAgy = alvo;
+        const chave = `${ativa}>${alvo}`;
+        if (this.avisoAgy !== chave && ativa) {
+          this.avisoAgy = chave;
+          const p = pctEfetivo(this.estado.contas[ativa]!, t) ?? 0;
+          const prox = alvo ? this.estado.contas[alvo]!.email : "nenhuma livre";
+          tr.evento("aviso", `${this.estado.contas[ativa]!.email} (agy) chegou a ${p.toFixed(0)}%. Próxima: ${prox}.`);
+        }
+      } else if (acao === "trocar" || acao === "rodizio") {
+        const c = ativa ? this.estado.contas[ativa] : undefined;
+        const p = c ? pctEfetivo(c, t) : null;
+        const motivo =
+          acao === "rodizio"
+            ? "rodízio"
+            : c?.pausada
+              ? "a conta em uso foi pausada"
+              : c?.precisaLogin
+                ? "a conta em uso precisa entrar de novo"
+                : p !== null && p >= 100
+                  ? "chegou a 100%"
+                  : `chegou a ${gatilhoDeTroca(this.estado).toFixed(0)}%`;
+        const r = await tr.trocarDentro(alvo!, motivo);
+        if (r.ok) this.avisoAgy = null;
+        const vista2 = vistaDoProvedor(this.estado, "agy");
+        agendarRodizio(vista2, t, this.d.aleatorio);
+        aplicarVistaDoProvedor(this.estado, vista2, "agy");
+      } else if (acao === "reagendar") {
+        const vista2 = vistaDoProvedor(this.estado, "agy");
+        agendarRodizio(vista2, t, this.d.aleatorio);
+        aplicarVistaDoProvedor(this.estado, vista2, "agy");
+        tr.evento("info", "Rodízio do agy: nenhuma outra conta livre agora; tento de novo mais tarde.");
+      } else if (acao === "sem_livre") {
+        this.estado.proximaAgy = null;
+        if (this.semLivreAgy !== ativa) {
+          this.semLivreAgy = ativa;
+          tr.evento("erro", "Nenhuma conta do agy livre para trocar; as sessões novas esperam o reset.");
+        }
+      } else {
+        this.estado.proximaAgy = ativa ? candidata(vista, t) : null;
+        this.semLivreAgy = null;
       }
       this.salvar();
     });

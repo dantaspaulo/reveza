@@ -12,7 +12,8 @@ import { ApiAnthropic, ROTULOS, type ApiContas } from "./anthropic.js";
 import { ClaudeCli, type Cli } from "./claudecli.js";
 import { caminhos, PORTA_PADRAO, PORTA_SOMBRA, sistemaAtual, VERSAO, type Caminhos, type Sistema } from "./config.js";
 import { credenciaisDoSistema } from "./credenciais/index.js";
-import { pecasAgy } from "./montagem-agy.js";
+import { novoTrocadorAgy, pecasAgy } from "./montagem-agy.js";
+import { importarContasAgy } from "./importar-agy.js";
 import type { Credenciais } from "./credenciais/tipos.js";
 import { guardaDoSistema, SEGREDO_COFRE, type Guarda } from "./cofre/guarda.js";
 import { doctor, textoDoctor, type DepsDoctor } from "./doctor.js";
@@ -34,7 +35,7 @@ import { Contador, REGISTRO_GRAVAR_S } from "./registro/contador.js";
 import * as servico from "./servico.js";
 import { executorReal, type Executor } from "./util/executor.js";
 import { gravarJson, lerJson } from "./util/arquivos.js";
-import { logEmArquivo } from "./util/log.js";
+import { logEmArquivo, logMudo } from "./util/log.js";
 import { relogioReal, type Relogio } from "./util/tempo.js";
 import { idiomaAtual, resolverIdioma, t, usarIdioma } from "./i18n.js";
 
@@ -185,6 +186,7 @@ Uso: reveza <comando> [opções]
   assistente liberar              devolve ao assistente de código a atualização automática que o agente desligou
                                   (escolha "só pelo painel"); a desinstalação usa, com o agente parado
   importar --de <pasta>           copia contas, credenciais e histórico de outro gestor (nada é apagado)
+  agy importar --de <pasta>       cada arquivo da pasta é o token salvo de uma conta do agy: ela entra no rodízio dele
   cofre iniciar                   cria a chave do cofre no primeiro computador
   nuvem entrar --url U --chave-publica K --email E    guarda a identidade deste computador (senha pelo stdin)
   nuvem identidade                o endereço da nuvem deste computador, em JSON (sem e-mail nem senha); null sem nuvem
@@ -228,6 +230,7 @@ Usage: reveza <command> [options]
   assistente liberar              gives the coding assistant back the auto-update the agent turned off
                                   ("only from the panel" choice); the uninstall uses it, with the agent stopped
   importar --de <pasta>           copies accounts, credentials and history from another manager (nothing is erased)
+  agy importar --from <folder>    each file in the folder is one agy account's saved token: it joins the agy rotation
   cofre iniciar                   creates the vault key on the first computer
   nuvem entrar --url U --chave-publica K --email E    stores this computer's identity (password from stdin)
   atualizacao-completa ligar|desligar|status [--stdin]
@@ -268,8 +271,8 @@ async function pecas(amb: Ambiente) {
 }
 
 /**
- * As peças do provedor agy, montadas como as do Claude acima (montagem-agy.ts). A v1 entrega as peças e o
- * Trocador do agy testados; o ciclo do agente ainda é só o do Claude (docs/AGY.md diz o que falta para ligar).
+ * As peças do provedor agy, montadas como as do Claude acima (montagem-agy.ts). Desde a v2 o Agente roda o
+ * ciclo do agy com elas (agente.ts, `cicloAgy`); aqui elas servem ao `reveza agy importar`.
  */
 export function pecasDoAgy(amb: Ambiente) {
   return pecasAgy(amb.exec, amb.c);
@@ -1142,6 +1145,36 @@ async function cmdImportar(amb: Ambiente, a: Args): Promise<number> {
   return 0;
 }
 
+/**
+ * `reveza agy importar --de <pasta de tokens>`: cada arquivo da pasta é o token salvo de uma conta do agy
+ * (importar-agy.ts) e vira uma conta em `contas-agy`, para o ciclo do agy revezar como o do Claude.
+ */
+async function cmdAgyImportar(amb: Ambiente, a: Args): Promise<number> {
+  if (a.pos[1] !== "importar") {
+    amb.erro(t("uso: reveza agy importar --de <pasta de tokens do agy>", "usage: reveza agy importar --from <agy token folder>"));
+    return 2;
+  }
+  const de = typeof a.flags.de === "string" ? a.flags.de.replace(/^~(?=$|\/)/, amb.c.home) : null;
+  if (!de) {
+    amb.erro(t("uso: reveza agy importar --de <pasta de tokens do agy>", "usage: reveza agy importar --from <agy token folder>"));
+    return 2;
+  }
+  if (await pedirPonte(portaDe(amb, a), "GET", "/api/ativa", undefined, chaveDaPonte(amb.c.ponteChave, false))) {
+    amb.erro(t("pare o agente antes de importar (reveza servico remover, ou feche o reveza rodar)", "stop the agent before importing (reveza servico remover, or close reveza rodar)"));
+    return 1;
+  }
+  const estado = carregarEstado(amb.c.estado);
+  const salvar = () => salvarEstado(amb.c.estado, estado);
+  const trocador = novoTrocadorAgy({ estado, c: amb.c, exec: amb.exec, relogio: amb.relogio, log: logMudo, salvar });
+  const { cred } = pecasAgy(amb.exec, amb.c);
+  const rel = await importarContasAgy({ de, estado, trocador, cred, salvar });
+  const rotulo = { nova: t("nova", "new"), atualizada: t("atualizada", "updated"), "ja-existe": t("já existia", "already there") };
+  for (const c of rel.contas) amb.saida(`- ${c.arquivo}: ${rotulo[c.resultado]}${c.email ? ` (${c.email})` : ""}`);
+  for (const av of rel.avisos) amb.erro(t(`aviso: ${av}`, `warning: ${av}`));
+  amb.saida(t(`${rel.contas.length} conta(s) do agy no rodízio. Nada foi apagado nem movido na origem.`, `${rel.contas.length} agy account(s) in the rotation. Nothing was erased or moved at the source.`));
+  return 0;
+}
+
 async function cmdNuvem(amb: Ambiente, a: Args): Promise<number> {
   if (a.pos[1] === "identidade") {
     // só o que já é público (endereço e chave anon): o e-mail e a senha do computador não saem do chaveiro
@@ -1456,6 +1489,8 @@ export async function executarCli(argv: string[], amb: Ambiente = ambienteReal()
         return cmdAssistente(amb, a);
       case "importar":
         return await cmdImportar(amb, a);
+      case "agy":
+        return await cmdAgyImportar(amb, a);
       case "cofre":
         if (a.pos[1] === "iniciar") {
           const p = await pecas(amb);

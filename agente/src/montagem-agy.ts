@@ -1,10 +1,9 @@
 // A montagem das peças do provedor agy: as credenciais do arquivo de token dele, a CLI dele e a API de uso dele,
 // e um Trocador com o mesmo motor do Claude apontado para elas (troca.ts, provedor "agy").
 //
-// O que ainda NÃO está ligado (v1, ver docs/AGY.md): o Agente (agente.ts) instancia um só Trocador, o do Claude,
-// e o EstadoLocal tem uma só conta `ativa`. Ligar este segundo Trocador ao ciclo do agente pede `ativa` por
-// provedor (ou um estado próprio do agy) e uma posse/cofre que carimbe o provedor — é a v2. Até lá, este módulo
-// é o ponto único de fiação: quem for ligar o ciclo do agy chama `novoTrocadorAgy` com um estado próprio dele.
+// Na v2 o Agente (agente.ts) instancia este segundo Trocador sobre o mesmo estado — a ativa e os relógios dele
+// são os campos próprios do estado (`ativaAgy` etc.) — e roda o ciclo dele (`cicloAgy`/`agirAgy`, decisão local
+// sobre a vista do provedor). Este módulo segue sendo o ponto único de fiação das peças.
 
 import { ApiAgy } from "./api-agy.js";
 import { AgyCli } from "./agycli.js";
