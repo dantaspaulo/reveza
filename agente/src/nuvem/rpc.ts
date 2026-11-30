@@ -140,6 +140,7 @@ export class NuvemRpc implements Nuvem {
     return {
       computador_id: texto(r.computador_id),
       atribuicao: atribuicaoDe(r.atribuicao),
+      ...("atribuicao_agy" in r ? { atribuicao_agy: atribuicaoDe(r.atribuicao_agy) } : {}),
       config: r.config && typeof r.config === "object" ? (r.config as Record<string, unknown>) : {},
       comandos: (Array.isArray(r.comandos) ? r.comandos : []).map(comandoDe).filter((c): c is ComandoNuvem => !!c),
       ligacao_pendente: r.ligacao_pendente === true,
@@ -180,6 +181,7 @@ export class NuvemRpc implements Nuvem {
     expiraEm: string | null,
     organizacaoId: string | null,
     accountUuid: string | null,
+    provedor: "claude" | "agy" = "claude",
   ) {
     const r = await this.chamar("agente_registrar_conta", {
       p_email: email,
@@ -191,6 +193,7 @@ export class NuvemRpc implements Nuvem {
       p_expira_em: expiraEm,
       p_organizacao_id: organizacaoId,
       p_account_uuid: accountUuid,
+      p_provedor: provedor,
     });
     return { ok: r.ok === true, conta_id: texto(r.conta_id), versao: numero(r.versao), erro: texto(r.erro) };
   }

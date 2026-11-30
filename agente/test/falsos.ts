@@ -270,6 +270,8 @@ export function pastaTemporaria(): { dir: string; c: Caminhos; limpar: () => voi
 interface ContaNuvemF {
   id: string;
   email: string;
+  /** O provedor da conta (0053): com o e-mail e a organização, identifica a conta. Sem ele, é 'claude'. */
+  provedor?: "claude" | "agy";
   /** Organização do Claude (0035): junto com o e-mail, identifica a conta. */
   organizacaoId?: string | null;
   cofre: { cifrado: Buffer; nonce: Buffer; versao: number; expira_em: string | null } | null;
@@ -286,6 +288,10 @@ export class BancoFalso {
   contas = new Map<string, ContaNuvemF>();
   posse = new Map<string, { pc: string; motivo: MotivoPosse; expira: number }>();
   atribuicao = new Map<string, { conta: string | null; versao: number; motivo: string }>();
+  /** A atribuição do agy de cada computador (0054): uma por (computador, provedor), como a do Claude. */
+  atribuicaoAgy = new Map<string, { conta: string | null; versao: number; motivo: string }>();
+  /** Nuvem de antes da v3: o agente_ola não manda atribuicao_agy, e o agente segue no ciclo local do agy. */
+  semProvedor = false;
   computadores = new Map<string, { nome: string; enxugar?: boolean }>();
   comandos: (ComandoNuvem & { pc: string; estado: string; http?: number; resposta?: unknown })[] = [];
   eventos: { tipo: string; texto: string; dados: unknown; pc: string }[] = [];
@@ -333,17 +339,17 @@ export class BancoFalso {
   agora = () => T0;
   foraDoAr = false;
 
-  conta(email: string, organizacaoId?: string | null): ContaNuvemF {
+  conta(email: string, organizacaoId?: string | null, provedor: "claude" | "agy" = "claude"): ContaNuvemF {
     let c = [...this.contas.values()].find(
-      (x) => x.email === email && (organizacaoId == null || x.organizacaoId === organizacaoId),
+      (x) => x.email === email && (x.provedor ?? "claude") === provedor && (organizacaoId == null || x.organizacaoId === organizacaoId),
     );
     if (!c && organizacaoId != null) {
       // linha de antes da 0035: sem o uuid da organização, é adotada pelo primeiro registro que a conhece
-      c = [...this.contas.values()].find((x) => x.email === email && x.organizacaoId == null);
+      c = [...this.contas.values()].find((x) => x.email === email && (x.provedor ?? "claude") === provedor && x.organizacaoId == null);
       if (c) c.organizacaoId = organizacaoId;
     }
     if (!c) {
-      c = { id: randomUUID(), email, organizacaoId: organizacaoId ?? null, cofre: null };
+      c = { id: randomUUID(), email, provedor, organizacaoId: organizacaoId ?? null, cofre: null };
       this.contas.set(c.id, c);
     }
     return c;
@@ -352,6 +358,11 @@ export class BancoFalso {
   atribuir(pc: string, conta: string | null, motivo = "teste") {
     const a = this.atribuicao.get(pc);
     this.atribuicao.set(pc, { conta, versao: (a?.versao ?? 0) + 1, motivo });
+  }
+
+  atribuirAgy(pc: string, conta: string | null, motivo = "teste") {
+    const a = this.atribuicaoAgy.get(pc);
+    this.atribuicaoAgy.set(pc, { conta, versao: (a?.versao ?? 0) + 1, motivo });
   }
 
   donoDaPosse(conta: string): string | null {
@@ -401,9 +412,10 @@ export class NuvemFalsa implements Nuvem {
     this.registrarChamada("ola", versao, diagnostico, contaLocal, organizacaoId);
     const b = this.banco;
     b.versoes.set(this.pc, versao);
-    // como o agente_ola (0025): renova só a posse de uso da conta atribuída; a de uma conta que saiu vence sozinha
-    const atribuida = b.atribuicao.get(this.pc)?.conta;
-    for (const [conta, p] of b.posse) if (p.pc === this.pc && p.motivo === "uso" && conta === atribuida) p.expira = b.agora() + 120;
+    // como o agente_ola (0025/0054): renova só a posse de uso das contas atribuídas (a do Claude e a do agy);
+    // a de uma conta que saiu vence sozinha
+    const atribuidas = [b.atribuicao.get(this.pc)?.conta, b.atribuicaoAgy.get(this.pc)?.conta];
+    for (const [conta, p] of b.posse) if (p.pc === this.pc && p.motivo === "uso" && atribuidas.includes(conta)) p.expira = b.agora() + 120;
     if (!b.atribuicao.has(this.pc) && contaLocal) {
       const contas = [...b.contas.values()];
       const c = contas.find(
@@ -412,9 +424,12 @@ export class NuvemFalsa implements Nuvem {
       if (c && ![...b.atribuicao.values()].some((a) => a.conta === c.id)) b.atribuicao.set(this.pc, { conta: c.id, versao: 1, motivo: "conta que já estava no computador" });
     }
     const a = b.atribuicao.get(this.pc);
+    const agy = b.atribuicaoAgy.get(this.pc);
     return {
       computador_id: this.pc,
       atribuicao: a && a.conta ? this.atribuicaoDe(a.conta, a.versao, a.motivo) : null,
+      // nuvem de antes da v3 não manda o campo: o agente nem fica sabendo que ela poderia decidir pelo agy
+      ...(b.semProvedor ? {} : { atribuicao_agy: agy && agy.conta ? this.atribuicaoDe(agy.conta, agy.versao, agy.motivo) : null }),
       config: { ...b.config },
       comandos: b.comandos.filter((c) => c.pc === this.pc && c.estado === "pendente").map(({ id, acao, corpo }) => ({ id, acao, corpo })),
       ligacao_pendente: b.ligacoes.some((l) => !l.usada && l.expira > b.agora()),
@@ -562,7 +577,7 @@ export class NuvemFalsa implements Nuvem {
     const b = this.banco;
     // como a 0039: a conta da principal ou a de uma trilha deste computador
     const naTrilha = (pc: string) => [...(b.trilhas.get(pc)?.values() ?? [])].some((x) => x.conta === contaId);
-    if (motivo === "uso" && b.atribuicao.get(this.pc)?.conta !== contaId && !naTrilha(this.pc)) {
+    if (motivo === "uso" && b.atribuicao.get(this.pc)?.conta !== contaId && b.atribuicaoAgy.get(this.pc)?.conta !== contaId && !naTrilha(this.pc)) {
       return { ok: false, erro: "a nuvem não atribuiu esta conta a este computador", cofre: null };
     }
     if (
@@ -597,10 +612,10 @@ export class NuvemFalsa implements Nuvem {
     return { ok: true };
   }
 
-  async registrarConta(email: string, organizacao: string | null, _p: string | null, _n: string | null, cifrado: Buffer, nonce: Buffer, expiraEm: string | null, organizacaoId: string | null, _accountUuid: string | null) {
-    this.registrarChamada("registrarConta", email, organizacao, organizacaoId);
+  async registrarConta(email: string, organizacao: string | null, _p: string | null, _n: string | null, cifrado: Buffer, nonce: Buffer, expiraEm: string | null, organizacaoId: string | null, _accountUuid: string | null, provedor: "claude" | "agy" = "claude") {
+    this.registrarChamada("registrarConta", email, organizacao, organizacaoId, provedor);
     const b = this.banco;
-    const c = b.conta(email.toLowerCase(), organizacaoId);
+    const c = b.conta(email.toLowerCase(), organizacaoId, provedor);
     if (!c.organizacaoId && organizacaoId) c.organizacaoId = organizacaoId;
     const dono = b.donoDaPosse(c.id);
     if (dono && dono !== this.pc) return { ok: false, conta_id: null, versao: null, erro: "conta com outro computador agora" };

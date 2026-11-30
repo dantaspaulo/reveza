@@ -151,7 +151,13 @@ export interface EstadoLocal {
   historico: Record<string, PontoHistorico[]>;
   /** Linha do tempo de qual conta estava em uso: [desde, id]. É ela que diz de quem foi cada resposta. */
   linhaContas: [number, string][];
-  nuvem: { computadorId: string | null; atribuicaoVersao: number; atribuicaoConta: string | null };
+  nuvem: {
+    computadorId: string | null;
+    atribuicaoVersao: number;
+    atribuicaoConta: string | null;
+    /** A atribuição do agy vinda da nuvem (v3, 0054). Estado de antes não tem: vale null, e o ciclo do agy decide local. */
+    atribuicaoContaAgy?: string | null;
+  };
   /** O autoCompactWindow que o agente deixou no settings.json do Claude Code (null: nada dele lá). */
   resumoEscrito?: number | null;
   /** O "model" que o agente deixou no settings.json (null: nada dele lá). */
@@ -263,7 +269,7 @@ export function estadoInicial(): EstadoLocal {
     proximoRodizioEm: null,
     historico: {},
     linhaContas: [],
-    nuvem: { computadorId: null, atribuicaoVersao: 0, atribuicaoConta: null },
+    nuvem: { computadorId: null, atribuicaoVersao: 0, atribuicaoConta: null, atribuicaoContaAgy: null },
   };
 }
 

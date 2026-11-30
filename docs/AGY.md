@@ -76,6 +76,40 @@ uma instalação sem nuvem, com os mesmos limiares da configuração.
 4. **Cadastro pelo painel.** A tela de "conectar conta" é só do Claude; conta do agy entra pela importação da
    pasta de tokens (CLI) ou sendo adotada quando está ativa.
 
+## v3 — a nuvem decide por provedor, e o agy aparece no painel
+
+A v2 decidia pelo agy dentro do agente porque a nuvem só conhecia o Claude: a atribuição era uma por
+computador, e o painel não tinha onde mostrar as contas do agy. A v3 leva o provedor à nuvem:
+
+1. **Banco (migração 0053).** `contas.provedor` ('claude' por padrão, 'agy' o outro) entra na unicidade —
+   (e-mail, provedor, organização): o mesmo e-mail existe nos dois provedores sem colidir nem sobrescrever
+   o cofre um do outro. `atribuicao` ganha `provedor` e a chave vira (computador_id, provedor): um
+   computador tem uma conta de cada provedor ao mesmo tempo. Cofre, posse, janelas e eventos não mudam:
+   pendem da conta, e a conta já diz o provedor.
+2. **Decisão (migração 0054).** `decidir()` roda um passe por provedor (`rvz_decidir_passe`): candidatas,
+   socorro, escolha, conta do meio e cessão filtram pelo provedor, e os limiares são os globais de sempre.
+   O que é conceito do Claude continua só dele dentro do passe do agy: a conta preferida do computador (a
+   do agy se resolve pela prioridade das contas), a principal segura e as trilhas. `agente_limite` decide
+   só pelo provedor da conta que bateu o limite; `painel_trocar_agora` confere ocupação dentro do provedor
+   da conta — o "Usar agora" do agy não expulsa a atribuição do Claude, e vice-versa.
+3. **O olá e o registro.** `agente_ola` devolve as duas atribuições — `atribuicao` (Claude, como sempre) e
+   `atribuicao_agy` — e renova a posse de uso das duas. `agente_registrar_conta` aceita `p_provedor`
+   (padrão 'claude') e aceita organização/plano/nível nulos para o agy.
+4. **O agente.** A recusa de registrar conta do agy na nuvem acabou: uma segunda `PosseCofre`, ligada ao
+   Trocador e ao cofre de arquivos do agy, registra, pega posse, devolve e materializa as contas dele com a
+   mesma chave do cofre (o cifrado já carimbava o provedor desde a v2). As contas do agy que já moram no
+   computador se registram sozinhas no ciclo, como as do Claude. `relatarUso` relata as janelas das contas
+   dos dois provedores que o computador tem em mãos; a leitura local das estacionadas do agy é relatada
+   com a posse curta dela, para a decisão da nuvem enxergar as janelas de todas.
+5. **Precedência.** A nuvem manda: vindo atribuição do agy no olá, o Trocador do agy obedece a ela
+   (`aplicarAtribuicaoAgy`) e a decisão local NÃO roda. Sem nuvem, sem atribuição do agy, ou com uma nuvem
+   de antes da v3 (que não manda o campo), vale o ciclo local da v2 — instalação `--sem-nuvem` não muda.
+   O estado guarda a atribuição do agy em `nuvem.atribuicaoContaAgy`; estado antigo carrega sem o campo.
+6. **O que falta.** O painel mostrar e operar as contas do agy (a nuvem já devolve tudo: as leituras do
+   painel são `select *` nas contas, e `painel_conta`/`painel_trocar_agora` já são por provedor) e a
+   publicação da v3 numa instalação — migrações pelo caminho de sempre, funções e painel à mão, porque a
+   atualização automática puxa os lançamentos oficiais, não este ramo.
+
 ## Como provar no servidor (com contas de verdade)
 
 Num servidor Linux com o agy 1.1.11+ instalado e pelo menos duas contas Google já usadas nele:
@@ -93,4 +127,4 @@ Num servidor Linux com o agy 1.1.11+ instalado e pelo menos duas contas Google j
    (a pasta onde cada arquivo é o token salvo de uma conta). Confira o relatório: quem entrou sem e-mail,
    renomeie o arquivo para o e-mail da conta e importe de novo.
 5. O ciclo automático do agy roda junto com o do Claude assim que houver conta do agy cadastrada — prove
-   primeiro em modo sombra (abaixo). Contas do agy não vão à nuvem nem à posse nesta versão (v2, item 1).
+   primeiro em modo sombra (abaixo). Na v2 as contas do agy não iam à nuvem nem à posse; na v3 vão (seção da v3, itens 3–5).

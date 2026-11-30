@@ -448,22 +448,23 @@ export class PosseCofre {
     return final;
   }
 
-  /** Conta conectada aqui entra na nuvem (registro com `<email>|registro`) e é regravada com `conta_id|versao`. */
+  /**
+   * Conta conectada aqui entra na nuvem (registro com `<email>|registro`) e é regravada com `conta_id|versao`.
+   * Desde a v3 a conta do agy também entra: o registro da nuvem (0054) recebe o provedor e a identidade dela é
+   * (e-mail, provedor) — organização, plano e uuid são do Claude e vão vazios para ela. A cifra é a de sempre,
+   * com o carimbo do provedor dentro do login cifrado.
+   */
   async registrarNaNuvem(id: string): Promise<boolean> {
     const c = this.conta(id);
     const k = this.chave();
     if (!c || !k || this.recusarEscrita()) return false;
-    // Conta do agy NÃO se registra na nuvem nesta versão (v2): o registro da nuvem é o contrato do Claude
-    // (organização, plano, uuid da Anthropic) e não há função dela para o agy — sem SQL novo, ela fica local
-    // (o ciclo do agy é local, como o de uma instalação sem nuvem). A posse/cofre dela já sabem cifrar o login
-    // com o carimbo do provedor para quando a nuvem tiver a função.
-    if (this.prov(c) === "agy") return false;
+    const prov = this.prov(c);
     const ativa = id === this.trocador.ativaAtual;
     const blob = await this.cred.ler(this.trocador.entradaDe(id));
-    if (!oauthDe(blob, "claude").refreshToken) return false;
-    const { cifrado, nonce } = cifrarLoginDe(k, aadRegistro(c.email), blob!, "claude");
-    const exp = expiraEmDe(blob, "claude");
-    const r = await this.nuvem.registrarConta(c.email, c.org, c.plano, nivelDoTier(c.tier), cifrado, nonce, exp ? epochParaIso(exp) : null, c.orgUuid, c.accountUuid);
+    if (!oauthDe(blob, prov).refreshToken) return false;
+    const { cifrado, nonce } = cifrarLoginDe(k, aadRegistro(c.email), blob!, prov);
+    const exp = expiraEmDe(blob, prov);
+    const r = await this.nuvem.registrarConta(c.email, c.org, c.plano, nivelDoTier(c.tier), cifrado, nonce, exp ? epochParaIso(exp) : null, c.orgUuid, c.accountUuid, prov);
     if (!r.ok || !r.conta_id) {
       // conta em uso em outro computador é rotina na conferência de identidade: não é erro deste computador
       if (r.erro !== "conta com outro computador agora; tente de novo em instantes") {

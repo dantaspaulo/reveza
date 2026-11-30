@@ -30,6 +30,8 @@ export interface ComandoNuvem {
 export interface RespostaOla {
   computador_id: string | null;
   atribuicao: Atribuicao | null;
+  /** A atribuição do provedor agy (0054). Undefined: nuvem de antes da v3 — o agente segue no ciclo local do agy. */
+  atribuicao_agy?: Atribuicao | null;
   config: Record<string, unknown>;
   comandos: ComandoNuvem[];
   ligacao_pendente: boolean;
@@ -234,6 +236,8 @@ export interface Nuvem {
     expiraEm: string | null,
     organizacaoId: string | null,
     accountUuid: string | null,
+    /** O provedor da conta (0054). Opcional: quem não manda registra como 'claude', como sempre foi. */
+    provedor?: "claude" | "agy",
   ): Promise<{ ok: boolean; conta_id: string | null; versao: number | null; erro: string | null }>;
   relatarUso(janelas: JanelaNuvem[], historico: PontoNuvem[]): Promise<{ ok: boolean }>;
   relatarTokens(linhas: LinhaTokens[], sessoes: SessaoNuvem[]): Promise<{ ok: boolean }>;
