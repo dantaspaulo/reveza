@@ -252,7 +252,9 @@ describe("troca de conta do agy pelo Trocador", () => {
     assert.equal(oauthDe(ativo, "agy").accessToken, "B1");
     assert.equal(ativo!.outraChave, "da-maquina", "o resto do arquivo ativo do agy fica na troca");
     assert.equal(oauthDe(await cred.ler(estado.contas[a]!.pasta), "agy").accessToken, "A1", "o token mais novo da que sai volta para a pasta dela");
-    assert.equal(estado.ativa, b);
+    // v2: a ativa é por provedor — a troca do agy mexe em `ativaAgy` e NÃO toca na ativa do Claude
+    assert.equal(estado.ativaAgy, b);
+    assert.equal(estado.ativa, null);
   });
 
   test("renovar uma conta estacionada do agy: a validade do token avança e o Trocador aceita", async () => {

@@ -208,6 +208,39 @@ export class Trocador {
     return this.provedor === "agy" ? this.c.contasAgy : this.c.contas;
   }
 
+  // A conta em uso DESTE provedor (v2): a do Claude é o `ativa` de sempre do estado; a do agy tem o campo dela
+  // (`ativaAgy`), para os dois Trocadores dividirem o mesmo estado sem um pisar na ativa do outro. O mesmo vale
+  // para a versão (o mod compara a do Claude para saber que a conta mudou), a hora da última troca (a espera
+  // entre trocas é por provedor) e a próxima anunciada. Todo o resto da classe fala por estes acessores.
+  get ativaAtual(): string | null {
+    return this.provedor === "agy" ? (this.estado.ativaAgy ?? null) : this.estado.ativa;
+  }
+  set ativaAtual(v: string | null) {
+    if (this.provedor === "agy") this.estado.ativaAgy = v;
+    else this.estado.ativa = v;
+  }
+  get versaoAtual(): number {
+    return this.provedor === "agy" ? (this.estado.versaoAgy ?? 0) : this.estado.versao;
+  }
+  set versaoAtual(v: number) {
+    if (this.provedor === "agy") this.estado.versaoAgy = v;
+    else this.estado.versao = v;
+  }
+  get trocadaEmAtual(): number {
+    return this.provedor === "agy" ? (this.estado.trocadaEmAgy ?? 0) : this.estado.trocadaEm;
+  }
+  set trocadaEmAtual(v: number) {
+    if (this.provedor === "agy") this.estado.trocadaEmAgy = v;
+    else this.estado.trocadaEm = v;
+  }
+  get proximaAtual(): string | null {
+    return this.provedor === "agy" ? (this.estado.proximaAgy ?? null) : this.estado.proxima;
+  }
+  set proximaAtual(v: string | null) {
+    if (this.provedor === "agy") this.estado.proximaAgy = v;
+    else this.estado.proxima = v;
+  }
+
   // ------------------------------------------------------------------------------------------------ apoio
 
   agora(): number {
@@ -230,7 +263,7 @@ export class Trocador {
     return this.geral.com(() =>
       this.travaConta(id).com(async () => {
         const c = this.estado.contas[id];
-        if (!c || id === this.estado.ativa || this.trilhaDe(id)) return false;
+        if (!c || id === this.ativaAtual || this.trilhaDe(id)) return false;
         await this.cred.apagar(c.pasta).catch((e: Error) => this.log.erro(`apagar o login de ${c.email}: ${e.message}`));
         // só a pasta da própria conta, direto dentro de ~/.reveza/contas
         const dentro = path.relative(this.pastaBase(), c.pasta);
@@ -243,7 +276,7 @@ export class Trocador {
         delete this.recuo[id];
         delete this.ultimaLeitura[id];
         delete this.tropecoDesde[id];
-        if (this.estado.proxima === id) this.estado.proxima = null;
+        if (this.proximaAtual === id) this.proximaAtual = null;
         this.evento("info", `A conta ${c.email} saiu do Reveza pelo painel; o login dela guardado neste computador foi apagado.`, { conta: id });
         this.salvar();
         return true;
@@ -263,7 +296,7 @@ export class Trocador {
 
   /** Onde mora o login vivo da conta: a principal (em uso), a pasta da trilha em que ela está, ou a pasta dela. */
   entradaDe(id: string): string {
-    if (id === this.estado.ativa) return PRINCIPAL;
+    if (id === this.ativaAtual) return PRINCIPAL;
     const t = this.trilhaDe(id);
     return t ? t.pasta : (this.estado.contas[id]?.pasta ?? "");
   }
@@ -339,7 +372,8 @@ export class Trocador {
   }
 
   marcarLinha(id: string, t: number): void {
-    const linha = this.estado.linhaContas;
+    // a linha do tempo é por provedor: a do agy não entra na do Claude (é ela que atribui as respostas às contas)
+    const linha = this.provedor === "agy" ? (this.estado.linhaAgy ??= []) : this.estado.linhaContas;
     if (!linha.length || linha[linha.length - 1]![1] !== id) {
       linha.push([t, id]);
       linha.splice(0, Math.max(0, linha.length - 2000));
@@ -409,9 +443,9 @@ export class Trocador {
     this.anotarPrincipal(blob);
     if (!blob) return null;
     const perfil = await this.identidade(blob);
-    if (!perfil) return this.estado.ativa;
+    if (!perfil) return this.ativaAtual;
     // no agy, sem o e-mail na resposta do /usage não há identidade: não adota uma conta sem nome (v1)
-    if (this.provedor === "agy" && !perfil.email) return this.estado.ativa;
+    if (this.provedor === "agy" && !perfil.email) return this.ativaAtual;
     let id = this.contaDoPerfil(perfil);
     const nova = !id;
     if (!id) {
@@ -423,8 +457,8 @@ export class Trocador {
         email: perfil.email,
       });
     }
-    if (this.estado.ativa !== id) {
-      const anterior = this.estado.ativa;
+    if (this.ativaAtual !== id) {
+      const anterior = this.ativaAtual;
       if (anterior && this.ultimaPrincipal && this.ultimaPrincipal[0] === anterior && this.estado.contas[anterior]) {
         // A principal tinha o token mais novo da conta que saiu; sem isto ele se perderia.
         const pasta = this.estado.contas[anterior]!.pasta;
@@ -436,10 +470,10 @@ export class Trocador {
           para: id,
         });
       }
-      this.estado.ativa = id;
+      this.ativaAtual = id;
       this.marcarLinha(id, this.agora());
-      this.estado.versao += 1;
-      this.estado.trocadaEm = this.agora();
+      this.versaoAtual += 1;
+      this.trocadaEmAtual = this.agora();
     }
     const antes = this.ultimaPrincipal;
     this.ultimaPrincipal = [id, blob];
@@ -494,7 +528,7 @@ export class Trocador {
     // Principal sem conta: o que está nela não é login de ninguém daqui, então não vai para a pasta da conta que consta
     // em uso (antes ia, e apagava o login guardado dela), e "já está nela" não vale (a principal seguia vazia). O último
     // login visto dessa conta na principal, se for mais novo que o guardado, fica guardado (12/10/2026).
-    const anterior = this.estado.ativa;
+    const anterior = this.ativaAtual;
     if (semConta) await this.guardarUltimaPrincipal(anterior);
     const de = semConta ? null : await this.conferirPrincipalDentro();
     if (de === destino) return { ok: true, de };
@@ -524,11 +558,11 @@ export class Trocador {
     if (!r.ok) return r;
     await this.copiarConta(this.claudeJsonDa(alvo), this.c.claudeJson);
     const t = this.agora();
-    this.estado.ativa = destino;
+    this.ativaAtual = destino;
     this.marcarLinha(destino, t);
-    this.estado.proxima = null;
-    this.estado.versao += 1;
-    this.estado.trocadaEm = t;
+    this.proximaAtual = null;
+    this.versaoAtual += 1;
+    this.trocadaEmAtual = t;
     const p = de ? pctEfetivo(contas[de]!, t) : null;
     const p2 = pctEfetivo(alvo, t);
     const textoDe = de ? `${contas[de]!.email}${p !== null ? ` (${p.toFixed(0)}%)` : ""}` : "conta desconhecida";
@@ -647,7 +681,7 @@ export class Trocador {
         const blob = await this.cred.ler(PRINCIPAL);
         const perfil = blob ? await this.identidade(blob) : null;
         const id = perfil ? this.contaDoPerfil(perfil) : null;
-        if (id === destino || this.estado.ativa !== destino) return;
+        if (id === destino || this.ativaAtual !== destino) return;
         if (id && id === de && tentativa <= 3) {
           const pastaDe = this.estado.contas[de]!.pasta;
           await this.cred.gravar(pastaDe, this.comLoginP(await this.cred.ler(pastaDe), this.soLoginP(blob)));
@@ -706,7 +740,7 @@ export class Trocador {
     return this.geral.com(async () => {
       const alvo = this.estado.contas[destino];
       if (!alvo) return { ok: false, erro: "conta desconhecida" };
-      if (destino === this.estado.ativa) return { ok: false, erro: "a conta está em uso na principal" };
+      if (destino === this.ativaAtual) return { ok: false, erro: "a conta está em uso na principal" };
       const outra = this.trilhaDe(destino);
       if (outra && outra.empresa !== t.empresa) return { ok: false, erro: "a conta está na trilha de outro projeto" };
       if (t.conta === destino) return { ok: true, de: null };
@@ -837,7 +871,7 @@ export class Trocador {
   async renovarDentro(id: string, principalSemConta = false): Promise<ResultadoRenovar> {
     const c = this.estado.contas[id];
     if (!c) return false;
-    if (id === this.estado.ativa && !principalSemConta) return "bloqueado";
+    if (id === this.ativaAtual && !principalSemConta) return "bloqueado";
     // na trilha de uma empresa, as sessões de lá renovam: a cópia da pasta queimaria o login delas
     if (this.trilhaDe(id)) return "bloqueado";
     if (this.sombra) {
@@ -886,7 +920,7 @@ export class Trocador {
     const c = this.estado.contas[id];
     if (!c) return;
     if ((this.recuo[id] ?? 0) > t && !forcar) return;
-    const ativa = id === this.estado.ativa;
+    const ativa = id === this.ativaAtual;
     // na trilha de uma empresa, o login vivo é o da pasta da trilha, e quem renova são as sessões de lá
     const trilha = ativa ? null : this.trilhaDe(id);
     const blob = await this.cred.ler(ativa ? PRINCIPAL : trilha ? trilha.pasta : c.pasta);
@@ -938,7 +972,7 @@ export class Trocador {
     }
     const { status, janelas } = await this.api.uso(o.accessToken!);
     this.ultimaLeitura[id] = t;
-    if (id === this.estado.ativa && !ativa) return; // virou a ativa durante a leitura; o número é de antes da troca
+    if (id === this.ativaAtual && !ativa) return; // virou a ativa durante a leitura; o número é de antes da troca
     if (!trilha && this.trilhaDe(id)) return; // entrou numa trilha durante a leitura
     if (status === 200 && janelas) {
       delete this.tropecoDesde[id];
@@ -975,7 +1009,7 @@ export class Trocador {
     if (d.fora === true) return "outra";
     const conta = typeof d.accountUuid === "string" ? d.accountUuid : null;
     const org = typeof d.orgUuid === "string" ? d.orgUuid : null;
-    const a = this.estado.ativa ? this.estado.contas[this.estado.ativa] : null;
+    const a = this.ativaAtual ? this.estado.contas[this.ativaAtual] : null;
     if (!conta || !org || !a?.accountUuid || !a.orgUuid) return "desconhecida";
     if (a.accountUuid === conta && a.orgUuid === org) return "ativa";
     // o app de desktop numa conta deste computador está noutra conta (login próprio), não atrasado na troca
@@ -987,7 +1021,7 @@ export class Trocador {
     const d = corpo.conta as Record<string, unknown> | undefined;
     if (!d || typeof d.accountUuid !== "string" || typeof d.orgUuid !== "string") return null;
     for (const [id, c] of Object.entries(this.estado.contas)) {
-      if (id !== this.estado.ativa && c.accountUuid === d.accountUuid && c.orgUuid === d.orgUuid) return id;
+      if (id !== this.ativaAtual && c.accountUuid === d.accountUuid && c.orgUuid === d.orgUuid) return id;
     }
     return null;
   }
@@ -1006,19 +1040,19 @@ export class Trocador {
    */
   sessaoDeOutraConta(corpo: Record<string, unknown>): boolean {
     const s = this.contaDaSessao(corpo);
-    return s === "outra" || (s === "atrasada" && this.agora() - (this.estado.trocadaEm || 0) > SAIU_HA_POUCO_S);
+    return s === "outra" || (s === "atrasada" && this.agora() - (this.trocadaEmAtual || 0) > SAIU_HA_POUCO_S);
   }
 
   /** Uso que uma sessão mandou (de graça, ao vivo). Devolve true quando entrou. */
   medidaDaSessao(corpo: Record<string, unknown>): boolean {
     const t = this.agora();
-    const ativa = this.estado.ativa;
-    if (!ativa || !this.estado.contas[ativa] || t - (this.estado.trocadaEm || 0) < IGNORAR_MEDIDA_APOS_TROCA_S) return false;
+    const ativa = this.ativaAtual;
+    if (!ativa || !this.estado.contas[ativa] || t - (this.trocadaEmAtual || 0) < IGNORAR_MEDIDA_APOS_TROCA_S) return false;
     // o número é de outra conta: na conta em uso ele mentiria para o painel e para a decisão da troca
     const situacao = this.contaDaSessao(corpo);
     if (situacao === "outra" || situacao === "atrasada") return false;
     const versao = corpo.versao;
-    if (versao !== null && versao !== undefined && versao !== this.estado.versao) return false;
+    if (versao !== null && versao !== undefined && versao !== this.versaoAtual) return false;
     return this.medidaNaConta(ativa, corpo);
   }
 
@@ -1050,15 +1084,15 @@ export class Trocador {
   modeloDaSessao(corpo: Record<string, unknown>): RespostaDoLimite & { modelo: string } {
     const sessao = String(corpo.sessao ?? "").slice(0, 80);
     const modelo = String(corpo.modelo ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 60) || "?";
-    const ativa = this.estado.ativa;
+    const ativa = this.ativaAtual;
     // a sessão roda num login de fora: trocar a em uso não a ajuda, e a conta em uso não fica marcada sem o modelo
     const situacao = this.contaDaSessao(corpo);
-    if (situacao === "outra") return { ok: true, trocou: false, versao: this.estado.versao, anotado: false, modelo, outraConta: true };
+    if (situacao === "outra") return { ok: true, trocou: false, versao: this.versaoAtual, anotado: false, modelo, outraConta: true };
     if (situacao === "atrasada") return { ...this.limiteAtrasada(corpo, sessao, modelo), modelo };
     this.enfileirar(corpo, sessao);
     const v = corpo.versao;
-    if (typeof v === "number" && Number.isInteger(v) && v < this.estado.versao) {
-      return { ok: true, trocou: true, versao: this.estado.versao, anotado: false, modelo };
+    if (typeof v === "number" && Number.isInteger(v) && v < this.versaoAtual) {
+      return { ok: true, trocou: true, versao: this.versaoAtual, anotado: false, modelo };
     }
     if (ativa && this.estado.contas[ativa]) {
       (this.estado.semModelo ??= {})[ativa] = { modelo, ate: this.agora() + SEM_MODELO_S };
@@ -1068,22 +1102,22 @@ export class Trocador {
         modelo,
       });
     }
-    return { ok: true, trocou: false, versao: this.estado.versao, anotado: true, modelo };
+    return { ok: true, trocou: false, versao: this.versaoAtual, anotado: true, modelo };
   }
 
   /** Uma sessão bateu o limite. Devolve a versão do momento e se a troca já tinha acontecido. */
   limiteDaSessao(corpo: Record<string, unknown>): RespostaDoLimite {
     const sessao = String(corpo.sessao ?? "").slice(0, 80);
-    const ativa = this.estado.ativa;
+    const ativa = this.ativaAtual;
     // o limite é de um login de fora: a em uso não fica cheia, a sessão não entra na fila (trocar não a faria voltar)
     const situacao = this.contaDaSessao(corpo);
-    if (situacao === "outra") return { ok: true, trocou: false, versao: this.estado.versao, anotado: false, outraConta: true };
+    if (situacao === "outra") return { ok: true, trocou: false, versao: this.versaoAtual, anotado: false, outraConta: true };
     if (situacao === "atrasada") return this.limiteAtrasada(corpo, sessao, null);
     const item = this.enfileirar(corpo, sessao);
     const v = corpo.versao;
-    if (typeof v === "number" && Number.isInteger(v) && v < this.estado.versao) {
+    if (typeof v === "number" && Number.isInteger(v) && v < this.versaoAtual) {
       // A troca já aconteceu depois que a sessão mandou o pedido: o limite foi da conta que saiu.
-      return { ok: true, trocou: true, versao: this.estado.versao, anotado: false };
+      return { ok: true, trocou: true, versao: this.versaoAtual, anotado: false };
     }
     if (ativa && this.estado.contas[ativa]) {
       const c = this.estado.contas[ativa]!;
@@ -1093,7 +1127,7 @@ export class Trocador {
       if (item && volta !== null) item.voltaEm = volta;
       this.evento("limite", `Uma sessão bateu o limite em ${c.email}.`, { conta: ativa, sessao });
     }
-    return { ok: true, trocou: false, versao: this.estado.versao, anotado: true };
+    return { ok: true, trocou: false, versao: this.versaoAtual, anotado: true };
   }
 
   /**
@@ -1108,16 +1142,16 @@ export class Trocador {
     const t = this.agora();
     const id = this.contaDeOutraSessao(corpo)!;
     const c = this.estado.contas[id]!;
-    const emUso = this.estado.ativa ? (this.estado.contas[this.estado.ativa]?.email ?? null) : null;
+    const emUso = this.ativaAtual ? (this.estado.contas[this.ativaAtual]?.email ?? null) : null;
     if (modelo === null) this.encherCinco(c);
     else (this.estado.semModelo ??= {})[id] = { modelo, ate: t + SEM_MODELO_S };
     const antes = sessao ? this.atrasadas.get(sessao) : undefined;
-    const mesma = !!antes && antes.conta === id && antes.versao === this.estado.versao && t - antes.em < ATRASADA_VALE_S;
+    const mesma = !!antes && antes.conta === id && antes.versao === this.versaoAtual && t - antes.em < ATRASADA_VALE_S;
     const vezes = mesma ? antes!.vezes + 1 : 1;
     const parou = modelo === null ? "bateu o limite" : `não roda o ${modelo} sem créditos de uso`;
     if (sessao) {
       if (this.atrasadas.size > 200) this.atrasadas.clear();
-      this.atrasadas.set(sessao, { conta: id, versao: this.estado.versao, vezes, em: t });
+      this.atrasadas.set(sessao, { conta: id, versao: this.versaoAtual, vezes, em: t });
     }
     // depois de não pegar, o próximo limite da mesma sessão nessa conta também não pega: não volta a insistir
     if (vezes > ATRASADA_ESPERA_S.length) {
@@ -1128,14 +1162,14 @@ export class Trocador {
           { conta: id, sessao },
         );
       }
-      return { ok: true, trocou: false, versao: this.estado.versao, anotado: false, outraConta: true, naoPegou: c.email };
+      return { ok: true, trocou: false, versao: this.versaoAtual, anotado: false, outraConta: true, naoPegou: c.email };
     }
     this.enfileirar(corpo, sessao);
     this.evento("limite", `Uma sessão que ainda estava em ${c.email} ${parou}; a conta em uso já é ${emUso ?? "outra"} e ela volta nessa.`, {
       conta: id,
       sessao,
     });
-    return { ok: true, trocou: true, versao: this.estado.versao, anotado: false, aguardarS: ATRASADA_ESPERA_S[vezes - 1] };
+    return { ok: true, trocou: true, versao: this.versaoAtual, anotado: false, aguardarS: ATRASADA_ESPERA_S[vezes - 1] };
   }
 
   enfileirar(corpo: Record<string, unknown>, sessao: string, trilha?: TrilhaLocal): ItemFila | null {
@@ -1149,7 +1183,7 @@ export class Trocador {
       tipo: corpo.tipo === "headless" ? "headless" : "interativa",
       em: this.agora(),
       estado: "aguardando",
-      conta: trilha ? trilha.conta : this.estado.ativa,
+      conta: trilha ? trilha.conta : this.ativaAtual,
       ...(rotina ? { rotina } : {}),
       ...(trilha ? { trilha: trilha.empresa } : {}),
     };
@@ -1211,7 +1245,7 @@ export class Trocador {
         this.evento("conexao", `${perfil.email} (${perfil.org ?? "sem organização"}) conectada.`, { conta: id });
         this.ganchos.aoConectar?.(id);
       } else if (
-        existente !== this.estado.ativa &&
+        existente !== this.ativaAtual &&
         !this.trilhaDe(existente) &&
         // a pasta que a lista guarda ficou sem login (pedia para entrar de novo, ou a lista voltou de uma cópia de antes
         // de um login refeito noutra pasta): a pasta achada, com login, passa a ser a dela, em vez de ir embora
@@ -1255,7 +1289,7 @@ export class Trocador {
 
   ritmo(t: number): { pctPorHora: number | null; estimativaTrocaEm: number | null } {
     const vazio = { pctPorHora: null, estimativaTrocaEm: null };
-    const ativa = this.estado.ativa;
+    const ativa = this.ativaAtual;
     if (!ativa || !this.estado.contas[ativa]) return vazio;
     let pontos: [number, number][] = (this.estado.historico[ativa] ?? [])
       .filter((x) => x.p5 !== null && t - x.t <= RITMO_JANELA_S)
@@ -1313,9 +1347,9 @@ export class Trocador {
       rodizio: this.estado.config.rodizio,
       proximoRodizioEm: this.estado.proximoRodizioEm,
       retomarHeadless: this.estado.config.retomarHeadless,
-      ativa: this.estado.ativa,
-      proxima: this.estado.proxima,
-      versao: this.estado.versao,
+      ativa: this.ativaAtual,
+      proxima: this.proximaAtual,
+      versao: this.versaoAtual,
       ritmo: this.ritmo(t),
       contas,
       eventos: this.estado.eventos.slice(0, 50).map(({ em, tipo, texto }) => ({ em, tipo, texto })),

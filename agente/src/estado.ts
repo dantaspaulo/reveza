@@ -129,6 +129,19 @@ export interface EstadoLocal {
   proxima: string | null;
   versao: number;
   trocadaEm: number;
+  /**
+   * A conta em uso do agy (v2): o segundo provedor tem a ativa dele, separada da do Claude (o campo `ativa` de
+   * sempre). Estado de antes da v2 não tem estes campos: valem null/0, e a do Claude segue em `ativa`/`versao`/
+   * `trocadaEm`/`proxima`, sem migração. Só o Trocador do agy lê e grava daqui (pelos acessores dele).
+   */
+  ativaAgy?: string | null;
+  proximaAgy?: string | null;
+  versaoAgy?: number;
+  trocadaEmAgy?: number;
+  /** O próximo rodízio do agy (o do Claude segue em `proximoRodizioEm`). */
+  proximoRodizioAgyEm?: number | null;
+  /** Linha do tempo de qual conta do agy estava em uso: [desde, id] (a do Claude segue em `linhaContas`). */
+  linhaAgy?: [number, string][];
   contas: Record<string, ContaLocal>;
   eventos: Evento[];
   fila: ItemFila[];
