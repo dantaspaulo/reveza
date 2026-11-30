@@ -6,7 +6,7 @@ import type { Blob } from "./blob.js";
 export const PRINCIPAL = "principal";
 
 export interface Credenciais {
-  readonly tipo: "chaveiro" | "arquivo" | "falsa" | "sombra";
+  readonly tipo: "chaveiro" | "arquivo" | "falsa" | "sombra" | "agy";
   ler(entrada: string): Promise<Blob | null>;
   /**
    * Como `ler`, mas só devolve null quando a entrada não existe: falha de leitura (chaveiro que não respondeu, arquivo

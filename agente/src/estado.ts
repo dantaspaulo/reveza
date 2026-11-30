@@ -4,6 +4,7 @@
 import * as fs from "node:fs";
 import { gravarJson, lerJson, clonar } from "./util/arquivos.js";
 import type { Janela, Perfil } from "./anthropic.js";
+import { PROVEDOR_PADRAO, type Provedor } from "./credenciais/blob.js";
 import type { EmpresaSeparada, RegraEmpresa } from "./nuvem/tipos.js";
 
 export type Fonte = "sessao" | "api" | null;
@@ -20,6 +21,11 @@ export interface ContaLocal {
   tier: string | null;
   /** ~/.reveza/contas/<id>: o CLAUDE_CONFIG_DIR da conta. */
   pasta: string;
+  /**
+   * Qual assistente usa esta conta ("claude" ou "agy"). Campo novo: conta gravada sem ele é do Claude — ler sempre
+   * por `provedorDe`, nunca direto, para o estado antigo seguir valendo sem migração.
+   */
+  provedor?: Provedor;
   pausada: boolean;
   precisaLogin: boolean;
   conectadaEm: number;
@@ -321,7 +327,12 @@ export function salvarEstado(caminho: string, estado: EstadoLocal): void {
   gravarJson(caminho, estado);
 }
 
-export function novaConta(id: string, perfil: Perfil, pasta: string, agora: number): ContaLocal {
+/** O provedor de uma conta, com a leitura retrocompatível: sem o campo (estado de antes do agy), é o Claude. */
+export function provedorDe(c: Pick<ContaLocal, "provedor"> | null | undefined): Provedor {
+  return c?.provedor === "agy" ? "agy" : PROVEDOR_PADRAO;
+}
+
+export function novaConta(id: string, perfil: Perfil, pasta: string, agora: number, provedor: Provedor = PROVEDOR_PADRAO): ContaLocal {
   return {
     id,
     contaId: null,
@@ -332,6 +343,8 @@ export function novaConta(id: string, perfil: Perfil, pasta: string, agora: numb
     plano: null,
     tier: perfil.tier,
     pasta,
+    // só o agy grava o campo: a conta do Claude fica exatamente como sempre ficou no estado
+    ...(provedor === "agy" ? { provedor } : {}),
     pausada: false,
     precisaLogin: false,
     conectadaEm: agora,

@@ -41,6 +41,10 @@ export interface Caminhos {
   ligarPeloPainel: string;
   /** Pasta de configuração que as sessões usam (onde fica o .credentials.json fora do macOS). */
   principalDir: string;
+  /** ~/.reveza/contas-agy: uma pasta por conta do agy (separada das do Claude, que viram CLAUDE_CONFIG_DIR). */
+  contasAgy: string;
+  /** ~/.gemini/antigravity-cli: onde fica o arquivo de token ativo do agy no Linux/headless. */
+  principalAgyDir: string;
   /** ~/.claude.json, com o oauthAccount da conta em uso */
   claudeJson: string;
   projetos: string;
@@ -53,6 +57,8 @@ export function caminhos(home = os.homedir(), env: NodeJS.ProcessEnv = process.e
     home,
     base,
     contas: path.join(base, "contas"),
+    contasAgy: path.join(base, "contas-agy"),
+    principalAgyDir: path.join(home, ".gemini", "antigravity-cli"),
     trilhas: path.join(base, "trilhas"),
     estado: path.join(base, "estado.json"),
     logs: path.join(base, "logs"),

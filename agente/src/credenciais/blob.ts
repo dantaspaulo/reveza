@@ -15,21 +15,83 @@ export interface Oauth {
 
 export type Blob = Record<string, unknown> & { claudeAiOauth?: Oauth; organizationUuid?: string };
 
-/** O que é da CONTA na entrada. O resto (mcpOAuth, os logins dos servidores MCP) é da máquina e fica onde está. */
-export const CHAVES_DO_LOGIN = ["claudeAiOauth", "organizationUuid"] as const;
+/**
+ * O provedor de uma conta: qual assistente usa o login dela. Conta gravada antes do agy (sem o campo no estado)
+ * é do Claude, o provedor de sempre.
+ */
+export type Provedor = "claude" | "agy";
+export const PROVEDOR_PADRAO: Provedor = "claude";
 
-export function soLogin(blob: Blob | null | undefined): Blob {
+/** O que é da CONTA na entrada do Claude. O resto (mcpOAuth, os logins dos servidores MCP) é da máquina e fica. */
+export const CHAVES_DO_LOGIN = ["claudeAiOauth", "organizationUuid"] as const;
+/**
+ * O que é da CONTA no arquivo de token do agy (`antigravity-oauth-token`): o `token` (acesso, renovação e validade)
+ * e o `auth_method` que o acompanha. O resto do arquivo é da máquina/instalação e fica onde está, como o mcpOAuth.
+ */
+export const CHAVES_DO_LOGIN_AGY = ["token", "auth_method"] as const;
+
+export function chavesDoLogin(provedor: Provedor): readonly string[] {
+  return provedor === "agy" ? CHAVES_DO_LOGIN_AGY : CHAVES_DO_LOGIN;
+}
+
+export function soLoginDe(blob: Blob | null | undefined, provedor: Provedor): Blob {
   const saida: Blob = {};
   if (!blob || typeof blob !== "object") return saida;
-  for (const k of CHAVES_DO_LOGIN) if (k in blob) (saida as Record<string, unknown>)[k] = blob[k];
+  for (const k of chavesDoLogin(provedor)) if (k in blob) (saida as Record<string, unknown>)[k] = blob[k];
   return saida;
 }
 
 /** A entrada `base` com o login trocado pelo de `login`; o resto de `base` fica. */
-export function comLogin(base: Blob | null | undefined, login: Blob): Blob {
+export function comLoginDe(base: Blob | null | undefined, login: Blob, provedor: Provedor): Blob {
   const novo: Blob = base && typeof base === "object" ? { ...base } : {};
-  for (const k of CHAVES_DO_LOGIN) delete novo[k];
-  return { ...novo, ...soLogin(login) };
+  for (const k of chavesDoLogin(provedor)) delete novo[k];
+  return { ...novo, ...soLoginDe(login, provedor) };
+}
+
+export function soLogin(blob: Blob | null | undefined): Blob {
+  return soLoginDe(blob, "claude");
+}
+
+export function comLogin(base: Blob | null | undefined, login: Blob): Blob {
+  return comLoginDe(base, login, "claude");
+}
+
+/** O token do agy como ele vem no arquivo: nomes do OAuth do Google, validade em texto ISO (ou epoch). */
+export interface TokenAgy {
+  access_token?: string;
+  refresh_token?: string;
+  token_type?: string;
+  /** ISO 8601 (o formato que o agy grava) ou epoch em milissegundos/segundos, conforme a versão. */
+  expiry?: string | number;
+  [k: string]: unknown;
+}
+
+export function tokenAgy(blob: Blob | null | undefined): TokenAgy {
+  const t = blob?.token;
+  return t && typeof t === "object" && !Array.isArray(t) ? (t as TokenAgy) : {};
+}
+
+/** A validade do token do agy em epoch milissegundos (0 quando não há ou não dá para ler). */
+export function expiraAgyMs(t: TokenAgy): number {
+  const e = t.expiry;
+  if (typeof e === "number" && Number.isFinite(e)) return e < 1e12 ? e * 1000 : e;
+  if (typeof e === "string" && e) {
+    const ms = Date.parse(e);
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  return 0;
+}
+
+/** O login de qualquer provedor na forma comum (a que o resto do agente lê: accessToken, refreshToken, expiresAt). */
+export function oauthDe(blob: Blob | null | undefined, provedor: Provedor): Oauth {
+  if (provedor !== "agy") return oauth(blob);
+  const t = tokenAgy(blob);
+  const saida: Oauth = {};
+  if (typeof t.access_token === "string" && t.access_token) saida.accessToken = t.access_token;
+  if (typeof t.refresh_token === "string" && t.refresh_token) saida.refreshToken = t.refresh_token;
+  const ms = expiraAgyMs(t);
+  if (ms) saida.expiresAt = ms;
+  return saida;
 }
 
 export function oauth(blob: Blob | null | undefined): Oauth {
@@ -37,19 +99,31 @@ export function oauth(blob: Blob | null | undefined): Oauth {
   return o && typeof o === "object" ? o : {};
 }
 
-export function hashToken(blob: Blob | null | undefined): string | null {
-  const tok = oauth(blob).accessToken;
+export function hashTokenDe(blob: Blob | null | undefined, provedor: Provedor): string | null {
+  const tok = oauthDe(blob, provedor).accessToken;
   return tok ? createHash("sha256").update(tok).digest("hex").slice(0, 16) : null;
 }
 
+export function hashToken(blob: Blob | null | undefined): string | null {
+  return hashTokenDe(blob, "claude");
+}
+
 /** Validade do token de acesso, em epoch segundos (0 quando não há). */
-export function expiraEm(blob: Blob | null | undefined): number {
-  const e = oauth(blob).expiresAt;
+export function expiraEmDe(blob: Blob | null | undefined, provedor: Provedor): number {
+  const e = oauthDe(blob, provedor).expiresAt;
   return typeof e === "number" ? Math.floor(e / 1000) : 0;
 }
 
+export function expiraEm(blob: Blob | null | undefined): number {
+  return expiraEmDe(blob, "claude");
+}
+
+export function temRenovacaoDe(blob: Blob | null | undefined, provedor: Provedor): boolean {
+  return !!oauthDe(blob, provedor).refreshToken;
+}
+
 export function temRenovacao(blob: Blob | null | undefined): boolean {
-  return !!oauth(blob).refreshToken;
+  return temRenovacaoDe(blob, "claude");
 }
 
 /** Nome da entrada do chaveiro que o assistente usa para uma pasta de configuração (macOS). */
