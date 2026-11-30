@@ -6,7 +6,7 @@
 import type { Conta, DadosEmpresas } from "@/dados/tipos"
 import { regrasDeHoje } from "./relatorio"
 
-export type Corte = "inicio" | "queda" | "buraco"
+export type Corte = "inicio" | "queda" | "ancora" | "buraco"
 
 /** Um ciclo da semana de uma conta, como a nuvem devolve (só os pontos limpos contam em `pontos` e `pico`). */
 export interface CicloConta {
@@ -19,7 +19,10 @@ export interface CicloConta {
   ruido: number
   horasNoLimite: number
   horas5hNoLimite: number
-  /** Como o ciclo começou: o começo da janela, uma queda que se manteve ou um buraco de mais de 24 h sem queda. */
+  /**
+   * Como o ciclo começou: o começo da janela, uma queda que se manteve, a hora da virada da conta (conta quase parada,
+   * sem queda visível) ou um buraco de mais de 24 h sem as duas.
+   */
   corte: Corte | null
   /** O último ciclo da conta, a semana em andamento. */
   aberto: boolean
@@ -119,7 +122,7 @@ const MARGEM = 1e-9
 
 const ehData = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v))
 const ehNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v)
-const CORTES = new Set<string>(["inicio", "queda", "buraco"])
+const CORTES = new Set<string>(["inicio", "queda", "ancora", "buraco"])
 
 /** Lê a resposta da nuvem; qualquer campo torto devolve null (a tela mostra erro, nunca conselho pela metade). */
 export function lerConselhoNuvem(bruto: unknown): RespostaConselho | null {

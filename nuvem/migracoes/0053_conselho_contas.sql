@@ -12,14 +12,21 @@
 -- A leitura da semana pode vir falsa (a leitura velha alternando com a verdadeira). Por isso:
 -- - ponto limpo: não destoa dos dois vizinhos (nem 5 pontos acima do maior, nem 5 abaixo do menor); o resto é ruído,
 --   fica fora do pico e da virada e é contado no ciclo em que caiu;
--- - virada (ciclo novo), só entre pontos limpos: a primeira queda em que o maior dos 6 anteriores menos o maior deste e
---   dos 6 seguintes dá 20 ou mais (`queda`), ou mais de 24 h sem leitura (`buraco`, quando não houve queda: pode ser a
---   mesma semana);
+-- - virada (ciclo novo), só entre pontos limpos, por ordem:
+--   `queda`: a primeira queda em que o maior dos 6 anteriores menos o maior deste e dos 6 seguintes dá pelo menos 3 e
+--   pelo menos a metade do maior anterior (relativa: a conta leve, de pico 15, também vira a semana);
+--   `ancora`: a hora da virada que a conta mostra (`uso_janelas.reset_em` da `seven_day`, que se repete de 7 em 7 dias)
+--   corta na primeira leitura depois dela, para a conta quase parada, cuja queda não aparece; não corta quando há uma
+--   queda a menos de 12 h dela (é a mesma virada) nem quando o dado a desmente (a leitura de antes tinha 3 ou mais e a
+--   de depois passa da metade dela: o uso seguiu, a hora guardada não vale para aquela semana);
+--   `buraco`: mais de 24 h sem leitura, sem queda nem hora da virada (pode ser a mesma semana);
 -- - por ciclo: início e fim (pontos limpos), pico (maior limpo), pontos (limpos), ruído, horas no limite da semana (a
 --   5 pontos do teto da conta, 100 sem teto), horas no limite da janela de 5 h (95 ou mais) e se é o último (aberto).
 -- As faltas de conta (alertas `sem_livre` e `trilha_sem_conta`) vão por hora cheia, para o painel juntar no fuso de
--- quem olha. A janela: nula vale 28 dias e nunca passa de 42 (as 4 semanas do conselho e uma antes, com folga; mais
--- que isso deixaria a resposta perto do prazo das chamadas do painel quando o histórico de 90 dias estiver cheio).
+-- quem olha. As remoções de conta na janela vão só com a data (`contas_removidas`, fechada ao painel: sem a conta, o
+-- e-mail nem quem removeu), porque o histórico da conta removida some junto com ela e as semanas passadas parecem mais
+-- leves do que foram. A janela: nula vale 28 dias e nunca passa de 42 (as 4 semanas do conselho e uma antes, com folga;
+-- mais que isso deixaria a resposta perto do prazo das chamadas do painel quando o histórico de 90 dias estiver cheio).
 
 create or replace function public.painel_conselho_contas(p_desde timestamptz) returns jsonb
 language sql stable security definer set search_path = public, pg_temp as $$
@@ -50,22 +57,51 @@ language sql stable security definer set search_path = public, pg_temp as $$
       from pontos p
   ),
   limpos as (
-    select m.conta_id, m.em,
+    select m.conta_id, m.em, m.p7,
            lag(m.em) over w as em_antes,
-           coalesce(max(m.p7) over (w rows between 6 preceding and 1 preceding)
-                    - max(m.p7) over (w rows between current row and 6 following) >= 20, false) as cai
+           lag(m.p7) over w as p7_antes,
+           max(m.p7) over (w rows between 6 preceding and 1 preceding) as antes6,
+           max(m.p7) over (w rows between current row and 6 following) as depois7
       from marcados m
      where m.limpo
     window w as (partition by m.conta_id order by m.em)
   ),
-  viradas as (
-    select l.conta_id, l.em,
-           case when l.em_antes is null then 'inicio'
-                when l.cai and not coalesce(lag(l.cai) over w, false) then 'queda'
-                when l.em - l.em_antes > interval '24 hours' then 'buraco'
-           end as corte
+  caidas as (
+    select l.*, coalesce(l.antes6 - l.depois7 >= greatest(3, l.antes6 / 2), false) as cai
       from limpos l
-    window w as (partition by l.conta_id order by l.em)
+  ),
+  quedas as (
+    select c.*, c.cai and not coalesce(lag(c.cai) over (partition by c.conta_id order by c.em), false) as queda
+      from caidas c
+  ),
+  so_quedas as materialized (
+    select q.conta_id, q.em from quedas q where q.queda
+  ),
+  ancoras as (
+    select u.conta_id, u.reset_em + make_interval(days => 7 * k) as em
+      from janela j
+      join public.uso_janelas u on j.membro and u.tipo = 'seven_day' and u.reset_em is not null
+     cross join lateral generate_series(ceil(extract(epoch from j.desde - u.reset_em) / 604800)::int,
+                                        floor(extract(epoch from j.agora - u.reset_em) / 604800)::int) k
+  ),
+  cortes_ancora as materialized (
+    select distinct q.conta_id, q.em
+      from ancoras a
+      join quedas q on q.conta_id = a.conta_id and q.em_antes < a.em and q.em >= a.em
+     where not (q.p7_antes >= 3 and q.p7 > q.p7_antes / 2)
+       and not exists (select 1 from so_quedas z
+                        where z.conta_id = a.conta_id
+                          and z.em between a.em - interval '12 hours' and a.em + interval '12 hours')
+  ),
+  viradas as (
+    select q.conta_id, q.em,
+           case when q.em_antes is null then 'inicio'
+                when q.queda then 'queda'
+                when x.em is not null then 'ancora'
+                when q.em - q.em_antes > interval '24 hours' then 'buraco'
+           end as corte
+      from quedas q
+      left join cortes_ancora x on x.conta_id = q.conta_id and x.em = q.em
   ),
   numerados as (
     select m.*, v.corte,
@@ -115,7 +151,11 @@ language sql stable security definer set search_path = public, pg_temp as $$
     'faltas', coalesce((
       select jsonb_agg(jsonb_build_object('hora', f.hora, 'sem_livre', f.sem_livre,
                                           'trilha_sem_conta', f.trilha_sem_conta) order by f.hora)
-        from faltas f), '[]'::jsonb)
+        from faltas f), '[]'::jsonb),
+    'remocoes', coalesce((
+      select jsonb_agg(r.removida_em order by r.removida_em)
+        from public.contas_removidas r
+       where j.membro and r.removida_em >= j.desde and r.removida_em <= j.agora), '[]'::jsonb)
   )
   from janela j
 $$;

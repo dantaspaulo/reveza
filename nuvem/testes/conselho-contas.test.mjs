@@ -81,7 +81,7 @@ test("virada extra no meio da semana: cada queda abre um ciclo, com o pico de ca
   assert.deepEqual(ciclos.map((c) => c.aberto), [false, false, true]);
 });
 
-test("queda pequena (menos de 20 pontos) não é virada", async () => {
+test("queda de menos da metade do pico (46 para 30) não é virada", async () => {
   const { b, admin, conta } = await cenario();
   await serie(b, conta, [40, 41, 42, 43, 44, 45, 46, 30, 31, 32, 33, 34, 35, 36]);
   const ciclos = daConta(await conselho(b, admin), conta);
@@ -222,4 +222,127 @@ test("a leitura de 41 dias atrás entra; a de 43, não", async () => {
   await serie(b, conta, [60, 61, 62], { horasAtras: 24 * 41 });
   const r = await conselho(b, admin, new Date(Date.now() - 60 * 86400e3).toISOString());
   assert.deepEqual(daConta(r, conta).map((c) => Number(c.pico)), [62]);
+});
+
+// 0.23.1, versão 2 do desenho (revisão 1, achados 1, 5 e 6): a virada também pela hora conhecida da semana
+// (`uso_janelas.reset_em` da `seven_day`, que se repete de 7 em 7 dias), a queda relativa ao pico (a conta leve também
+// vira a semana) e as datas das contas removidas na janela.
+
+// Uso subindo de 0 até `pico` em `n` leituras (uma semana de uma conta).
+const subida = (n, pico) => Array.from({ length: n }, (_, i) => Math.round((pico * i) / (n - 1)));
+
+// A virada da semana da conta, `horas` depois da hora cheia de agora (pode ser negativo ou fracionado).
+const virada = (b, conta, horas) => b.sql(
+  `insert into public.uso_janelas (conta_id, tipo, pct, reset_em, lido_em, fonte)
+   values ($1, 'seven_day', 10, date_trunc('hour', now()) + make_interval(mins => $2::int), now(), 'api')
+   on conflict (conta_id, tipo) do update set reset_em = excluded.reset_em`,
+  [conta, Math.round(horas * 60)],
+);
+
+test("conta leve (pico 15): a queda relativa vira a semana, sem precisar da hora da virada", async () => {
+  const { b, admin, conta } = await cenario();
+  await serie(b, conta, [...subida(40, 15), ...subida(30, 6)], { horasAtras: 70, passo: 60 });
+  const ciclos = daConta(await conselho(b, admin), conta);
+  assert.deepEqual(ciclos.map((c) => Number(c.pico)), [15, 6]);
+  assert.deepEqual(ciclos.map((c) => c.corte), ["inicio", "queda"]);
+});
+
+test("semanas alternando 15 e 40: cada virada corta, também a da semana leve", async () => {
+  const { b, admin, conta } = await cenario();
+  const p7 = [...subida(60, 15), ...subida(60, 40), ...subida(60, 15), ...subida(60, 5)];
+  await serie(b, conta, p7, { horasAtras: 240, passo: 60 });
+  const ciclos = daConta(await conselho(b, admin), conta);
+  assert.deepEqual(ciclos.map((c) => Number(c.pico)), [15, 40, 15, 5]);
+  assert.deepEqual(ciclos.map((c) => c.corte), ["inicio", "queda", "queda", "queda"]);
+});
+
+test("conta quase parada (pico 2): a hora da virada corta a semana onde a queda não aparece", async () => {
+  const { b, admin, conta } = await cenario();
+  const em = await serie(b, conta, [...subida(168, 2), ...subida(168, 1), ...subida(168, 1)], { horasAtras: 504, passo: 60 });
+  await virada(b, conta, -0.5); // 7 e 14 dias antes: entre a 168ª e a 169ª leitura e entre a 336ª e a 337ª
+  const ciclos = daConta(await conselho(b, admin), conta);
+  assert.deepEqual(ciclos.map((c) => c.corte), ["inicio", "ancora", "ancora"]);
+  assert.deepEqual(ciclos.map((c) => Number(c.pico)), [2, 1, 1]);
+  assert.deepEqual(ciclos.map((c) => c.pontos), [168, 168, 168]);
+  assert.equal(iso(ciclos[1].inicio), em[168], "o ciclo começa na primeira leitura depois da hora da virada");
+});
+
+test("sem a hora da virada guardada, só a queda relativa: a conta quase parada fica num ciclo só", async () => {
+  const { b, admin, conta } = await cenario();
+  await serie(b, conta, [...subida(168, 2), ...subida(168, 1)], { horasAtras: 336, passo: 60 });
+  const ciclos = daConta(await conselho(b, admin), conta);
+  assert.deepEqual(ciclos.map((c) => c.corte), ["inicio"]);
+});
+
+test("queda perto da hora da virada (até 12 h, antes ou depois) é a mesma virada: um corte só", async () => {
+  const { b, admin, pc, conta } = await cenario();
+  // queda 1 h e meia ANTES da hora da virada (a hora guardada atrasada)
+  await serie(b, conta, [...subida(50, 30), ...subida(50, 20)], { horasAtras: 100, passo: 60 });
+  await virada(b, conta, -48.5 + 168);
+  // leitura velha por 2 h DEPOIS da hora da virada, e só então a queda
+  const outra = await b.conta(pc, "b@exemplo.com");
+  const em = await serie(b, outra, [...subida(50, 30), 30, 30, ...subida(50, 20)], { horasAtras: 102, passo: 60 });
+  await virada(b, outra, -52.5 + 168);
+  const r = await conselho(b, admin);
+  for (const c of [conta, outra]) {
+    const ciclos = daConta(r, c);
+    assert.deepEqual(ciclos.map((x) => x.corte), ["inicio", "queda"], `uma virada só (${c === conta ? "antes" : "depois"})`);
+    assert.deepEqual(ciclos.map((x) => Number(x.pico)), [30, 20]);
+  }
+  const [velho, novo] = daConta(r, outra);
+  assert.equal(iso(velho.fim), em[51], "as leituras velhas depois da hora da virada ficam no ciclo velho");
+  assert.equal(iso(novo.inicio), em[52]);
+});
+
+test("hora da virada desmentida pelo dado (o uso segue subindo): não corta", async () => {
+  const { b, admin, conta } = await cenario();
+  await serie(b, conta, subida(100, 40), { horasAtras: 100, passo: 60 });
+  await virada(b, conta, -50.5 + 168); // no meio da subida: a hora guardada não é desta conta nesta semana
+  const ciclos = daConta(await conselho(b, admin), conta);
+  assert.deepEqual(ciclos.map((c) => c.corte), ["inicio"]);
+  assert.equal(Number(ciclos[0].pico), 40);
+});
+
+test("virada extra no meio da semana e a virada normal na hora guardada: dois cortes, nunca três", async () => {
+  const { b, admin, conta } = await cenario();
+  await serie(b, conta, [...subida(84, 30), ...subida(84, 25), ...subida(40, 10)], { horasAtras: 208, passo: 60 });
+  await virada(b, conta, -40.5 + 168);
+  const ciclos = daConta(await conselho(b, admin), conta);
+  assert.deepEqual(ciclos.map((c) => Number(c.pico)), [30, 25, 10]);
+  assert.deepEqual(ciclos.map((c) => c.corte), ["inicio", "queda", "queda"]);
+});
+
+test("buraco de mais de uma semana com duas horas de virada dentro: um corte só, sem leitura contada em dobro", async () => {
+  const { b, admin, conta } = await cenario();
+  await serie(b, conta, Array(20).fill(0), { horasAtras: 400, passo: 60 });
+  await serie(b, conta, Array(20).fill(0), { horasAtras: 40, passo: 60 });
+  await virada(b, conta, -132.5 + 168); // viradas 132 h e meia e 300 h e meia atrás, as duas no buraco
+  const ciclos = daConta(await conselho(b, admin), conta);
+  assert.deepEqual(ciclos.map((c) => c.corte), ["inicio", "ancora"]);
+  assert.deepEqual(ciclos.map((c) => c.pontos), [20, 20]);
+});
+
+test("zeros falsos por 15 min numa conta leve não viram a semana", async () => {
+  const { b, admin, conta } = await cenario();
+  await serie(b, conta, [8, 9, 10, 11, 12, 0, 0, 0, 12, 13, 14, 15, 15, 15]);
+  const ciclos = daConta(await conselho(b, admin), conta);
+  assert.equal(ciclos.length, 1);
+  assert.equal(Number(ciclos[0].pico), 15);
+});
+
+test("remoções: só as datas das contas removidas na janela, sem conta nem e-mail; quem não é membro não vê", async () => {
+  const { b, admin, pc } = await cenario();
+  await b.sql(
+    `insert into public.contas_removidas (conta_id, email, removida_em, removida_por)
+     values (gen_random_uuid(), 'saiu@exemplo.com', now() - interval '3 days', $1),
+            (gen_random_uuid(), 'antiga@exemplo.com', now() - interval '50 days', $1)`,
+    [admin.id],
+  );
+  const r = await conselho(b, admin);
+  assert.equal(r.remocoes.length, 1, "só a de dentro da janela");
+  assert.ok(Math.abs(new Date(r.remocoes[0]) - (Date.now() - 3 * 86400e3)) < 60e3);
+  assert.ok(!JSON.stringify(r).includes("@exemplo.com"), "nenhum e-mail sai");
+  assert.ok(!JSON.stringify(r).includes(admin.id), "nem quem removeu");
+  const estranho = { id: await b.usuario(null, "fora@exemplo.com"), aal: "aal2" };
+  for (const quem of [pc, estranho]) assert.deepEqual((await conselho(b, quem)).remocoes, []);
 });
