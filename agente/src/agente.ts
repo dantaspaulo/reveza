@@ -838,8 +838,9 @@ export class Agente {
    * O ciclo do agy (v2), irmão menor do `ciclo()`: confere a principal dele, lê o uso das contas dele que
    * venceram e decide LOCAL — a nuvem não decide pelo agy (a decisão dela é por computador e só conhece o
    * Claude; ver o comentário da montagem no construtor). Sem nenhuma conta do agy, não faz nada e não roda o
-   * programa dele. A leitura de uso do agy é a da credencial ativa (o /usage é dela): a da ativa é a que vale
-   * para decidir; a das estacionadas roda na pasta delas, como a renovação já fazia na v1.
+   * programa dele. A leitura de uso do agy é a da credencial ativa (o /usage responde sempre por ela,
+   * provado no servidor): a da ativa vem do /usage; a das estacionadas é LOCAL, sem chamar o programa —
+   * as janelas guardadas dela com os resets vencidos zerados pelo relógio (troca.ts, lerUsoEstacionadaAgy).
    */
   async cicloAgy(): Promise<void> {
     const temAgy = Object.values(this.estado.contas).some((c) => provedorDe(c) === "agy");

@@ -566,6 +566,14 @@ export class Trocador {
     if (semConta) await this.guardarUltimaPrincipal(anterior);
     const de = semConta ? null : await this.conferirPrincipalDentro();
     if (de === destino) return { ok: true, de };
+    // No agy, a leitura de uso é a da credencial ativa (o /usage só responde por ela): a última leitura de
+    // verdade da conta que sai é AGORA, enquanto ela ainda é a ativa — depois da troca o número dela congela
+    // (a leitura local da estacionada só zera os resets vencidos, lerUsoEstacionadaAgy). Sem isto, ela saía
+    // com a leitura de até um ciclo atrás, e a decisão comparava a folga dela com um número velho. Uma falha
+    // nesta leitura não segura a troca: a conta sai com a leitura que tinha.
+    if (this.provedor === "agy" && de && de !== destino) {
+      await this.lerUso(de, true).catch(() => undefined);
+    }
     const r = await this.travaConta(destino).com(async () => {
       const p = await this.prepararDestino(destino, semConta);
       if (!p.ok) return p;
@@ -607,6 +615,13 @@ export class Trocador {
       { de: de ?? anterior, para: destino, motivo },
     );
     this.salvar();
+    // No agy, a primeira leitura da conta que entra é logo depois de ela virar a ativa (a única hora em que
+    // o /usage responde por ela): sem isto, ela ficava com a leitura congelada de estacionada — ou sem
+    // leitura nenhuma, se nunca tinha sido ativa — até o próximo ciclo, e é com o número dela que a decisão
+    // trabalha a partir de agora. Falha aqui também não desfaz a troca, que já firmou.
+    if (this.provedor === "agy") {
+      await this.lerUso(destino, true).catch(() => undefined);
+    }
     this.relogio.agendar(() => void this.conferirTroca(destino, de, 1), CONFERIR_TROCA_MS);
     // a conta que constava em uso saiu (a posse dela é solta depois), mesmo com a principal sem login
     return { ok: true, de: de ?? (anterior !== destino ? anterior : null) };
@@ -955,6 +970,10 @@ export class Trocador {
     if (!c) return;
     if ((this.recuo[id] ?? 0) > t && !forcar) return;
     const ativa = id === this.ativaAtual;
+    // Conta estacionada do agy: a leitura dela é LOCAL, sem chamar o programa (lerUsoEstacionadaAgy). Pela API,
+    // o /usage responderia os números da ativa e eles seriam gravados nela — foi o que a prova no servidor
+    // mostrou (docs/AGY.md). A do Claude estacionada segue lendo pela API, com o token dela, como sempre.
+    if (this.provedor === "agy" && !ativa && !this.trilhaDe(id)) return this.lerUsoEstacionadaAgy(id, t);
     // na trilha de uma empresa, o login vivo é o da pasta da trilha, e quem renova são as sessões de lá
     const trilha = ativa ? null : this.trilhaDe(id);
     const blob = await this.cred.ler(ativa ? PRINCIPAL : trilha ? trilha.pasta : c.pasta);
@@ -1027,6 +1046,37 @@ export class Trocador {
     } else {
       c.erro = `leitura falhou (${status || "rede"})`;
     }
+  }
+
+  /**
+   * A "leitura" de uma conta ESTACIONADA do agy, sem chamar o programa dele: o `/usage` responde sempre pela
+   * credencial ativa deste computador (provado no servidor em 30/11/2026, docs/AGY.md), então o número que ele
+   * devolveria é o da conta em uso, não o dela — gravar isso nela mentiria para a decisão da "mais livre".
+   * Como a cota de uma conta parada não anda (ela só renova, no horário de reset de cada janela), a leitura
+   * dela é a última que ela teve de verdade — gravada enquanto ela era a ativa (na entrada e na saída dela,
+   * ver trocarDentro) — com o relógio por cima: janela cujo reset já passou volta a 0%. E o `lidoEm` anda
+   * junto: com os resets conferidos pelo relógio, essa leitura segue valendo para a decisão (é o que mantém a
+   * estacionada entre as candidatas, como a leitura fresca de API mantém a do Claude). Conta que nunca teve
+   * leitura segue sem leitura, como a do Claude: fora das candidatas (decisao.ts, `leituraValida`), nunca
+   * como se estivesse em 0% — ela ganha a primeira leitura ao virar a ativa.
+   */
+  private async lerUsoEstacionadaAgy(id: string, t: number): Promise<void> {
+    const c = this.estado.contas[id]!;
+    this.ultimaLeitura[id] = t;
+    const blob = await this.cred.ler(c.pasta);
+    if (!this.oauthP(blob).accessToken) {
+      c.precisaLogin = true;
+      c.erro = "sem login guardado";
+      return;
+    }
+    c.tokenExpiraEm = this.expiraP(blob) || null;
+    if (!c.janelas?.length || c.lidoEm === null) return; // nunca leu: segue sem leitura, e não a de outra conta
+    c.janelas = c.janelas.map((j) =>
+      j.resetEm && j.resetEm <= t && j.pct !== null && j.pct !== undefined ? { ...j, pct: 0 } : j,
+    );
+    c.lidoEm = t;
+    c.erro = null;
+    c.precisaLogin = false;
   }
 
   /**
