@@ -1414,13 +1414,17 @@ export class FonteDemo implements Fonte {
           this.emitir()
         }, 4000)
       }
-      if (acao === "entrar_de_novo" || acao === "conectar") {
+      if (acao === "entrar_de_novo" || acao === "conectar" || acao === "entrar_de_novo_agy" || acao === "conectar_agy") {
+        // v4: o login do agy simulado — a conta que nasce/prova é a do provedor da ação (o mesmo e-mail
+        // existe nos dois), e a resposta traz o endereço do login do Google, sem janela anônima
+        const agy = acao.endsWith("_agy")
         const email = String(corpo.email ?? "").toLowerCase()
-        let c = this.d.contas.find((x) => x.email === email)
-        if (!c && acao === "conectar" && email) {
+        let c = this.d.contas.find((x) => x.email === email && provedorDaConta(x) === (agy ? "agy" : "claude"))
+        if (!c && (acao === "conectar" || acao === "conectar_agy") && email) {
           c = {
             id: idAleatorio("conta"),
             email,
+            provedor: agy ? "agy" : "claude",
             organizacao: null,
             plano: "pro",
             nivel: null,
@@ -1455,6 +1459,14 @@ export class FonteDemo implements Fonte {
           c.lidoEm = this.agora().toISOString()
           c.fonte = "api"
           this.evento("conexao", "login", { conta: c.id, computador: computadorId })
+        }
+        cmd.resposta = {
+          ok: true,
+          login_id: `login-demo-${cmd.id}`,
+          url: agy
+            ? "https://accounts.google.com/o/oauth2/auth?client_id=demo&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback"
+            : "https://claude.ai/oauth/authorize?code=true&client_id=demo",
+          ...(agy ? {} : { janela: { navegador: "Chrome", aberto: true, privado: true } }),
         }
       }
       cmd.resposta ??= { ok: true }

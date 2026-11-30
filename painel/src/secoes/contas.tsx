@@ -139,7 +139,6 @@ export default function Contas() {
   const { pode } = usePermissao()
   const editar = useDialogo<Conta>()
   const login = useDialogo<Conta>()
-  const loginAgy = useDialogo<Conta>()
   const usar = useDialogo<Conta>()
   const remover = useDialogo<Conta>()
   const contas = [...estado.contas].sort((a, b) => a.prioridade - b.prioridade || a.email.localeCompare(b.email))
@@ -147,8 +146,8 @@ export default function Contas() {
   const temAgy = contas.some((c) => provedorDaConta(c) === "agy")
   const [filtro, setFiltro] = React.useState<"todas" | Provedor>("todas")
   const visiveis = filtro === "todas" ? contas : contas.filter((c) => provedorDaConta(c) === filtro)
-  // entrar de novo: o do Claude abre o login pelo painel; o do agy é no computador (o diálogo dele só explica)
-  const aoEntrar = (c: Conta) => (provedorDaConta(c) === "agy" ? loginAgy.abrir(c) : login.abrir(c))
+  // entrar de novo: desde a v4 o mesmo diálogo serve aos dois provedores (ele escolhe as ações pelo provedor da conta)
+  const aoEntrar = (c: Conta) => login.abrir(c)
 
   // 0.20.2 (pedido do Paulo, 24/11/2026): o projeto de cada conta no lugar da prioridade, lido como na tela de Projetos
   const cadastro = useConsulta((f) => f.empresas(), [])
@@ -362,7 +361,6 @@ export default function Contas() {
       )}
       <EditarConta key={editar.chave} conta={editar.valor ?? null} aberto={editar.aberto} aoFechar={editar.fechar} />
       <DialogoLogin key={`login-${login.chave}`} aberto={login.aberto} conta={login.valor} aoFechar={login.fechar} />
-      <DialogoLoginAgy key={`login-agy-${loginAgy.chave}`} aberto={loginAgy.aberto} conta={loginAgy.valor ?? null} aoFechar={loginAgy.fechar} />
       <DialogoUsarAgora key={`usar-${usar.chave}`} conta={usar.valor ?? null} aberto={usar.aberto} aoFechar={usar.fechar} />
       <RemoverConta key={`remover-${remover.chave}`} conta={remover.valor ?? null} aberto={remover.aberto} aoFechar={remover.fechar} />
       <Confirmar
@@ -812,28 +810,6 @@ function DialogoUsarAgora({ conta, aberto, aoFechar }: { conta: Conta | null; ab
             {enviando ? <Spinner /> : <ArrowRightLeftIcon />}
             {t("contas.usarAgora.botao")}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/**
- * Entrar de novo numa conta do agy (v3): o login dele não passa pelo painel (não há o fluxo do Claude Code para
- * abrir), então o diálogo só diz onde ele se renova — no computador, pelo próprio agy ou pela importação dos tokens.
- */
-function DialogoLoginAgy({ conta, aberto, aoFechar }: { conta: Conta | null; aberto: boolean; aoFechar: () => void }) {
-  const { t } = useT()
-  if (!conta) return null
-  return (
-    <Dialog open={aberto} onOpenChange={(v) => !v && aoFechar()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{t("contas.loginAgy.titulo", { conta: conta.email })}</DialogTitle>
-          <DialogDescription>{t("contas.loginAgy.texto")}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button onClick={aoFechar}>{t("contas.loginAgy.botao")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

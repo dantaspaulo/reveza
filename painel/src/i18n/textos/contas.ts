@@ -14,12 +14,6 @@ export default secao({
         claude: "Assistente",
         agy: "AGY",
       },
-      loginAgy: {
-        titulo: "Entrar de novo em {conta}",
-        texto:
-          "Esta é uma conta do AGY: o login dela não passa pelo painel. No computador onde ela roda, abra o agy e entre na conta Google de novo (ou importe os tokens dela outra vez com reveza agy importar). Na próxima leitura, o computador reconhece o login e o aviso sai sozinho.",
-        botao: "Entendi",
-      },
       colunas: {
         conta: "Conta",
         estado: "Estado",
@@ -156,6 +150,9 @@ export default secao({
         tituloEntrar: "Entrar de novo em {conta}",
         descricao:
           "O computador escolhido abre o login oficial no navegador dele. O login fica cifrado com a chave do cofre, que só existe nos seus computadores.",
+        descricaoAgy:
+          "O computador escolhido roda o login do AGY: com navegador, ele abre o login do Google; sem navegador (um servidor, por exemplo), este diálogo mostra o endereço e pede o código da página. O login fica cifrado com a chave do cofre, que só existe nos seus computadores.",
+        provedor: "Provedor da conta",
         email: "E-mail da conta",
         emailExemplo: "conta@exemplo.com",
         computador: "Em qual computador abrir o login",
@@ -187,7 +184,10 @@ export default secao({
           "Dica: abra numa janela anônima (ou no perfil do navegador dessa conta). Com outra conta já aberta no navegador, o login entra nela, ou a página nem aparece.",
         semEndereco:
           "O computador não mandou o endereço do login. No terminal dele, rode: reveza contas conectar {email}",
+        semEnderecoAgy: "O computador não mandou o endereço do login. No terminal dele, rode: agy",
         terminal: "Prefere o terminal? No computador escolhido: reveza contas conectar {email}",
+        terminalAgy:
+          "Prefere o terminal? No computador escolhido, rode o agy uma vez e importe o token com reveza agy importar.",
         codigo: "Código que a página do login mostrou",
         enviarCodigo: "Enviar o código",
         cancelar: "Cancelar o login",
@@ -205,12 +205,6 @@ export default secao({
         todas: "All",
         claude: "Assistant",
         agy: "AGY",
-      },
-      loginAgy: {
-        titulo: "Sign in to {conta} again",
-        texto:
-          "This is an AGY account: its sign-in doesn't go through the panel. On the computer where it runs, open agy and sign in to the Google account again (or import its tokens once more with reveza agy importar). On the next reading, the computer recognizes the sign-in and the warning clears on its own.",
-        botao: "Got it",
       },
       colunas: {
         conta: "Account",
@@ -349,6 +343,9 @@ export default secao({
         tituloEntrar: "Sign in to {conta} again",
         descricao:
           "The chosen computer opens the official sign-in in its browser. The sign-in stays encrypted with the vault key, which only exists on your computers.",
+        descricaoAgy:
+          "The chosen computer runs the AGY sign-in: with a browser, it opens the Google sign-in; without one (a server, say), this dialog shows the address and asks for the code the page gives. The sign-in stays encrypted with the vault key, which only exists on your computers.",
+        provedor: "Account provider",
         email: "Account email",
         emailExemplo: "account@example.com",
         computador: "Which computer opens the sign-in",
@@ -380,7 +377,9 @@ export default secao({
           "Tip: open it in a private window (or in that account's browser profile). With another account already open in the browser, the sign-in goes to it, or the page does not even show.",
         semEndereco:
           "The computer did not send the sign-in address. In its terminal, run: reveza contas conectar {email}",
+        semEnderecoAgy: "The computer did not send the sign-in address. In its terminal, run: agy",
         terminal: "Prefer the terminal? On the chosen computer: reveza contas conectar {email}",
+        terminalAgy: "Prefer the terminal? On the chosen computer, run agy once and import the token with reveza agy importar.",
         codigo: "Code shown by the sign-in page",
         enviarCodigo: "Send the code",
         cancelar: "Cancel sign-in",

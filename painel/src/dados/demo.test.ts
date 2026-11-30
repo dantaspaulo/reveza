@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { coresPorWorkspace } from "@/lib/cores"
-import { versaoMaisNova } from "@/dados/derivados"
+import { provedorDaConta, versaoMaisNova } from "@/dados/derivados"
 import { andamentoDaAtualizacao, PEDIDO_ATUALIZAR, versaoDisponivel } from "@/lib/atualizar"
 import { andamentoDoConserto, diagnosticoDoComando, podeCorrigir } from "@/lib/conserto"
 import { FonteDemo, gerarDemo, versaoAnterior, versaoDemo } from "./demo"
@@ -449,5 +449,45 @@ describe("renomear computador (0029)", () => {
     await f.renomearComputador(a!.id, "   ")
     pc = (await f.carregar()).computadores.find((c) => c.id === a!.id)!
     expect(pc.nomeDoPainel).toBe(false)
+  })
+})
+
+describe("o login do agy na demonstração (v4)", () => {
+  it("conectar_agy cria a conta no provedor do agy e responde com o endereço do login do Google", async () => {
+    vi.useFakeTimers()
+    try {
+      const f = nova()
+      const pc = (await f.carregar()).computadores[0]!
+      const cmd = await f.comando(pc.id, "conectar_agy", { email: "nova-agy@exemplo.com" })
+      await vi.advanceTimersByTimeAsync(3000)
+      const feito = await f.lerComando(cmd.id)
+      expect(feito?.estado).toBe("feito")
+      expect(String(feito?.resposta?.url)).toContain("accounts.google.com")
+      expect(feito?.resposta?.login_id).toBeTruthy()
+      const e = await f.carregar()
+      const c = e.contas.find((x) => x.email === "nova-agy@exemplo.com")
+      expect(c).toBeTruthy()
+      expect(provedorDaConta(c!)).toBe("agy")
+      expect(c!.precisaLogin).toBe(false)
+      // e nenhuma conta do assistente nasceu com esse e-mail
+      expect(e.contas.filter((x) => x.email === "nova-agy@exemplo.com")).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("entrar_de_novo_agy mira a conta do agy de mesmo e-mail, não a do assistente", async () => {
+    vi.useFakeTimers()
+    try {
+      const f = nova()
+      const pc = (await f.carregar()).computadores[0]!
+      await f.comando(pc.id, "entrar_de_novo_agy", { email: "trabalho@exemplo.com" })
+      await vi.advanceTimersByTimeAsync(3000)
+      const e = await f.carregar()
+      const ev = e.eventos.find((x) => x.tipo === "conexao")
+      expect(ev?.dados.conta).toBe("conta-agy-trabalho")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

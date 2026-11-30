@@ -418,7 +418,19 @@ export interface SessaoAberta {
 }
 
 export type AcaoComando =
-  "conectar" | "entrar_de_novo" | "cancelar_login" | "codigo_login" | "atualizar" | "diagnostico" | "retomar_sessao" | "ligar"
+  | "conectar"
+  | "entrar_de_novo"
+  | "cancelar_login"
+  | "codigo_login"
+  | "atualizar"
+  | "diagnostico"
+  | "retomar_sessao"
+  | "ligar"
+  // o login do agy pelo painel (v4, 0055): outro programa, outro endereço, ações próprias na mesma fila
+  | "conectar_agy"
+  | "entrar_de_novo_agy"
+  | "cancelar_login_agy"
+  | "codigo_login_agy"
 
 export type EstadoComando = "pendente" | "reservado" | "feito" | "recusado" | "expirado"
 

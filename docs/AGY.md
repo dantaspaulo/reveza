@@ -131,6 +131,50 @@ computador, e o painel não tinha onde mostrar as contas do agy. A v3 leva o pro
 7. **O que falta.** Só a publicação da v3 numa instalação — migrações pelo caminho de sempre, funções e
    painel à mão, porque a atualização automática puxa os lançamentos oficiais, não este ramo.
 
+## v4 — conectar conta do agy pelo painel
+
+Na v3, "Conectar conta" continuava só do Claude: a conta do agy nascia pelo terminal (`agy` + `reveza agy
+importar`). A v4 fecha esse buraco reusando o fluxo de login do painel de ponta a ponta — as peças novas são
+só as do provedor:
+
+1. **Nuvem (migração 0055).** A fila `comandos` ganha quatro ações — `conectar_agy`, `entrar_de_novo_agy`,
+   `codigo_login_agy`, `cancelar_login_agy` — e o `painel_comando` as valida como as do Claude (e-mail para
+   abrir, `login_id` para código/cancelar). São ações novas, e não um campo "provedor" na ação de sempre,
+   porque um agente sem a v4 tem de recusar o que não sabe fazer: ele nem aceita a ação na reserva.
+2. **O login do agy não tem pasta por conta.** O programa guarda UM token, no arquivo ativo, e só abre o
+   login quando não acha token válido nele. O `LoginsAgy` (agente/src/logins-agy.ts, o irmão do `Logins`)
+   faz então: foto do token ativo na memória → apaga o arquivo → roda o `agy` puro (`AgyCli.login`, sem
+   subcomando: é a primeira execução que dispara o OAuth do Google) → o token novo que aparece no arquivo é
+   conferido (o e-mail que o PRÓPRIO arquivo declara, `id_token_email`; conta errada é descartada, como no
+   login do Claude) e importado pelo caminho do `reveza agy importar` (`importarContasAgy`, com o blob
+   sozinho numa pasta temporária) → a foto é restaurada. A conta nova entra no rodízio como importada,
+   **nunca como a ativa**; quem a ativa depois é a decisão, local ou da nuvem. A restauração acontece em
+   todo desfecho: sucesso, erro, conta errada, cancelamento, desligamento do agente.
+3. **Navegador local × headless.** Com navegador no computador (o PC), o agy abre o navegador sozinho e o
+   login termina quando o token aparece no arquivo — o painel nem precisa do código. Sem navegador
+   (servidor/SSH), o agy imprime o endereço do Google e espera o código colado: o endereço sai pelas linhas
+   da saída do processo e o código entra pela entrada dele, pelos mesmos comandos que o fluxo do Claude usa.
+   O painel mostra endereço e campo de código nos dois casos, como apoio. Ressalva honesta: o desenho
+   assume que o agy sem TTY imprime o endereço e lê o código da entrada padrão — é o comportamento
+   documentado do OAuth dele para ambientes sem navegador; a prova com o binário de verdade é da
+   implantação (nesta máquina de desenvolvimento o agy não está instalado, e os testes usam falsos).
+   O modelo de token-em-arquivo é o mesmo do restante do provedor: Linux/headless é o caminho provado;
+   desktop depende de o agy honrar `GEMINI_FORCE_FILE_STORAGE` (o ambiente que o AgyCli já força).
+4. **O que o login NÃO perturba.** Ele só começa sem nenhum processo do agy rodando neste computador
+   (`AgyCli.processosEmCurso`): uma sessão aberta segura o token na memória e pode regravar o arquivo ao
+   renovar, por cima do login — a recusa é um 409 com o motivo, pedindo para fechar e tentar de novo. E
+   enquanto o login está aberto, o arquivo ativo não é de conta nenhuma: o ciclo do agy, a posse da ativa
+   dele, a subida do login dela ao cofre e a aplicação da atribuição da nuvem esperam o login terminar.
+5. **O painel.** O diálogo de conectar é o mesmo: conta nova escolhe o provedor (os selos da casa,
+   "Assistente"/"AGY"); entrar de novo usa o provedor da conta — o diálogo só-informativo que a v3 pôs no
+   "Entrar de novo" do agy saiu. O endereço do agy passa por outra lista de domínios (`urlDeLoginAgy`:
+   google.com e antigravity.google), não há janela anônima para mostrar, e a conta que prova o sucesso é a
+   do provedor do pedido (o mesmo e-mail no outro provedor não prova nada). A demonstração simula o fluxo:
+   `conectar_agy` cria a conta no provedor do agy e responde com o endereço do Google.
+6. **O que falta.** A implantação: migração 0055 na nuvem, painel novo, e o agente novo em cada computador
+   que for abrir login do agy — um computador com o agente oficial (sem a v4) recebe o comando novo da fila
+   e o recusa como ação desconhecida, sem efeito colateral.
+
 ## Como provar no servidor (com contas de verdade)
 
 Num servidor Linux com o agy 1.1.11+ instalado e pelo menos duas contas Google já usadas nele:
