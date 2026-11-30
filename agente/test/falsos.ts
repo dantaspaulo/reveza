@@ -850,6 +850,10 @@ export async function montar(
     antes?: (c: Caminhos) => void;
     /** O OpenBot deste computador (sem ele, conversa de agente do OpenBot não continua). */
     openbot?: OpenBotFalso;
+    /** O treino de troca (sem ele, o agente não treina). */
+    treino?: () => Promise<import("../src/doctor.js").Conferencia>;
+    /** A barra do Mac (0.24.0): com ela, o ciclo grava o retrato em `barra.json` na pasta do Reveza. */
+    barra?: boolean;
   } = {},
 ): Promise<Montado> {
   const tmp = pastaTemporaria();
@@ -885,6 +889,8 @@ export async function montar(
     refNuvem: opcoes.refNuvem ?? null,
     memoria: opcoes.memoria,
     openbot: opcoes.openbot ?? null,
+    treino: opcoes.treino,
+    barra: opcoes.barra ? path.join(tmp.c.base, "barra.json") : undefined,
   });
   await agente.iniciar({ laços: false, ponte: false });
   const limpar = () => {

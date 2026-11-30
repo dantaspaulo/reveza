@@ -1238,3 +1238,37 @@ describe("trilhas no agente", () => {
     assert.equal(fs.existsSync(path.join(m.c.trilhas, "ligadas")), false);
   });
 });
+
+describe("a barra do Mac lê a conta de cada agente pela pasta (0.24.0, itens 15 e 16)", () => {
+  test("agente na pasta do projeto: o projeto e a conta da trilha; fora de projeto: a conta em uso; ler não pede trilha nem conta", async () => {
+    banco = new BancoFalso();
+    nuvemFalsa = new NuvemFalsa(banco, "pc-1");
+    const ob = new OpenBotFalso();
+    m = await montar({ nuvem: nuvemFalsa, openbot: ob, barra: true });
+    banco.agora = () => m.relogio.agora();
+    const doProjeto = path.join(m.c.home, "proj-e1", "sub");
+    ob.lista = [
+      { pasta: doProjeto, nome: "Do projeto", titulo: "x" },
+      { pasta: path.join(m.c.home, "outra"), nome: "Avulso", titulo: "y" },
+    ];
+    const a = await comPrincipal();
+    const { cwd } = await comEmpresa();
+    assert.equal(cwd, doProjeto);
+    const lerBarra = () => JSON.parse(fs.readFileSync(path.join(m.c.base, "barra.json"), "utf8")) as { agentes: { nome: string; conta: string | null; projeto: string | null }[] };
+    // antes de qualquer sessão do projeto: a leitura não cria trilha, não pede conta nem segura nada na nuvem
+    const pedidasAntes = JSON.stringify([...(banco.trilhasPedidas.get("pc-1") ?? [])]);
+    const trilhaAntes = JSON.stringify(m.agente.estado.trilhas?.[E1] ?? null);
+    const segurarAntes = fns("segurarPrincipal").length;
+    await m.agente.ciclo();
+    assert.equal(JSON.stringify([...(banco.trilhasPedidas.get("pc-1") ?? [])]), pedidasAntes);
+    assert.equal(JSON.stringify(m.agente.estado.trilhas?.[E1] ?? null), trilhaAntes, "ler não muda a trilha");
+    assert.equal(fns("segurarPrincipal").length, segurarAntes);
+    const antes = lerBarra().agentes;
+    assert.deepEqual(antes.find((x) => x.nome === "Avulso"), { nome: "Avulso", conta: m.agente.estado.contas[a]!.email, projeto: null });
+    assert.equal(antes.find((x) => x.nome === "Do projeto")?.projeto, "Empresa Um");
+    // com a sessão do projeto aberta na trilha: a conta dela
+    await pedir(cwd);
+    await m.agente.ciclo();
+    assert.deepEqual(lerBarra().agentes.find((x) => x.nome === "Do projeto"), { nome: "Do projeto", conta: "b@exemplo.com", projeto: "Empresa Um" });
+  });
+});

@@ -12,10 +12,12 @@ import { expiraEm, oauth } from "./credenciais/blob.js";
 import { PRINCIPAL, type Credenciais } from "./credenciais/tipos.js";
 import type { Guarda } from "./cofre/guarda.js";
 import { idiomaAtual, t } from "./i18n.js";
+import { avisoDaVersaoDaBarra } from "./barra.js";
 import { lerChave } from "./ligar.js";
 import type { StatusServico } from "./servico.js";
 import { carregarEstado } from "./estado.js";
 import { avisoDaBarra, openBotCarregaConfiguracao } from "./openbot.js";
+import { treinoQuebrou } from "./treino.js";
 
 export type Situacao = "ok" | "aviso" | "falha";
 
@@ -64,6 +66,11 @@ export interface DepsDoctor {
   espacoLivre?: () => number;
   /** O sistema (testes); de fábrica, o deste computador. */
   sistema?: Sistema;
+  /**
+   * O treino de troca (0.24.0, treino.ts): no terminal, roda agora; dentro do agente, o último (o agente treina uma vez
+   * por dia num momento calmo, e a conferência periódica só lê). null: ainda não houve treino.
+   */
+  treino?: () => Promise<Conferencia | null>;
 }
 
 /** Abaixo disto o disco vira aviso, e abaixo de DISCO_FALHA, falha: com o disco cheio nada do agente se grava. */
@@ -294,6 +301,10 @@ export async function doctor(d: DepsDoctor): Promise<Conferencia[]> {
     );
   }
 
+  // A barra do Mac (0.24.0) ligada por outra versão do agente: o app novo só chega ligando de novo
+  const barraMac = process.platform === "darwin" ? avisoDaVersaoDaBarra({ home: d.c.home, base: d.c.base, versao: VERSAO }) : null;
+  if (barraMac) add("barra-mac", t("Barra do Mac", "Mac menu bar"), "aviso", barraMac);
+
   // A barra lateral do OpenBot que não dá para ler (0.22.0): os projetos pelas pastas dele ficam com a última leitura boa
   const barra = avisoDaBarra(d.c.home, process.platform, d.c.openbotBarra);
   if (barra) {
@@ -448,6 +459,15 @@ export async function doctor(d: DepsDoctor): Promise<Conferencia[]> {
         "the system keychain did not respond: unlock it (or restart the user session) and check again",
       ),
     });
+  }
+
+  if (d.treino) {
+    try {
+      const c = await d.treino();
+      if (c) r.push(c);
+    } catch (e) {
+      r.push(treinoQuebrou(e, d.agora()));
+    }
   }
 
   let horaServidor: number | null = null;

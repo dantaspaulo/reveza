@@ -409,6 +409,19 @@ export class Trilhas {
     return this.classificacao(cwd).emp;
   }
 
+  /**
+   * O projeto de uma pasta e a conta da trilha dele agora (a barra do Mac, 0.24.0), ou null quando a pasta não é de
+   * projeto. Só lê: não cria trilha nem pede conta. `conta` null: o projeto está sem conta própria agora.
+   */
+  contaDaPasta(cwd: string): { projeto: string; conta: string | null } | null {
+    const emp = this.empresaDe(cwd);
+    if (!emp) return null;
+    const est = this.d.estado();
+    const tr = est.trilhas?.[emp.id];
+    const c = tr?.conta ? est.contas[tr.conta] : undefined;
+    return { projeto: emp.nome, conta: c?.email ?? null };
+  }
+
   /** A empresa da pasta e se ela pode mudar quando a pasta do OpenBot do agente se souber (o `incerto`). */
   private classificacao(cwd: string): { emp: EmpresaSeparada | null; incerto: boolean } {
     const agentes = this.d.agentes();

@@ -63,7 +63,9 @@ import {
   type MigracoesDaNuvem,
   type ModoAtualizar,
 } from "./atualizar.js";
-import { compararVersao, loginNoGerenciadorDoWindows } from "./doctor.js";
+import { compararVersao, loginNoGerenciadorDoWindows, type Conferencia } from "./doctor.js";
+import { TREINO_S, treinoQuebrou } from "./treino.js";
+import { GravadorBarra, retratoDaBarra, type FonteRetrato } from "./barra.js";
 import { abrirTokens, completaLigada, PUBLICA_DESDE, pendenteDaPublicacao, semSegredos } from "./completa.js";
 import { gravarAtomico, gravarJson, lerJson } from "./util/arquivos.js";
 import { aplicarResumo, contaGrande, janelaDaConta, RESUMO_MAXIMO, RESUMO_MINIMO } from "./resumo.js";
@@ -113,6 +115,10 @@ export interface Dependencias {
    * Sem isto, ela não é retomada (o Reveza não abre cópia da conversa de outro programa).
    */
   openbot?: OpenBot | null;
+  /** O treino de troca (treino.ts, 0.24.0): uma vez por dia num momento calmo. Sem isto, não treina. */
+  treino?: () => Promise<Conferencia>;
+  /** O retrato da barra do Mac (barra.ts, 0.24.0): o arquivo em que o ciclo grava. Sem isto (e no modo sombra), não grava. */
+  barra?: string;
 }
 
 /** A publicação das funções e do painel que não terminou nisso é dada como falha. */
@@ -708,8 +714,38 @@ export class Agente {
       for (const id of pendentes) await this.lerUsoConta(id);
       if (!this.comNuvem || this.d.sombra) await this.agir();
       this.salvar();
+      this.retratarBarra();
     } finally {
       this.emCiclo = false;
+    }
+  }
+
+  private gravadorBarra: GravadorBarra | null = null;
+
+  /**
+   * O retrato da barra do Mac (0.24.0): a conta em uso, as contas e a conta de cada agente do OpenBot, gravado só quando
+   * muda. Só lê o estado; no modo sombra não grava (quem troca é o outro agente, e o retrato dele é o que vale).
+   */
+  private retratarBarra(): void {
+    if (!this.d.barra || this.d.sombra) return;
+    try {
+      this.gravadorBarra ??= new GravadorBarra(this.d.barra, this.d.log);
+      const p = this.trocador.publico() as { contas: FonteRetrato["contas"]; eventos: { em: number; tipo: string; texto: string }[] };
+      const t = this.d.relogio.agora();
+      const alerta = p.eventos.find((e) => (e.tipo === "alerta" || e.tipo === "limite") && t - e.em < 3600) ?? null;
+      const trilhas = this.trilhas;
+      this.gravadorBarra.gravar(
+        retratoDaBarra({
+          versao: VERSAO,
+          agora: t,
+          contas: p.contas,
+          agentes: this.d.openbot?.agentes ? this.agentesOpenBot().map((a) => ({ nome: a.nome, pasta: a.pasta })) : null,
+          contaDaPasta: (pasta) => trilhas?.contaDaPasta(pasta) ?? null,
+          alerta: alerta ? { texto: alerta.texto, em: alerta.em } : null,
+        }),
+      );
+    } catch (e) {
+      this.d.log.info(`barra do Mac: ${(e as Error).message}`);
     }
   }
 
@@ -1255,6 +1291,7 @@ export class Agente {
       this.aplicarAssistente();
       this.talvezAtualizarAssistente();
       await this.conferirImpressao(nuvem, r.config);
+      this.talvezTreinar();
       this.estado.nuvem.atribuicaoConta = r.atribuicao?.conta_id ?? null;
       this.ultimaAtribuicao = r.atribuicao?.conta_id ? r.atribuicao : null;
       if (r.ligacao_pendente && !this.ligacaoAvisada) {
@@ -1366,6 +1403,41 @@ export class Agente {
     this.estado.assistenteConferidoEm = t;
     this.salvar();
     this.fundo(this.atualizarAssistente(true));
+  }
+
+  private treinando = false;
+
+  /**
+   * O treino de troca (0.24.0): uma vez por dia, num momento calmo, fora de uma atualização. Roda solto e nunca dois ao
+   * mesmo tempo; a hora vai ao estado antes de começar (um treino que trava não se repete em laço). O resultado vai ao
+   * painel no diagnóstico (a conferência periódica só lê o último).
+   */
+  talvezTreinar(): void {
+    const treino = this.d.treino;
+    if (!treino || this.treinando) return;
+    const t = this.d.relogio.agora();
+    if (t - (this.estado.treinoEm ?? 0) < TREINO_S) return;
+    if (this.atualizacaoPendente() || !this.momentoCalmo()) return;
+    this.estado.treinoEm = t;
+    this.salvar();
+    this.treinando = true;
+    this.fundo(
+      treino()
+        .catch((e) => treinoQuebrou(e, this.d.relogio.agora()))
+        .then((c) => {
+          this.estado.treinoUltimo = c;
+          this.salvar();
+          if (c.situacao !== "ok") this.d.log.info(`treino de troca: ${c.situacao}: ${c.detalhe}`);
+        })
+        .finally(() => {
+          this.treinando = false;
+        }),
+    );
+  }
+
+  /** O último treino de troca (null: ainda não houve). */
+  ultimoTreino(): Conferencia | null {
+    return this.estado.treinoUltimo ?? null;
   }
 
   /**

@@ -14,7 +14,10 @@ import { caminhos, PORTA_PADRAO, PORTA_SOMBRA, sistemaAtual, VERSAO, type Caminh
 import { credenciaisDoSistema } from "./credenciais/index.js";
 import type { Credenciais } from "./credenciais/tipos.js";
 import { guardaDoSistema, SEGREDO_COFRE, type Guarda } from "./cofre/guarda.js";
-import { doctor, textoDoctor, type DepsDoctor } from "./doctor.js";
+import { doctor, textoDoctor, type Conferencia, type DepsDoctor } from "./doctor.js";
+import { treinar } from "./treino.js";
+import { avisoDaVersaoDaBarra, desligarBarra, estadoDaBarra, ligarBarra, type OpcoesBarra } from "./barra.js";
+import { CredenciaisSombra } from "./credenciais/sombra.js";
 import { ambienteDoUsuario, consertar, instalarMod, pastaDoPrograma, resumoConserto } from "./conserto.js";
 import { GithubOficial } from "./atualizar.js";
 import { abrirTokens, avisoCompleta, cifrarTokens, conferirTokens, refDaNuvem, tokenValido, type Tokens } from "./completa.js";
@@ -33,7 +36,7 @@ import { Contador, REGISTRO_GRAVAR_S } from "./registro/contador.js";
 import * as servico from "./servico.js";
 import { executorReal, type Executor } from "./util/executor.js";
 import { gravarJson, lerJson } from "./util/arquivos.js";
-import { logEmArquivo } from "./util/log.js";
+import { logEmArquivo, LogMemoria } from "./util/log.js";
 import { relogioReal, type Relogio } from "./util/tempo.js";
 import { idiomaAtual, resolverIdioma, t, usarIdioma } from "./i18n.js";
 
@@ -902,6 +905,22 @@ async function cmdDoctor(amb: Ambiente, a: Args): Promise<number> {
     sombra,
     semServico: instalacao?.semServico === true,
   };
+  // o treino de troca (0.24.0): o `--so-ver` só lê o último do agente; o doctor completo treina agora, uma vez só por
+  // comando (o conserto confere antes e depois), numa entrada própria do terminal (não esbarra no treino do agente)
+  let treinoAgora: Promise<Conferencia> | null = null;
+  deps.treino = a.flags["so-ver"]
+    ? async () => carregarEstado(amb.c.estado).treinoUltimo ?? null
+    : () =>
+        (treinoAgora ??= treinar({
+          cred: sombra ? new CredenciaisSombra(p.cred, new LogMemoria()) : p.cred,
+          chave: () => lerChave(p.guarda),
+          impressaoDaInstalacao: async () => {
+            const n = await nuvemDe(amb, p.guarda, false);
+            return n ? n.cofreImpressao(null) : null;
+          },
+          pasta: path.join(amb.c.base, "treino-de-incendio-terminal"),
+          agora: () => amb.relogio.agora(),
+        }));
   if (a.flags["so-ver"]) {
     const r = await doctor(deps);
     amb.saida(a.flags.json ? JSON.stringify(r, null, 1) : textoDoctor(r));
@@ -1086,7 +1105,11 @@ async function cmdServico(amb: Ambiente, a: Args): Promise<number> {
   const acao = a.pos[1];
   const o = opcoesServico(amb, a);
   if (acao === "instalar") amb.saida(await servico.instalar(o));
-  else if (acao === "remover") amb.saida(await servico.remover(o));
+  else if (acao === "remover") {
+    amb.saida(await servico.remover(o));
+    // a barra do Mac (0.24.0) sai junto: sem o agente, ela só mostraria "agente parado"
+    if (amb.sistema === "macos" && estadoDaBarra(opcoesBarra(amb)).ligada) amb.saida((await desligarBarra(opcoesBarra(amb))).texto);
+  }
   else if (acao === "status") {
     const s = await servico.status(o);
     if (a.flags.json) {
@@ -1101,6 +1124,43 @@ async function cmdServico(amb: Ambiente, a: Args): Promise<number> {
     return 2;
   }
   return 0;
+}
+
+/** As opções da barra do Mac: o fonte do app mora ao lado do agente, em agente/barra (barra.ts). */
+function opcoesBarra(amb: Ambiente): OpcoesBarra {
+  return {
+    home: amb.c.home,
+    base: amb.c.base,
+    fonte: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "barra", "RevezaBarra.swift"),
+    exec: amb.exec,
+    uid: typeof process.getuid === "function" ? process.getuid() : 0,
+    versao: VERSAO,
+    sistema: amb.sistema,
+  };
+}
+
+/** reveza barra ligar | desligar | estado (0.24.0): o ícone na barra do Mac e a ilha flutuante, que só leem. */
+async function cmdBarra(amb: Ambiente, a: Args): Promise<number> {
+  const acao = a.pos[1] ?? "estado";
+  const o = opcoesBarra(amb);
+  if (acao === "ligar" || acao === "desligar") {
+    const r = acao === "ligar" ? await ligarBarra(o) : await desligarBarra(o);
+    (r.ok ? amb.saida : amb.erro)(r.texto);
+    return r.ok ? 0 : 1;
+  }
+  if (acao === "estado") {
+    const e = estadoDaBarra(o);
+    amb.saida(
+      e.ligada
+        ? t(`barra ligada (da ${e.versao ?? "versão anterior"})`, `menu bar on (from ${e.versao ?? "the previous version"})`)
+        : t("barra desligada (para ligar: reveza barra ligar, só no macOS)", "menu bar off (to turn on: reveza barra ligar, macOS only)"),
+    );
+    const aviso = avisoDaVersaoDaBarra(o);
+    if (aviso) amb.saida(aviso);
+    return 0;
+  }
+  amb.erro(t("uso: reveza barra ligar|desligar|estado", "usage: reveza barra ligar|desligar|estado"));
+  return 2;
 }
 
 async function cmdImportar(amb: Ambiente, a: Args): Promise<number> {
@@ -1193,6 +1253,18 @@ async function cmdRodar(amb: Ambiente, a: Args): Promise<number> {
     memoria: amb.env.REVEZA_TROCA_ESPERA_MEMORIA === "0" ? undefined : () => lerMemoria(amb.exec, amb.sistema),
     // conversa de agente do OpenBot cortada pelo limite continua pelo próprio OpenBot (openbot.ts)
     openbot: openBotDoComputador(amb.c.home, amb.exec, amb.c.openbotBarra),
+    // o retrato da barra do Mac (0.24.0): grava sempre no macOS (é pequeno e só muda quando a conta muda); o app só
+    // existe com `reveza barra ligar`
+    barra: amb.sistema === "macos" ? path.join(amb.c.base, "barra.json") : undefined,
+    // o treino de troca (0.24.0): chave do cofre e o lugar dos logins, numa entrada só dele (treino.ts)
+    treino: (): Promise<Conferencia> =>
+      treinar({
+        cred: agente.cred as Credenciais,
+        chave: () => lerChave(p.guarda),
+        impressaoDaInstalacao: async () => (nuvem ? nuvem.cofreImpressao(null) : null),
+        pasta: path.join(amb.c.base, "treino-de-incendio"),
+        agora: () => amb.relogio.agora(),
+      }),
     diagnostico: async (): Promise<Record<string, unknown>> => {
       // a conferência periódica (agente_ola) só lê: nunca conserta sozinha
       const r = await doctor(depsDentro());
@@ -1234,6 +1306,8 @@ async function cmdRodar(amb: Ambiente, a: Args): Promise<number> {
     sistema: amb.sistema,
     sombra,
     semServico: instalacao?.semServico === true,
+    // a conferência periódica só lê o último treino (o agente treina uma vez por dia, num momento calmo)
+    treino: async () => agente.ultimoTreino(),
   });
   // o formato que o painel lê: hora em ISO, versão e o tempo da última conversa com a nuvem
   const paraPainel = (r: Awaited<ReturnType<typeof doctor>>): Record<string, unknown> => {
@@ -1443,6 +1517,8 @@ export async function executarCli(argv: string[], amb: Ambiente = ambienteReal()
         return await cmdLigar(amb, a);
       case "servico":
         return await cmdServico(amb, a);
+      case "barra":
+        return await cmdBarra(amb, a);
       case "assistente":
         return cmdAssistente(amb, a);
       case "importar":
