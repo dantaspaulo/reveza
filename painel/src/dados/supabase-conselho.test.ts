@@ -28,6 +28,7 @@ const BOA = {
     },
   ],
   faltas: [{ hora: "2026-11-10T13:00:00Z", sem_livre: 1, trilha_sem_conta: 0 }],
+  remocoes: [],
 }
 
 describe("conselheiro de contas na nuvem (0.23.1)", () => {

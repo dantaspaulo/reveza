@@ -43,14 +43,15 @@ function nomeGrupo(g: GrupoConselho, t: Traduzir): string {
   return g.nivel ? `${plano} ${g.nivel}` : plano
 }
 
-type ChaveSelo = "comprar" | "sobra" | "emDia" | "poucaLeitura" | "irregular" | "parado"
+type ChaveSelo = "comprar" | "reativar" | "sobra" | "apertado" | "emDia" | "poucaLeitura" | "irregular" | "parado"
 
 function seloDo(g: GrupoConselho): { chave: ChaveSelo; variante: "secondary" | "outline" | "destructive" } {
   if (g.situacao === "pouca_leitura") return { chave: "poucaLeitura", variante: "outline" }
   if (g.situacao === "irregular") return { chave: "irregular", variante: "outline" }
   if (g.situacao === "parado") return { chave: "parado", variante: "outline" }
-  if (g.comprar !== null) return { chave: "comprar", variante: "destructive" }
+  if (g.comprar !== null) return { chave: g.comprar > 0 ? "comprar" : "reativar", variante: "destructive" }
   if (g.sobram.length) return { chave: "sobra", variante: "secondary" }
+  if (g.apertado) return { chave: "apertado", variante: "outline" }
   return { chave: "emDia", variante: "secondary" }
 }
 
@@ -180,13 +181,23 @@ function Grupo({
         mediana: cheias(g.mediana ?? 0),
       })
     )
+    // Por que o uso é "pelo menos"
+    if (g.peloMenosPor.includes("limite")) linha("pm-limite", t("conselho.peloMenosLimite"))
+    if (g.peloMenosPor.includes("remocao")) linha("pm-remocao", t("conselho.peloMenosRemocao"))
     linha("precisa", `${tn("conselho.precisa", g.precisa)} ${tn("conselho.ativas", g.ativas.length)}`)
     if (g.comprar !== null) {
-      linha("comprar", tn(g.peloMenos ? "conselho.comprarPeloMenos" : "conselho.comprar", g.comprar), true)
+      // Antes de comprar, as contas à parte que podem voltar; comprar 0 quer dizer que reativar basta
+      if (g.reativar > 0) linha("reativar", tn("conselho.reativar", g.reativar), true)
+      if (g.comprar > 0)
+        linha("comprar", tn(g.peloMenos ? "conselho.comprarPeloMenos" : "conselho.comprar", g.comprar), true)
       for (const motivo of g.comprarPor)
         linha(`por-${motivo}`, motivo === "falta" ? tn("conselho.porFalta", diasFalta) : t("conselho.porCheia"))
     } else if (g.sobram.length) linha("sobram", t("conselho.sobram", { contas: lista(g.sobram) }), true)
-    else if (g.sobraBloqueada === "falta_recente") linha("bloqueio", t("conselho.bloqueio.faltaRecente"))
+    else if (g.apertado) {
+      if (g.reativar > 0) linha("reativar", tn("conselho.reativarFolga", g.reativar), true)
+      linha("apertado", t("conselho.apertado"))
+    } else if (g.sobraBloqueada === "falta_recente") linha("bloqueio", t("conselho.bloqueio.faltaRecente"))
+    else if (g.sobraBloqueada === "remocao_recente") linha("bloqueio", t("conselho.bloqueio.remocaoRecente"))
     else if (g.sobraBloqueada === "semanas_fora") linha("bloqueio", t("conselho.bloqueio.semanasFora"))
     else linha("emDia", t("conselho.emDia"))
   }

@@ -1039,7 +1039,7 @@ export class FonteDemo implements Fonte {
       ciclos.push(...daConta)
     }
     if (this.atrasoMs) await esperar(this.atrasoMs)
-    return { desde: new Date(de).toISOString(), agora: new Date(agora).toISOString(), ciclos, faltas: [] }
+    return { desde: new Date(de).toISOString(), agora: new Date(agora).toISOString(), ciclos, faltas: [], remocoes: [] }
   }
 
   async trocas({ de, ate }: Intervalo): Promise<TrocaUso[]> {

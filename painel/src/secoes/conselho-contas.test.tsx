@@ -63,10 +63,24 @@ function semanas(contaId: string, picos: number[], noLimite = 0): CicloConta[] {
       ruido: 0,
       horasNoLimite: noLimite,
       horas5hNoLimite: 0,
-      corte: i === 0 ? "inicio" : "queda",
+      corte: "queda",
       aberto: false,
     }
   })
+  // o ciclo do começo da janela, antes das 4 semanas (não entra na conta, como a 0053 devolve)
+  const fimComeco = AGORA.getTime() - SEMANA * picos.length - 2 * 3_600_000
+  const comeco: CicloConta = {
+    contaId,
+    inicio: new Date(AGORA.getTime() - 35 * DIA).toISOString(),
+    fim: new Date(fimComeco).toISOString(),
+    pico: 50,
+    pontos: 400,
+    ruido: 0,
+    horasNoLimite: 0,
+    horas5hNoLimite: 0,
+    corte: "inicio",
+    aberto: false,
+  }
   const aberto: CicloConta = {
     contaId,
     inicio: new Date(AGORA.getTime() - 2 * 3_600_000 + 300_000).toISOString(),
@@ -79,11 +93,17 @@ function semanas(contaId: string, picos: number[], noLimite = 0): CicloConta[] {
     corte: "queda",
     aberto: true,
   }
-  return [...fechados, aberto]
+  return [comeco, ...fechados, aberto]
 }
 
-function resposta(ciclos: CicloConta[], faltas: FaltaHora[] = []): RespostaConselho {
-  return { desde: new Date(AGORA.getTime() - 35 * DIA).toISOString(), agora: AGORA.toISOString(), ciclos, faltas }
+function resposta(ciclos: CicloConta[], faltas: FaltaHora[] = [], remocoes: string[] = []): RespostaConselho {
+  return {
+    desde: new Date(AGORA.getTime() - 35 * DIA).toISOString(),
+    agora: AGORA.toISOString(),
+    ciclos,
+    faltas,
+    remocoes,
+  }
 }
 
 interface Montagem {
@@ -215,7 +235,56 @@ describe("cartão do conselheiro de contas (0.23.1)", () => {
     expect(texto()).not.toContain("Vale comprar")
   })
 
-  it("conta no limite toda semana: comprar pelo menos mais uma, com o motivo; reserva e quem precisa entrar à parte", async () => {
+  const maxCinco = (f: FonteDemo) => {
+    for (const c of f.dados.contas)
+      if (["conta-trabalho", "conta-pessoal", "conta-cliente"].includes(c.id)) {
+        c.plano = "max"
+        c.nivel = "5x"
+        c.tetoSemana = null
+      }
+  }
+
+  it("precisa de mais do que tem sem motivo de compra: 'Sem folga', nunca 'Em dia'", async () => {
+    await montar({
+      preparar: (f) => {
+        maxCinco(f)
+        vi.spyOn(f, "conselhoContas").mockResolvedValue(
+          resposta(["conta-trabalho", "conta-pessoal", "conta-cliente"].flatMap((id) => semanas(id, [88, 88, 88, 88])))
+        )
+      },
+    })
+    expect(texto()).toContain("Com 15% de folga, o grupo precisa de 4 contas")
+    expect(texto()).toContain("Sem folga")
+    expect(texto()).toContain("Ainda não vale comprar")
+    expect(texto()).not.toContain("Em dia")
+    expect(texto()).not.toContain("de acordo com o uso")
+  })
+
+  it("conta removida nas 4 semanas: não sugere tirar outra e diz por que o uso é 'pelo menos'", async () => {
+    await montar({
+      preparar: (f) => {
+        maxCinco(f)
+        vi.spyOn(f, "conselhoContas").mockResolvedValue(
+          resposta(
+            [
+              ...semanas("conta-trabalho", [30, 30, 30, 30]),
+              ...semanas("conta-pessoal", [20, 20, 20, 20]),
+              ...semanas("conta-cliente", [10, 10, 10, 10]),
+            ],
+            [],
+            [new Date(AGORA.getTime() - 10 * DIA).toISOString()]
+          )
+        )
+      },
+    })
+    expect(texto()).toContain("pelo menos 0,6 conta cheia")
+    expect(texto()).toContain("uma conta foi removida nas últimas 4 semanas")
+    expect(texto()).toContain("Uma conta removida levou junto o histórico de uso")
+    expect(texto()).not.toContain("Parecem sobrar")
+    expect(texto()).not.toContain("chegou ao limite")
+  })
+
+  it("conta no limite toda semana com conta à parte que pode voltar: reativar antes de comprar, com o motivo", async () => {
     await montar({
       preparar: (f) =>
         vi.spyOn(f, "conselhoContas").mockResolvedValue(
@@ -226,12 +295,16 @@ describe("cartão do conselheiro de contas (0.23.1)", () => {
           ])
         ),
     })
-    expect(texto()).toContain("Vale comprar pelo menos mais 1 conta deste plano")
+    // a reserva e a que precisa entrar de novo podem voltar: reativar uma basta (revisão 1, achado 7)
+    expect(texto()).toContain("Antes de comprar, reative 1 das contas à parte")
+    expect(texto()).not.toContain("Vale comprar")
     expect(texto()).toContain("A semana mais cheia passou de 90% das contas ativas")
     expect(texto()).toContain("pelo menos 1 conta cheia")
+    expect(texto()).toContain("Alguma conta chegou ao limite")
     expect(texto()).toContain("reserva@exemplo.com (reserva)")
     expect(texto()).toContain("laboratorio@exemplo.com (precisa entrar de novo)")
-    expect(texto()).toContain("Comprar mais")
+    expect(texto()).toContain("Reativar")
+    expect(texto()).not.toContain("Comprar mais")
   })
 
   it("instalação nova: diz quantos dias faltam, sem conselho", async () => {
@@ -286,7 +359,8 @@ describe("cartão do conselheiro de contas (0.23.1)", () => {
     const contas = new Set(fonte.dados.contas.map((c) => c.id))
     expect(r.ciclos.every((c) => contas.has(c.contaId))).toBe(true)
     expect(texto()).toContain("Conselheiro de contas")
-    expect(texto()).toContain("Vale comprar")
+    // a conta de cliente no limite: a reserva e a que precisa entrar de novo voltam antes de comprar
+    expect(texto()).toContain("Antes de comprar, reative")
     expect(texto()).not.toContain("Não deu para ler")
   })
 })

@@ -40,6 +40,8 @@ export interface RespostaConselho {
   agora: string
   ciclos: CicloConta[]
   faltas: FaltaHora[]
+  /** As datas das remoções de conta na janela (só a data: sem conta, e-mail nem quem removeu). */
+  remocoes: string[]
 }
 
 export type ContaConselho = Pick<
@@ -66,8 +68,10 @@ export interface SemanaConselho {
   demanda: number
   valida: boolean
   motivo: MotivoSemana | null
-  /** Alguma conta do grupo chegou ao limite nela: a demanda é "pelo menos". */
+  /** Alguma conta do grupo chegou ao limite nela (da semana ou das 5 h): a demanda é "pelo menos". */
   noLimite: boolean
+  /** Uma conta removida depois do começo dela tinha uso que o histórico não guarda mais: "pelo menos". */
+  parcial: boolean
 }
 
 export interface GrupoConselho {
@@ -89,9 +93,16 @@ export interface GrupoConselho {
   maisCheia: number | null
   mediana: number | null
   peloMenos: boolean
+  /** Por que o uso é "pelo menos": conta no limite perto da semana mais cheia, ou remoção que levou o histórico. */
+  peloMenosPor: ("limite" | "remocao")[]
   precisa: number | null
+  /** Precisa de mais contas do que tem ativas, sem motivo de compra (sem falta e abaixo de 90%): "sem folga". */
+  apertado: boolean
+  /** Das contas à parte que podem voltar (pausada, reserva, precisa entrar de novo), quantas reativar antes de comprar. */
+  reativar: number
   sobram: string[]
-  sobraBloqueada: "falta_recente" | "semanas_fora" | null
+  sobraBloqueada: "falta_recente" | "remocao_recente" | "semanas_fora" | null
+  /** Quantas comprar depois de reativar as que podem voltar (0: reativar basta); null sem motivo de compra. */
   comprar: number | null
   comprarPor: ("falta" | "cheia")[]
 }
@@ -158,7 +169,9 @@ export function lerConselhoNuvem(bruto: unknown): RespostaConselho | null {
     if (!ehData(f.hora) || !ehNum(f.sem_livre) || !ehNum(f.trilha_sem_conta)) return null
     faltas.push({ hora: f.hora, semLivre: f.sem_livre, trilhaSemConta: f.trilha_sem_conta })
   }
-  return { desde: b.desde, agora: b.agora, ciclos, faltas }
+  // Sem as remoções o conselho poderia mandar tirar outra conta logo depois de uma remoção: resposta incompleta
+  if (!Array.isArray(b.remocoes) || !b.remocoes.every(ehData)) return null
+  return { desde: b.desde, agora: b.agora, ciclos, faltas, remocoes: [...b.remocoes] }
 }
 
 interface Ciclo {
@@ -169,6 +182,8 @@ interface Ciclo {
   pontos: number
   ruido: number
   horasNoLimite: number
+  horas5hNoLimite: number
+  corte: Corte | null
   aberto: boolean
 }
 
@@ -192,6 +207,8 @@ function ciclosPorConta(ciclos: CicloConta[]): Map<string, Ciclo[]> {
         pontos: c.pontos,
         ruido: c.ruido,
         horasNoLimite: c.horasNoLimite,
+        horas5hNoLimite: c.horas5hNoLimite,
+        corte: c.corte,
         aberto: c.aberto,
       }
       const antes = fora[fora.length - 1]
@@ -203,6 +220,7 @@ function ciclosPorConta(ciclos: CicloConta[]): Map<string, Ciclo[]> {
           pontos: antes.pontos + atual.pontos,
           ruido: antes.ruido + atual.ruido,
           horasNoLimite: antes.horasNoLimite + atual.horasNoLimite,
+          horas5hNoLimite: antes.horas5hNoLimite + atual.horas5hNoLimite,
           aberto: atual.aberto,
         }
       } else fora.push(atual)
@@ -213,6 +231,12 @@ function ciclosPorConta(ciclos: CicloConta[]): Map<string, Ciclo[]> {
 }
 
 /** Leitura irregular: ruído acima de 5% dos pontos, menos de 12 pontos limpos ou mais de 8 dias (virada perdida). */
+/**
+ * O primeiro ciclo de cada conta (o começo da janela ou a conta nova) não é uma semana inteira: não é demanda, não é
+ * semana boa e não é irregular (revisão 1, achado 6).
+ */
+const doComeco = (c: Ciclo) => c.corte === "inicio"
+
 const irregular = (c: Ciclo) =>
   c.pico === null || c.pontos < PONTOS_MIN || c.ruido / (c.pontos + c.ruido) > RUIDO_MAX || c.fim - c.inicio > CICLO_MAX
 
@@ -264,6 +288,11 @@ export function montarConselho(e: EntradaConselho): Conselho {
     diasFalta.add(dia(t))
   }
 
+  // Tirar uma conta apaga o histórico dela: as semanas que começaram antes da remoção mais nova perderam o uso dela
+  // (a data não diz de qual plano era: vale para todos os grupos)
+  const ultimaRemocao = Math.max(-Infinity, ...e.resposta.remocoes.map((r) => Date.parse(r)))
+  const remocaoRecente = ultimaRemocao > janelas[SEMANAS - 1].de
+
   const ciclos = ciclosPorConta(e.resposta.ciclos)
   const porId = new Map(e.contas.map((c) => [c.id, c]))
   const regras = regrasDeHoje(e.dados)
@@ -272,16 +301,23 @@ export function montarConselho(e: EntradaConselho): Conselho {
   const semanasForaDaLista = new Set<number>()
   for (const [conta, lista] of ciclos) {
     if (porId.has(conta)) continue
-    for (const c of lista) if (!c.aberto) for (const k of cobre(c)) semanasForaDaLista.add(k)
+    for (const c of lista) if (!c.aberto && !doComeco(c)) for (const k of cobre(c)) semanasForaDaLista.add(k)
   }
 
   // As ativas de todos os grupos, para a regra da única conta de um projeto separado
   const ativasTodas = new Set(e.contas.filter((c) => !estadoDe(c)).map((c) => c.id))
-  const unidadesLigadas = [...regras.marcasDe.entries()].filter(([u]) => regras.ligada(u))
-  const marcadasAtivas = (u: string, sem: Set<string>) =>
-    [...(regras.marcasDe.get(u) ?? [])].filter((id) => ativasTodas.has(id) && !sem.has(id)).length
+  // Todo projeto ligado do cadastro, com as contas que de fato o servem: as próprias ou, sem elas, as do projeto de
+  // cima (rvz_marcada); o subprojeto sem contas próprias também conta (revisão 1, achado 3)
+  const unidadesLigadas = [...regras.porId.keys()]
+    .filter((u) => regras.ligada(u))
+    .map((u) => new Set(e.contas.filter((c) => regras.marcada(c.id, u)).map((c) => c.id)))
   const podeSair = (id: string, sem: Set<string>) =>
-    unidadesLigadas.every(([u, contas]) => !contas.has(id) || marcadasAtivas(u, sem) >= 2)
+    unidadesLigadas.every(
+      (contas) => !contas.has(id) || [...contas].filter((x) => ativasTodas.has(x) && !sem.has(x)).length >= 2,
+    )
+  // Uma lista só para todos os grupos: dois grupos não tiram, cada um, uma das duas contas de um projeto ligado
+  // (revisão 1, achado 4)
+  const saem = new Set<string>()
 
   const chaves = new Map<string, ContaConselho[]>()
   for (const c of e.contas) {
@@ -305,6 +341,7 @@ export function montarConselho(e: EntradaConselho): Conselho {
       valida: false,
       motivo: null,
       noLimite: false,
+      parcial: ultimaRemocao > j.de,
     }))
     const demandaGeral = janelas.map(() => 0)
     const comLeitura = janelas.map(() => false)
@@ -320,7 +357,7 @@ export function montarConselho(e: EntradaConselho): Conselho {
       const temCiclo = janelas.map(() => false)
       for (const c of ciclos.get(conta.id) ?? []) {
         primeiraLeitura = Math.min(primeiraLeitura, c.inicio)
-        if (c.aberto) continue
+        if (c.aberto || doComeco(c)) continue
         if (irregular(c)) {
           const ks = cobre(c)
           if (ks.length) irregulares += 1
@@ -332,7 +369,7 @@ export function montarConselho(e: EntradaConselho): Conselho {
         const parte = (c.pico ?? 0) / teto
         semanas[k].demanda += parte
         if (geral) demandaGeral[k] += parte
-        if (c.horasNoLimite > 0) semanas[k].noLimite = true
+        if (c.horasNoLimite > 0 || c.horas5hNoLimite > 0) semanas[k].noLimite = true
         comLeitura[k] = true
         semanasDaConta[k] += parte
         temCiclo[k] = true
@@ -373,7 +410,10 @@ export function montarConselho(e: EntradaConselho): Conselho {
       maisCheia: null,
       mediana: null,
       peloMenos: false,
+      peloMenosPor: [],
       precisa: null,
+      apertado: false,
+      reativar: 0,
       sobram: [],
       sobraBloqueada: null,
       comprar: null,
@@ -397,15 +437,26 @@ export function montarConselho(e: EntradaConselho): Conselho {
     const maior = validas.reduce((a, s) => (s.demanda > a.demanda ? s : a))
     g.maisCheia = maior.demanda
     g.mediana = mediana(validas.map((s) => s.demanda))
-    g.peloMenos = validas.some((s) => s.demanda === maior.demanda && s.noLimite)
+    // "Pelo menos": uma semana perto da mais cheia (90%) com conta no limite podia ter sido maior; uma semana de antes
+    // de uma remoção perdeu o uso da conta removida (qualquer uma pode ter sido a mais cheia)
+    if (validas.some((s) => s.noLimite && s.demanda >= CHEIA_COMPRAR * maior.demanda - MARGEM))
+      g.peloMenosPor.push("limite")
+    if (validas.some((s) => s.parcial)) g.peloMenosPor.push("remocao")
+    g.peloMenos = g.peloMenosPor.length > 0
     g.precisa = precisaPara(maior.demanda)
 
     if (maior.demanda > CHEIA_COMPRAR * ativas.length) g.comprarPor.push("cheia")
     if (diasFalta.size >= DIAS_FALTA_COMPRAR && gruposComAtivas === 1 && ativas.length) g.comprarPor.unshift("falta")
+    // Antes de comprar, as contas à parte que podem voltar (revisão 1, achado 7); a removida não volta
+    const voltam = aParte.filter((a) => a.estado !== "removida").length
+    const faltam = Math.max(g.comprarPor.length ? 1 : 0, g.precisa - ativas.length)
+    g.reativar = Math.min(voltam, faltam)
     if (g.comprarPor.length) {
-      g.comprar = Math.max(1, g.precisa - ativas.length)
+      g.comprar = faltam - g.reativar
       continue
     }
+    // Precisa de mais do que tem, sem motivo de compra: "sem folga", nunca "em dia" (revisão 1, achado 2)
+    g.apertado = g.precisa > ativas.length
 
     // Sobra: só das que servem a todos (a conta presa a separado serve só ao projeto dela), sem deixar nem o grupo
     // nem a parte que serve a todos abaixo do que precisam
@@ -415,6 +466,10 @@ export function montarConselho(e: EntradaConselho): Conselho {
     if (quantas <= 0) continue
     if (diasFalta.size > 0) {
       g.sobraBloqueada = "falta_recente"
+      continue
+    }
+    if (remocaoRecente) {
+      g.sobraBloqueada = "remocao_recente"
       continue
     }
     if (validas.length < SEMANAS_SOBRA) {
@@ -428,9 +483,8 @@ export function montarConselho(e: EntradaConselho): Conselho {
     const candidatas = ativasGerais
       .filter((id) => !semLeitura.includes(id) && !protegidas.includes(id))
       .sort((a, b) => media(a) - media(b) || a.localeCompare(b))
-    const saem = new Set<string>()
     for (const id of candidatas) {
-      if (saem.size >= quantas) break
+      if (g.sobram.length >= quantas) break
       if (!podeSair(id, saem)) continue
       saem.add(id)
       g.sobram.push(id)

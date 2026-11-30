@@ -317,7 +317,7 @@ export function regrasDeHoje(dados: Pick<DadosEmpresas, "empresas" | "marcas">) 
     if (marcada(conta, unidade)) return "do_projeto"
     return serveTransbordo(conta, unidade) ? "transbordo" : "fora"
   }
-  return { porId, marcasDe, empresasDaConta, unidadeDe, ligada, soDeSeparadas, etiqueta }
+  return { porId, marcasDe, empresasDaConta, unidadeDe, ligada, marcada, soDeSeparadas, etiqueta }
 }
 
 const dentro = (iso: string, i: Intervalo) => {

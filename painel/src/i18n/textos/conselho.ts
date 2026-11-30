@@ -15,6 +15,8 @@ export default secao({
       semContas: "Nenhuma conta para aconselhar.",
       selo: {
         comprar: "Comprar mais",
+        reativar: "Reativar",
+        apertado: "Sem folga",
         sobra: "Pode sobrar",
         emDia: "Em dia",
         poucaLeitura: "Pouca leitura",
@@ -27,13 +29,25 @@ export default secao({
         outros: "A semana mais cheia equivaleu a {n} contas cheias; a mediana, {mediana}.",
       },
       cheiaPeloMenos: {
-        um: "A semana mais cheia equivaleu a pelo menos {n} conta cheia (alguma conta chegou ao limite); a mediana, {mediana}.",
+        um: "A semana mais cheia equivaleu a pelo menos {n} conta cheia; a mediana, {mediana}.",
         outros:
-          "A semana mais cheia equivaleu a pelo menos {n} contas cheias (alguma conta chegou ao limite); a mediana, {mediana}.",
+          "A semana mais cheia equivaleu a pelo menos {n} contas cheias; a mediana, {mediana}.",
       },
       precisa: {
         um: "Com 15% de folga, o grupo precisa de 1 conta.",
         outros: "Com 15% de folga, o grupo precisa de {n} contas.",
+      },
+      peloMenosLimite: "Alguma conta chegou ao limite numa semana perto da mais cheia: o uso real pode ter sido maior.",
+      peloMenosRemocao:
+        "Uma conta removida levou junto o histórico de uso: as semanas de antes da remoção podem ter sido maiores.",
+      apertado: "Ainda não vale comprar (não faltou conta e nenhuma semana passou de 90%), mas não há folga: acompanhe.",
+      reativarFolga: {
+        um: "Para ter folga, dá para reativar 1 das contas à parte.",
+        outros: "Para ter folga, dá para reativar {n} das contas à parte.",
+      },
+      reativar: {
+        um: "Antes de comprar, reative 1 das contas à parte (pausada, reserva ou que precisa entrar de novo).",
+        outros: "Antes de comprar, reative {n} das contas à parte (pausadas, reservas ou que precisam entrar de novo).",
       },
       comprar: {
         um: "Vale comprar mais 1 conta deste plano.",
@@ -53,6 +67,8 @@ export default secao({
       bloqueio: {
         faltaRecente: "Pode haver conta sobrando, mas faltou conta nos últimos 14 dias: por isso não sugerimos tirar nenhuma.",
         semanasFora: "Pode haver conta sobrando, mas só sugerimos tirar com pelo menos 3 das 4 semanas com leitura boa.",
+        remocaoRecente:
+          "Pode haver conta sobrando, mas uma conta foi removida nas últimas 4 semanas: só sugerimos tirar outra quando as 4 semanas forem de depois da remoção.",
       },
       poucaLeitura: {
         um: "Ainda há pouca leitura: falta 1 dia para o primeiro conselho.",
@@ -95,6 +111,8 @@ export default secao({
       semContas: "No accounts to advise on.",
       selo: {
         comprar: "Buy more",
+        reativar: "Bring back",
+        apertado: "No headroom",
         sobra: "May have spare",
         emDia: "On track",
         poucaLeitura: "Little data",
@@ -107,13 +125,24 @@ export default secao({
         outros: "The busiest week used the equivalent of {n} full accounts; the median, {mediana}.",
       },
       cheiaPeloMenos: {
-        um: "The busiest week used the equivalent of at least {n} full account (some account hit its limit); the median, {mediana}.",
+        um: "The busiest week used the equivalent of at least {n} full account; the median, {mediana}.",
         outros:
-          "The busiest week used the equivalent of at least {n} full accounts (some account hit its limit); the median, {mediana}.",
+          "The busiest week used the equivalent of at least {n} full accounts; the median, {mediana}.",
       },
       precisa: {
         um: "With 15% headroom, the group needs 1 account.",
         outros: "With 15% headroom, the group needs {n} accounts.",
+      },
+      peloMenosLimite: "Some account hit its limit in a week close to the busiest one: the real usage may have been higher.",
+      peloMenosRemocao: "A removed account took its usage history with it: the weeks before the removal may have been busier.",
+      apertado: "Not worth buying yet (no shortage and no week above 90%), but there is no headroom: keep an eye on it.",
+      reativarFolga: {
+        um: "For some headroom, you can bring back 1 of the accounts set aside.",
+        outros: "For some headroom, you can bring back {n} of the accounts set aside.",
+      },
+      reativar: {
+        um: "Before buying, bring back 1 of the accounts set aside (paused, reserve or needing to sign in again).",
+        outros: "Before buying, bring back {n} of the accounts set aside (paused, reserve or needing to sign in again).",
       },
       comprar: {
         um: "Consider buying 1 more account of this plan.",
@@ -133,6 +162,8 @@ export default secao({
       bloqueio: {
         faltaRecente: "There may be a spare account, but no account was free in the last 14 days: so we suggest removing none.",
         semanasFora: "There may be a spare account, but we only suggest removing one with at least 3 of the 4 weeks well read.",
+        remocaoRecente:
+          "There may be a spare account, but an account was removed in the last 4 weeks: we only suggest removing another once all 4 weeks come after the removal.",
       },
       poucaLeitura: {
         um: "Not enough data yet: 1 day left until the first advice.",
