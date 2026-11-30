@@ -30,21 +30,35 @@ credencial num arquivo. Nada do Claude muda: conta sem o campo `provedor` no est
   A renovação de conta estacionada roda o comando na pasta/ambiente da conta e vale quando o token dela é o que
   o agy renova; o Trocador só aceita se a validade do arquivo avançar de verdade.
 
-## O que falta para ligar o ciclo (v2)
+## v2 — o ciclo ligado, o cofre com provedor e o cadastro pela pasta de tokens
 
-1. **O agente roda um Trocador só.** `agente/src/agente.ts:333` instancia o Trocador do Claude, e
-   `agente/src/estado.ts:128` tem uma só conta `ativa`. Ligar o segundo Trocador (o de `novoTrocadorAgy`, com
-   estado próprio ou `ativa` por provedor) ao ciclo de busca/decisão é o passo que falta — as peças estão
-   prontas e testadas, a fiação do ciclo é que não entrou na v1 para não nascer quebrada.
-2. **Cofre e posse sem provedor.** `agente/src/cofre/cifra.ts:47` cifra só o login do Claude (`soLogin`): ligar
-   uma conta do agy à nuvem hoje apagaria o `token` dela do cofre. Antes de qualquer conta agy ir para a nuvem,
-   cifra e posse precisam carimbar o provedor da conta e usar `soLoginDe`/`comLoginDe` com ele — dá para fazer
-   sem mudar o esquema SQL (o provedor viaja dentro do JSON cifrado e nos dados que o agente já manda), mas é
-   mudança de contrato com o painel e ficou fora da v1 de propósito.
-3. **Desktop (chaveiro).** Fora do Linux/headless, o agy pode guardar o token no chaveiro do sistema operacional
-   em vez do arquivo. A v1 força arquivo (`GEMINI_FORCE_FILE_STORAGE=true`) e não lê chaveiro do agy.
-4. **Cadastro de conta do agy pelo painel/CLI.** A v1 adota a conta ativa pelo e-mail do `/usage` e registra
-   contas pela API do Trocador; a tela de "conectar conta" do agy é trabalho da v2, junto com o ciclo.
+A v2 liga o que a v1 deixou pronto. O desenho, em uma frase: **o agy roda como um segundo provedor completo
+neste computador, com decisão LOCAL** — a decisão da nuvem (`decidir()` no banco, atribuição e posse) é por
+computador e só conhece contas do Claude, e esta versão não muda o esquema dela; o ciclo do agy é o mesmo de
+uma instalação sem nuvem, com os mesmos limiares da configuração.
+
+| Peça | Arquivo | O que faz |
+|---|---|---|
+| Ativa por provedor | `agente/src/estado.ts` (`ativaAgy`, `proximaAgy`, `versaoAgy`, `trocadaEmAgy`, `proximoRodizioAgyEm`, `linhaAgy`) e os acessores do Trocador (`ativaAtual`, `versaoAtual`, `trocadaEmAtual`, `proximaAtual` em `troca.ts`) | Os dois Trocadores dividem o mesmo estado sem um pisar no outro: a troca do agy não muda a `versao` que o mod do Claude compara, nem a espera entre trocas dele. Estado antigo não tem os campos novos: valem null/0 e nada migra |
+| Vista do provedor | `agente/src/decisao.ts` (`vistaDoProvedor`, `aplicarVistaDoProvedor`) | A `decidir()` de sempre roda sobre uma cópia rasa só com as contas e a ativa do agy (e os relógios dele), com a configuração compartilhada: aviso, troca, modo e espera são os mesmos para os dois provedores |
+| Ciclo do agy | `agente/src/agente.ts` (`trocadorAgy`, `cicloAgy`, `agirAgy`) | A cada ciclo do agente: confere a principal do agy, lê o uso das contas dele que venceram e decide/troca pela vista. Erro no ciclo do agy nunca derruba o do Claude. Sem conta do agy cadastrada, não faz nada (nem roda o programa dele). Sem retomada de sessão: a aberta não troca de conta |
+| Cofre com provedor | `agente/src/cofre/cifra.ts` (`cifrarLoginDe`, `decifrarLoginDe`) e `agente/src/posse.ts` | O login do agy é cifrado com `soLoginDe` e o provedor viaja CARIMBADO dentro do JSON cifrado (`provedor: "agy"`) — sem mudar o esquema SQL. O do Claude não ganha carimbo (o cifrado dele é o mesmo de sempre) e login antigo sem carimbo abre como Claude. A posse usa a forma do provedor da conta em tudo (comparar validade, hash, montar/desmontar o login), recusa um cifrado carimbado com outro provedor, e a ativa que ela enxerga é a do provedor do Trocador dela |
+| Cadastro pela pasta de tokens | `agente/src/importar-agy.ts` e `reveza agy importar --de <pasta>` | Cada arquivo da pasta é o token salvo de uma conta (no servidor: `/root/.gemini/antigravity-cli/contas/<nome>`) e vira uma conta em `contas-agy/<id>`. O e-mail vem do `/usage` quando o token é o da conta ativa, ou do nome do arquivo quando ele é um e-mail; sem nenhum dos dois, entra sem e-mail e o relatório avisa. O mesmo token nunca duplica, e quem já existe pelo e-mail tem o token atualizado |
+
+### O que a v2 ainda NÃO faz (de propósito)
+
+1. **A nuvem não decide pelo agy.** Atribuição, posse e o `decidir()` do banco seguem só do Claude: conta do
+   agy não se registra na nuvem (`PosseCofre.registrarNaNuvem` recusa o agy) e não entra em posse — o cofre e a
+   posse já sabem cifrar o login dela com o carimbo, prontos para quando a nuvem tiver a função dela (aí sim é
+   mudança de SQL/painel, fora desta versão). Na prática: as contas do agy são deste computador, como numa
+   instalação `--sem-nuvem`.
+2. **A leitura de uso das estacionadas do agy** segue a premissa da v1 (a renovação/leitura roda na pasta da
+   conta e vale quando é o token dela que o agy renova). Se na máquina real o `/usage` responder sempre pela
+   conta ativa, a leitura das paradas não vale — é o primeiro ponto a provar no servidor (ver "Como provar").
+3. **Desktop (chaveiro).** Fora do Linux/headless, o agy pode guardar o token no chaveiro do sistema em vez do
+   arquivo. A extensão força arquivo (`GEMINI_FORCE_FILE_STORAGE=true`) e não lê chaveiro do agy.
+4. **Cadastro pelo painel.** A tela de "conectar conta" é só do Claude; conta do agy entra pela importação da
+   pasta de tokens (CLI) ou sendo adotada quando está ativa.
 
 ## Como provar no servidor (com contas de verdade)
 
@@ -55,6 +69,10 @@ Num servidor Linux com o agy 1.1.11+ instalado e pelo menos duas contas Google j
 2. `agy -p "/usage" --output-format json` na conta ativa: guarde a saída — é ela que o parser de
    `api-agy.ts` lê; se o formato for outro, o erro dele diz qual bucket faltou (ajuste é só no parser).
 3. Com o agente compilado (`npm run build` em `agente/`), a prova das peças é a suíte: `npm test` — os testes
-   `test/agy.test.ts` trocam tokens falsos de ponta a ponta pelo Trocador do agy.
-4. A troca real de ponta a ponta (ciclo automático) só depois do item 1 da v2 acima; até lá, não ligue contas
-   do agy à nuvem nem à posse (item 2).
+   `test/agy.test.ts` e `test/agy-v2.test.ts` trocam tokens falsos de ponta a ponta, rodam o ciclo do agy e
+   cifram o login dele no cofre.
+4. Cadastre as contas: pare o agente e rode `reveza agy importar --de /root/.gemini/antigravity-cli/contas`
+   (a pasta onde cada arquivo é o token salvo de uma conta). Confira o relatório: quem entrou sem e-mail,
+   renomeie o arquivo para o e-mail da conta e importe de novo.
+5. O ciclo automático do agy roda junto com o do Claude assim que houver conta do agy cadastrada — prove
+   primeiro em modo sombra (abaixo). Contas do agy não vão à nuvem nem à posse nesta versão (v2, item 1).
