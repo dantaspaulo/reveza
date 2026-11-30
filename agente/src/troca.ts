@@ -31,7 +31,18 @@ import {
   type Caminhos,
 } from "./config.js";
 import type { Resultado } from "./util/executor.js";
-import { comLogin, expiraEm, hashToken, oauth, soLogin, temRenovacao, type Blob } from "./credenciais/blob.js";
+import {
+  comLoginDe,
+  expiraEmDe,
+  hashTokenDe,
+  oauthDe,
+  soLoginDe,
+  temRenovacaoDe,
+  PROVEDOR_PADRAO,
+  type Blob,
+  type Oauth,
+  type Provedor,
+} from "./credenciais/blob.js";
 import { PRINCIPAL, type Credenciais } from "./credenciais/tipos.js";
 import { estadoDaConta, gatilhoDeTroca, pctEfetivo } from "./decisao.js";
 import { novaConta, type ContaLocal, type EstadoLocal, type ItemFila, type TipoEvento, type TrilhaLocal } from "./estado.js";
@@ -147,7 +158,7 @@ export class Trocador {
   /** Anota o que a leitura da principal mostrou: com login, ou desde quando está sem. */
   private anotarPrincipal(blob: Blob | null): void {
     this.principalLida = true;
-    const h = hashToken(blob);
+    const h = this.hashP(blob);
     if (h) this.principalSemLoginDesde = null;
     else this.principalSemLoginDesde ??= this.agora();
     if (this.principalMorta && this.principalMorta.hash !== h) this.principalMorta = null;
@@ -164,7 +175,38 @@ export class Trocador {
     private log: Log,
     private ganchos: Ganchos,
     private salvar: () => void,
+    /**
+     * O provedor deste trocador: qual assistente ele troca. O de sempre é o Claude; o do agy é um segundo
+     * Trocador, com as credenciais, a API e a CLI dele (agy.ts, apy-agy.ts) e o mesmo motor daqui.
+     */
+    readonly provedor: Provedor = PROVEDOR_PADRAO,
   ) {}
+
+  // O login na forma do provedor deste trocador: no Claude, `claudeAiOauth`/`organizationUuid`; no agy, o
+  // `token`/`auth_method` do arquivo dele. Todo o resto da classe fala por estes atalhos, nunca direto no blob.
+  private soLoginP(blob: Blob | null | undefined): Blob {
+    return soLoginDe(blob, this.provedor);
+  }
+  private comLoginP(base: Blob | null | undefined, login: Blob): Blob {
+    return comLoginDe(base, login, this.provedor);
+  }
+  private oauthP(blob: Blob | null | undefined): Oauth {
+    return oauthDe(blob, this.provedor);
+  }
+  private hashP(blob: Blob | null | undefined): string | null {
+    return hashTokenDe(blob, this.provedor);
+  }
+  private expiraP(blob: Blob | null | undefined): number {
+    return expiraEmDe(blob, this.provedor);
+  }
+  private temRenovP(blob: Blob | null | undefined): boolean {
+    return temRenovacaoDe(blob, this.provedor);
+  }
+
+  /** A pasta-mãe das contas deste provedor: as do Claude em `contas`, as do agy em `contas-agy` (separadas). */
+  private pastaBase(): string {
+    return this.provedor === "agy" ? this.c.contasAgy : this.c.contas;
+  }
 
   // ------------------------------------------------------------------------------------------------ apoio
 
@@ -191,7 +233,7 @@ export class Trocador {
         if (!c || id === this.estado.ativa || this.trilhaDe(id)) return false;
         await this.cred.apagar(c.pasta).catch((e: Error) => this.log.erro(`apagar o login de ${c.email}: ${e.message}`));
         // só a pasta da própria conta, direto dentro de ~/.reveza/contas
-        const dentro = path.relative(this.c.contas, c.pasta);
+        const dentro = path.relative(this.pastaBase(), c.pasta);
         if (dentro && dentro !== ".." && !dentro.startsWith(`..${path.sep}`) && !path.isAbsolute(dentro) && !dentro.includes(path.sep)) {
           fs.rmSync(c.pasta, { recursive: true, force: true });
         }
@@ -227,11 +269,11 @@ export class Trocador {
   }
 
   async identidade(blob: Blob | null): Promise<Perfil | null> {
-    const h = hashToken(blob);
+    const h = this.hashP(blob);
     if (!h) return null;
     const cache = this.estado.identidades;
     if (!cache[h]) {
-      const { perfil } = await this.api.perfil(oauth(blob).accessToken!);
+      const { perfil } = await this.api.perfil(this.oauthP(blob).accessToken!);
       if (!perfil) return null;
       cache[h] = perfil;
       const chaves = Object.keys(cache);
@@ -241,6 +283,13 @@ export class Trocador {
   }
 
   contaDoPerfil(perfil: Perfil): string | null {
+    // no agy não há uuid de conta/organização: a identidade é o e-mail que o /usage devolve
+    if (this.provedor === "agy") {
+      if (!perfil.email) return null;
+      const e = perfil.email.toLowerCase();
+      for (const [id, c] of Object.entries(this.estado.contas)) if (c.email === e) return id;
+      return null;
+    }
     for (const [id, c] of Object.entries(this.estado.contas)) {
       if (c.accountUuid === perfil.accountUuid && c.orgUuid === perfil.orgUuid) return id;
     }
@@ -249,6 +298,7 @@ export class Trocador {
 
   /** Quem é a conta de uma pasta, pelo `oauthAccount` do .claude.json dela (sem rede e sem token). */
   perfilDaPasta(pasta: string): Perfil | null {
+    if (this.provedor === "agy") return null; // o agy não grava .claude.json: a identidade dele vem da API (ApiAgy)
     const o = lerJson<{ oauthAccount?: Record<string, unknown> }>(path.join(pasta, ".claude.json"))?.oauthAccount;
     const texto = (v: unknown) => (typeof v === "string" && v ? v : null);
     if (!o || !texto(o.accountUuid) || !texto(o.organizationUuid)) return null;
@@ -274,14 +324,14 @@ export class Trocador {
   }
 
   novaPasta(id = this.novoId()): string {
-    const pasta = path.join(this.c.contas, id);
+    const pasta = path.join(this.pastaBase(), id);
     fs.mkdirSync(pasta, { recursive: true, mode: 0o700 });
     return pasta;
   }
 
   registrar(perfil: Perfil, pasta: string, blob: Blob | null, id = path.basename(pasta)): string {
-    const conta = novaConta(id, perfil, pasta, this.agora());
-    const o = oauth(blob);
+    const conta = novaConta(id, perfil, pasta, this.agora(), this.provedor);
+    const o = this.oauthP(blob);
     conta.plano = typeof o.subscriptionType === "string" ? o.subscriptionType : null;
     conta.tier = (typeof o.rateLimitTier === "string" ? o.rateLimitTier : null) ?? perfil.tier;
     this.estado.contas[id] = conta;
@@ -326,6 +376,7 @@ export class Trocador {
    * a conta é outra. Só um dado conhecido e diferente (conta, organização ou e-mail) diz que não é dela.
    */
   private async copiarParaConta(conta: ContaLocal): Promise<void> {
+    if (this.provedor === "agy") return; // sem .claude.json no agy: não há oauthAccount para acompanhar a troca
     const o = this.cj.lerConta(this.c.claudeJson);
     if (!o) return;
     const difere = (lido: unknown, nosso: string | null | undefined) =>
@@ -338,6 +389,7 @@ export class Trocador {
   }
 
   private async copiarConta(de: string, para: string): Promise<void> {
+    if (this.provedor === "agy") return; // idem copiarParaConta
     try {
       await this.cj.copiar(de, para);
     } catch (e) {
@@ -358,6 +410,8 @@ export class Trocador {
     if (!blob) return null;
     const perfil = await this.identidade(blob);
     if (!perfil) return this.estado.ativa;
+    // no agy, sem o e-mail na resposta do /usage não há identidade: não adota uma conta sem nome (v1)
+    if (this.provedor === "agy" && !perfil.email) return this.estado.ativa;
     let id = this.contaDoPerfil(perfil);
     const nova = !id;
     if (!id) {
@@ -374,7 +428,7 @@ export class Trocador {
       if (anterior && this.ultimaPrincipal && this.ultimaPrincipal[0] === anterior && this.estado.contas[anterior]) {
         // A principal tinha o token mais novo da conta que saiu; sem isto ele se perderia.
         const pasta = this.estado.contas[anterior]!.pasta;
-        await this.cred.gravar(pasta, comLogin(await this.cred.ler(pasta), soLogin(this.ultimaPrincipal[1])));
+        await this.cred.gravar(pasta, this.comLoginP(await this.cred.ler(pasta), this.soLoginP(this.ultimaPrincipal[1])));
       }
       if (anterior) {
         this.evento("info", `A conta em uso mudou por fora do agente: agora é ${this.estado.contas[id]!.email}.`, {
@@ -389,10 +443,10 @@ export class Trocador {
     }
     const antes = this.ultimaPrincipal;
     this.ultimaPrincipal = [id, blob];
-    if (antes && antes[0] === id && hashToken(antes[1]) !== hashToken(blob)) this.ganchos.aoRenovarPrincipal?.(id);
+    if (antes && antes[0] === id && this.hashP(antes[1]) !== this.hashP(blob)) this.ganchos.aoRenovarPrincipal?.(id);
     const c = this.estado.contas[id]!;
     c.precisaLogin = false;
-    c.tokenExpiraEm = expiraEm(blob) || null;
+    c.tokenExpiraEm = this.expiraP(blob) || null;
     if (nova) this.ganchos.aoConectar?.(id);
     return id;
   }
@@ -419,10 +473,10 @@ export class Trocador {
     if (this.trilhaDe(destino)) return { ok: false, erro: "a conta está na trilha de um projeto separado" };
     let atual = await this.cred.ler(PRINCIPAL);
     // A principal não tem login de conta nenhuma (vazia, só os logins MCP, ou um login morto de ninguém conhecido).
-    let semConta = !hashToken(atual);
+    let semConta = !this.hashP(atual);
     // O login da conta em uso morreu (0.16.4): o token segue na principal, mas ninguém consegue usá-lo. Vale como sem
     // conta: "já está nela" não serve (a reposição não fazia nada), e o login morto não vai para a pasta da conta.
-    const morta = !semConta && !!this.principalMorta && this.principalMorta.hash === hashToken(atual);
+    const morta = !semConta && !!this.principalMorta && this.principalMorta.hash === this.hashP(atual);
     if (morta) semConta = true;
     if (!morta && atual && !(await this.identidade(atual))) {
       // Sem login nenhum na principal (computador novo, ou o assistente saiu da conta) ou com um login que não vale
@@ -434,7 +488,7 @@ export class Trocador {
         return { ok: false, erro: "não consegui identificar a conta em uso" };
       }
       semConta = true;
-      if (hashToken(atual)) this.guardarCopiaDaPrincipal(atual);
+      if (this.hashP(atual)) this.guardarCopiaDaPrincipal(atual);
       this.evento("info", `O assistente estava ${motivo}; a conta da troca entra no lugar.`);
     }
     // Principal sem conta: o que está nela não é login de ninguém daqui, então não vai para a pasta da conta que consta
@@ -458,10 +512,10 @@ export class Trocador {
       }
       if (atual && de && contas[de]) {
         const guardada = await this.cred.ler(contas[de]!.pasta);
-        await this.cred.gravar(contas[de]!.pasta, comLogin(guardada, soLogin(atual)));
+        await this.cred.gravar(contas[de]!.pasta, this.comLoginP(guardada, this.soLoginP(atual)));
         await this.copiarParaConta(contas[de]!);
       }
-      const nova = comLogin(atual, soLogin(blobAlvo));
+      const nova = this.comLoginP(atual, this.soLoginP(blobAlvo));
       await this.cred.gravar(PRINCIPAL, nova);
       this.ultimaPrincipal = [destino, nova];
       this.anotarPrincipal(nova);
@@ -498,12 +552,12 @@ export class Trocador {
   private async prepararDestino(destino: string, semConta: boolean): Promise<{ ok: true; blob: Blob } | { ok: false; erro: string }> {
     const alvo = this.estado.contas[destino]!;
     let blobAlvo = await this.cred.ler(alvo.pasta);
-    if (blobAlvo && expiraEm(blobAlvo) < this.agora() + RENOVAR_ANTES_S) {
+    if (blobAlvo && this.expiraP(blobAlvo) < this.agora() + RENOVAR_ANTES_S) {
       // Token perto de vencer: renova antes de pôr na principal, ainda com a conta travada. Com a principal sem conta,
       // vale também para a conta que consta em uso: o assistente saiu dela e ninguém aqui guarda um token mais novo.
       const renovou = await this.renovarDentro(destino, semConta);
       if (renovou === true) blobAlvo = await this.cred.ler(alvo.pasta);
-      else if (renovou === false && expiraEm(blobAlvo) <= this.agora()) {
+      else if (renovou === false && this.expiraP(blobAlvo) <= this.agora()) {
         // Vencido e o assistente disse que o login morreu: na principal, ele só seria apagado pelo assistente, que
         // pede login (09/11/2026: o Corrigir repunha o mesmo login morto no AIR e dizia "corrigido").
         alvo.precisaLogin = true;
@@ -515,8 +569,8 @@ export class Trocador {
     // em outro lugar. Uma cópia assim ia para o assistente, ele a apagava ao tentar renovar e a busca repunha a
     // mesma cópia de 10 em 10 minutos, sem a nuvem saber (16/11/2026). Sem leitura de uso recente com ela, o perfil
     // confere; recusado, renova antes, e o login morto volta como morto.
-    if (blobAlvo && oauth(blobAlvo).accessToken && expiraEm(blobAlvo) > this.agora() && !this.loginLidoHaPouco(alvo)) {
-      const { status } = await this.api.perfil(oauth(blobAlvo).accessToken!);
+    if (blobAlvo && this.oauthP(blobAlvo).accessToken && this.expiraP(blobAlvo) > this.agora() && !this.loginLidoHaPouco(alvo)) {
+      const { status } = await this.api.perfil(this.oauthP(blobAlvo).accessToken!);
       if (status === 401 || status === 403) {
         const renovou = await this.renovarDentro(destino, semConta);
         if (renovou === true) blobAlvo = await this.cred.ler(alvo.pasta);
@@ -527,7 +581,7 @@ export class Trocador {
         }
       }
     }
-    if (!temRenovacao(blobAlvo)) {
+    if (!this.temRenovP(blobAlvo)) {
       alvo.precisaLogin = true;
       this.evento("erro", `${alvo.email} está sem login guardado; entre de novo pelo painel.`, { conta: destino });
       return { ok: false, erro: "conta sem login guardado" };
@@ -541,14 +595,14 @@ export class Trocador {
    * recusa e que ninguém renovou em 15 minutos: o assistente não está conseguindo usá-lo (é quando ele pede login).
    */
   async principalSemConta(atual: Blob): Promise<string | null> {
-    const tok = oauth(atual).accessToken;
+    const tok = this.oauthP(atual).accessToken;
     if (!tok) return "sem login";
-    const vence = expiraEm(atual);
+    const vence = this.expiraP(atual);
     if (!vence || vence > this.agora()) return null;
-    if (!temRenovacao(atual)) return "com um login vencido e sem renovação";
+    if (!this.temRenovP(atual)) return "com um login vencido e sem renovação";
     const { status } = await this.api.perfil(tok);
     if (status !== 401 && status !== 403) return null;
-    const h = hashToken(atual)!;
+    const h = this.hashP(atual)!;
     const desde = (this.principalRecusadaDesde[h] ??= this.agora());
     return this.agora() - desde >= PRINCIPAL_MORTA_APOS_S ? "com um login que não abre mais" : null;
   }
@@ -569,8 +623,8 @@ export class Trocador {
     const pasta = this.estado.contas[id]!.pasta;
     const guardada = await this.cred.ler(pasta);
     const visto = this.ultimaPrincipal[1];
-    if (hashToken(visto) === hashToken(guardada) || expiraEm(visto) <= expiraEm(guardada)) return;
-    await this.cred.gravar(pasta, comLogin(guardada, soLogin(visto)));
+    if (this.hashP(visto) === this.hashP(guardada) || this.expiraP(visto) <= this.expiraP(guardada)) return;
+    await this.cred.gravar(pasta, this.comLoginP(guardada, this.soLoginP(visto)));
   }
 
   /** Cópia do login que sai da principal sem ter dono no Reveza: nada se perde, mesmo login morto. */
@@ -579,7 +633,7 @@ export class Trocador {
       const pasta = path.join(this.c.base, "copias");
       fs.mkdirSync(pasta, { recursive: true, mode: 0o700 });
       const arq = path.join(pasta, `principal-${this.agora()}.json`);
-      fs.writeFileSync(arq, JSON.stringify(soLogin(atual)), { mode: 0o600 });
+      fs.writeFileSync(arq, JSON.stringify(this.soLoginP(atual)), { mode: 0o600 });
       this.log.info(`login antigo da principal guardado em ${arq}`);
     } catch (e) {
       this.log.erro(`cópia do login antigo da principal: ${(e as Error).message}`);
@@ -596,10 +650,10 @@ export class Trocador {
         if (id === destino || this.estado.ativa !== destino) return;
         if (id && id === de && tentativa <= 3) {
           const pastaDe = this.estado.contas[de]!.pasta;
-          await this.cred.gravar(pastaDe, comLogin(await this.cred.ler(pastaDe), soLogin(blob)));
+          await this.cred.gravar(pastaDe, this.comLoginP(await this.cred.ler(pastaDe), this.soLoginP(blob)));
           const alvo = await this.cred.ler(this.estado.contas[destino]!.pasta);
-          await this.cred.gravar(PRINCIPAL, comLogin(blob, soLogin(alvo)));
-          this.ultimaPrincipal = [destino, comLogin(blob, soLogin(alvo))];
+          await this.cred.gravar(PRINCIPAL, this.comLoginP(blob, this.soLoginP(alvo)));
+          this.ultimaPrincipal = [destino, this.comLoginP(blob, this.soLoginP(alvo))];
           this.evento("info", "Uma sessão renovou o login antigo no meio da troca; refiz a troca.");
           this.relogio.agendar(() => void this.conferirTroca(destino, de, tentativa + 1), CONFERIR_TROCA_MS);
         } else if (tentativa > 3) {
@@ -632,7 +686,7 @@ export class Trocador {
   /** O login mais novo da conta que sai da trilha volta à pasta dela (as sessões da empresa o renovaram lá). */
   private async guardarDaTrilha(t: TrilhaLocal, id: string, blob: Blob | null): Promise<void> {
     const c = this.estado.contas[id];
-    if (!c || !hashToken(blob)) return;
+    if (!c || !this.hashP(blob)) return;
     if (!(await this.loginDaTrilhaE(blob!, id))) {
       // alguém entrou noutra conta dentro da trilha: o login fica guardado, mas não na pasta desta conta
       this.guardarCopiaDaPrincipal(blob!);
@@ -640,8 +694,8 @@ export class Trocador {
       return;
     }
     const guardada = await this.cred.ler(c.pasta);
-    if (hashToken(guardada) === hashToken(blob)) return;
-    await this.cred.gravar(c.pasta, comLogin(guardada, soLogin(blob!)));
+    if (this.hashP(guardada) === this.hashP(blob)) return;
+    await this.cred.gravar(c.pasta, this.comLoginP(guardada, this.soLoginP(blob!)));
   }
 
   /**
@@ -672,8 +726,8 @@ export class Trocador {
           return { ok: false, erro: "não consegui ler o login da trilha" };
         }
         if (de) await this.guardarDaTrilha(t, de, atual);
-        else if (hashToken(atual)) this.guardarCopiaDaPrincipal(atual!); // login sem dono conhecido na trilha: nada se perde
-        await this.cred.gravar(t.pasta, comLogin(atual, soLogin(p.blob)));
+        else if (this.hashP(atual)) this.guardarCopiaDaPrincipal(atual!); // login sem dono conhecido na trilha: nada se perde
+        await this.cred.gravar(t.pasta, this.comLoginP(atual, this.soLoginP(p.blob)));
         return { ok: true };
       });
       if (!r.ok) return r;
@@ -713,7 +767,7 @@ export class Trocador {
         if (id && id === de && tentativa <= 3) {
           await this.guardarDaTrilha(t, de, blob);
           const alvo = await this.cred.ler(this.estado.contas[destino]!.pasta);
-          await this.cred.gravar(t.pasta, comLogin(blob, soLogin(alvo)));
+          await this.cred.gravar(t.pasta, this.comLoginP(blob, this.soLoginP(alvo)));
           this.evento("info", `${t.nome}: uma sessão renovou o login antigo no meio da troca; refiz a troca.`, { empresa });
           this.relogio.agendar(() => void this.conferirTrilha(empresa, destino, de, tentativa + 1), CONFERIR_TROCA_MS);
         } else if (tentativa > 3) {
@@ -791,7 +845,7 @@ export class Trocador {
       return "bloqueado";
     }
     if (!this.ganchos.podeRenovar(id)) return "bloqueado";
-    const antes = expiraEm(await this.cred.ler(c.pasta));
+    const antes = this.expiraP(await this.cred.ler(c.pasta));
     let morto = false;
     for (const tentativa of [0, 1] as const) {
       let r: Resultado | void;
@@ -800,7 +854,7 @@ export class Trocador {
       } catch {
         continue;
       }
-      const depois = expiraEm(await this.cred.ler(c.pasta));
+      const depois = this.expiraP(await this.cred.ler(c.pasta));
       if (depois > antes && depois > this.agora() + RENOVAR_ANTES_S) {
         delete this.tropecoDesde[id];
         return true;
@@ -836,7 +890,7 @@ export class Trocador {
     // na trilha de uma empresa, o login vivo é o da pasta da trilha, e quem renova são as sessões de lá
     const trilha = ativa ? null : this.trilhaDe(id);
     const blob = await this.cred.ler(ativa ? PRINCIPAL : trilha ? trilha.pasta : c.pasta);
-    let o = oauth(blob);
+    let o = this.oauthP(blob);
     if (!o.accessToken) {
       if (!ativa && !trilha) {
         c.precisaLogin = true;
@@ -844,7 +898,7 @@ export class Trocador {
       }
       return;
     }
-    let exp = expiraEm(blob);
+    let exp = this.expiraP(blob);
     if (exp && exp < t + VENCIDO_EM_S) {
       if (ativa) {
         c.erro = "token da conta em uso vencido; as sessões renovam na próxima chamada";
@@ -853,7 +907,7 @@ export class Trocador {
         // busca repor a conta; se a cópia do cofre também estiver morta, a troca avisa a nuvem e ela manda outra.
         const motivo = exp <= t ? await this.principalSemConta(blob!) : null;
         if (motivo) {
-          const h = hashToken(blob)!;
+          const h = this.hashP(blob)!;
           if (this.principalMorta?.hash !== h) {
             this.principalMorta = { desde: t, hash: h };
             this.evento("erro", `O assistente está ${motivo} em ${c.email} (as sessões não conseguem usá-lo); reponho a conta ou troco para outra.`, { conta: id });
@@ -879,8 +933,8 @@ export class Trocador {
         return;
       }
       const novo = await this.cred.ler(c.pasta);
-      o = oauth(novo);
-      exp = expiraEm(novo);
+      o = this.oauthP(novo);
+      exp = this.expiraP(novo);
     }
     const { status, janelas } = await this.api.uso(o.accessToken!);
     this.ultimaLeitura[id] = t;
@@ -1117,10 +1171,10 @@ export class Trocador {
 
   /** Pasta de conta que ninguém acompanha: login terminado sem ninguém olhando, ou login largado. */
   async arrumarPastas(acompanhadas: Set<string>): Promise<void> {
-    if (!fs.existsSync(this.c.contas)) return;
+    if (!fs.existsSync(this.pastaBase())) return;
     const usadas = new Set(Object.values(this.estado.contas).map((c) => c.pasta));
-    for (const nome of fs.readdirSync(this.c.contas).sort()) {
-      const pasta = path.join(this.c.contas, nome);
+    for (const nome of fs.readdirSync(this.pastaBase()).sort()) {
+      const pasta = path.join(this.pastaBase(), nome);
       if (usadas.has(pasta) || acompanhadas.has(pasta)) continue;
       let st: fs.Stats;
       try {

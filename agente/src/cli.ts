@@ -12,6 +12,7 @@ import { ApiAnthropic, ROTULOS, type ApiContas } from "./anthropic.js";
 import { ClaudeCli, type Cli } from "./claudecli.js";
 import { caminhos, PORTA_PADRAO, PORTA_SOMBRA, sistemaAtual, VERSAO, type Caminhos, type Sistema } from "./config.js";
 import { credenciaisDoSistema } from "./credenciais/index.js";
+import { pecasAgy } from "./montagem-agy.js";
 import type { Credenciais } from "./credenciais/tipos.js";
 import { guardaDoSistema, SEGREDO_COFRE, type Guarda } from "./cofre/guarda.js";
 import { doctor, textoDoctor, type DepsDoctor } from "./doctor.js";
@@ -264,6 +265,14 @@ async function pecas(amb: Ambiente) {
   const cli = amb.fabricas?.cli?.() ?? new ClaudeCli(amb.exec);
   const api = amb.fabricas?.api?.() ?? new ApiAnthropic((await cli.versao().catch(() => null)) ?? undefined);
   return { cred, guarda, cli, api };
+}
+
+/**
+ * As peças do provedor agy, montadas como as do Claude acima (montagem-agy.ts). A v1 entrega as peças e o
+ * Trocador do agy testados; o ciclo do agente ainda é só o do Claude (docs/AGY.md diz o que falta para ligar).
+ */
+export function pecasDoAgy(amb: Ambiente) {
+  return pecasAgy(amb.exec, amb.c);
 }
 
 async function nuvemDe(amb: Ambiente, guarda: Guarda, manter: boolean): Promise<Nuvem | null> {
