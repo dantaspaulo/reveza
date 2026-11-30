@@ -45,7 +45,7 @@ import {
 } from "./credenciais/blob.js";
 import { PRINCIPAL, type Credenciais } from "./credenciais/tipos.js";
 import { estadoDaConta, gatilhoDeTroca, pctEfetivo } from "./decisao.js";
-import { novaConta, type ContaLocal, type EstadoLocal, type ItemFila, type TipoEvento, type TrilhaLocal } from "./estado.js";
+import { novaConta, provedorDe, type ContaLocal, type EstadoLocal, type ItemFila, type TipoEvento, type TrilhaLocal } from "./estado.js";
 import type { Log } from "./util/log.js";
 import type { Relogio } from "./util/tempo.js";
 import { lerJson } from "./util/arquivos.js";
@@ -345,6 +345,18 @@ export class Trocador {
     };
   }
 
+  /** A conta DESTE provedor cujo login guardado é este token (pelo hash dele); null quando nenhuma é. */
+  async contaDoToken(blob: Blob): Promise<string | null> {
+    const h = this.hashP(blob);
+    if (!h) return null;
+    for (const [id, c] of Object.entries(this.estado.contas)) {
+      if (provedorDe(c) !== this.provedor) continue;
+      const guardado = await this.cred.ler(c.pasta).catch(() => null);
+      if (this.hashP(guardado) === h) return id;
+    }
+    return null;
+  }
+
   contaPorEmail(email: string): string | null {
     const e = email.trim().toLowerCase();
     return Object.values(this.estado.contas).find((c) => c.email === e)?.id ?? null;
@@ -444,9 +456,16 @@ export class Trocador {
     if (!blob) return null;
     const perfil = await this.identidade(blob);
     if (!perfil) return this.ativaAtual;
-    // no agy, sem o e-mail na resposta do /usage não há identidade: não adota uma conta sem nome (v1)
-    if (this.provedor === "agy" && !perfil.email) return this.ativaAtual;
-    let id = this.contaDoPerfil(perfil);
+    let id: string | null;
+    if (this.provedor === "agy" && !perfil.email) {
+      // O /usage do agy 1.5.x não devolve e-mail (provado no servidor em 30/11/2026): sem e-mail, a identidade
+      // da principal é o hash do token dela, casado com o token guardado de cada conta — a importação da pasta
+      // de tokens deduplica pelo mesmo hash. Sem casamento, não adota (como a v1 fazia sem identidade).
+      id = await this.contaDoToken(blob);
+      if (!id) return this.ativaAtual;
+    } else {
+      id = this.contaDoPerfil(perfil);
+    }
     const nova = !id;
     if (!id) {
       const pasta = this.novaPasta();

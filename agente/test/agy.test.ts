@@ -52,6 +52,38 @@ const USO_JSON = {
   ],
 };
 
+/**
+ * A forma REAL do agy 1.5.20, capturada no servidor em 30/11/2026: os buckets moram em
+ * `command.data.groups[].buckets[]`, o reset vem em `reset_time` e NÃO há e-mail em campo nenhum.
+ */
+const USO_JSON_REAL = {
+  conversation_id: "",
+  status: "SUCCESS",
+  response: "Gemini Models\tWeekly Limit Remaining\t31%\t2026-12-04T05:41:13Z\n",
+  usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
+  command: {
+    name: "usage",
+    data: {
+      groups: [
+        {
+          name: "Gemini Models",
+          buckets: [
+            { id: "gemini-weekly", name: "Weekly Limit Remaining", remaining_fraction: 0.31, reset_time: "2026-12-04T05:41:13Z" },
+            { id: "gemini-5h", name: "Five Hour Limit Remaining", remaining_fraction: 0.94, reset_time: "2026-11-30T09:46:58Z" },
+          ],
+        },
+        {
+          name: "Claude and GPT models",
+          buckets: [
+            { id: "claude-weekly", name: "Weekly Limit Remaining", remaining_fraction: 1, reset_time: "2026-12-07T05:05:42Z" },
+            { id: "claude-5h", name: "Five Hour Limit Remaining", remaining_fraction: 1, reset_time: "2026-11-30T10:05:42Z" },
+          ],
+        },
+      ],
+    },
+  },
+};
+
 describe("blob do agy", () => {
   test("soLoginDe fica só com token e auth_method; comLoginDe troca o login e preserva o resto do arquivo", () => {
     const ativo = blobAgy("A1", 3600, T0, { instalacao: { id: 7 }, outraChave: "da-maquina" });
@@ -142,6 +174,20 @@ describe("parser do /usage do agy", () => {
     );
     assert.equal(j[0]!.resetEm, Math.floor(Date.parse("2027-01-15T05:00:00.000Z") / 1000));
     assert.equal(emailDoUsoAgy(USO_JSON), "a@exemplo.com");
+  });
+
+  test("a forma real do agy 1.5.20 (command.data.groups) lê os buckets e o reset_time, e não traz e-mail", () => {
+    const j = janelasDoUsoAgy(USO_JSON_REAL);
+    assert.deepEqual(
+      j.map((x) => [x.tipo, x.pct]),
+      [
+        ["five_hour", 6],
+        ["seven_day", 69],
+      ],
+    );
+    assert.equal(j[0]!.resetEm, Math.floor(Date.parse("2026-11-30T09:46:58Z") / 1000));
+    assert.equal(j[1]!.resetEm, Math.floor(Date.parse("2026-12-04T05:41:13Z") / 1000));
+    assert.equal(emailDoUsoAgy(USO_JSON_REAL), null, "o /usage real não devolve e-mail: a identidade vem do hash do token");
   });
 
   test("formato inesperado falha com erro claro, sem inventar número", () => {
@@ -255,6 +301,32 @@ describe("troca de conta do agy pelo Trocador", () => {
     // v2: a ativa é por provedor — a troca do agy mexe em `ativaAgy` e NÃO toca na ativa do Claude
     assert.equal(estado.ativaAgy, b);
     assert.equal(estado.ativa, null);
+  });
+
+  test("sem e-mail no /usage (agy 1.5.x), a principal é adotada pelo hash do token", async () => {
+    tmp = pastaTemporaria();
+    const relogio = new RelogioFalso();
+    const exec: Executor = {
+      rodar: async (argv: string[]): Promise<Resultado> =>
+        argv.includes("/usage") ? { codigo: 0, saida: JSON.stringify(USO_JSON_REAL), erro: "" } : { codigo: 0, saida: "", erro: "" },
+      iniciar: (): Processo => new ProcessoFalso(),
+    };
+    const estado = estadoInicial();
+    const trocador = novoTrocadorAgy({ estado, c: tmp.c, exec, relogio, log: new LogMemoria(), salvar: () => undefined });
+    const cred = new CredenciaisAgyArquivo(tmp.c.principalAgyDir);
+
+    // a conta já cadastrada (pela importação da pasta de tokens, sem e-mail descoberto), com o token dela guardado
+    const perfil: Perfil = { accountUuid: null, email: "dona@exemplo.com", orgUuid: null, org: null, orgTipo: null, tier: null };
+    const pasta = trocador.novaPasta();
+    const id = trocador.registrar(perfil, pasta, blobAgy("A1", 3600, relogio.agora()));
+    await cred.gravar(pasta, blobAgy("A1", 3600, relogio.agora()));
+    // e o MESMO token está na principal (é a conta em uso agora)
+    await cred.gravar(PRINCIPAL, blobAgy("A1", 3600, relogio.agora()));
+
+    const achada = await trocador.conferirPrincipal();
+    assert.equal(achada, id, "a adoção casa pelo hash do token, sem depender do e-mail do /usage");
+    assert.equal(estado.ativaAgy, id);
+    assert.equal(Object.keys(estado.contas).length, 1, "nenhuma conta nova foi criada");
   });
 
   test("renovar uma conta estacionada do agy: a validade do token avança e o Trocador aceita", async () => {

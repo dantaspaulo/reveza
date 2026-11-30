@@ -43,13 +43,18 @@ export function extrairJson(saida: string): unknown {
   throw new Error("a saída do `agy -p /usage` trouxe um JSON incompleto");
 }
 
-/** Todos os objetos que podem ser um bucket, em qualquer nível raso da resposta (grupos com buckets dentro etc.). */
+/**
+ * Todos os objetos que podem ser um bucket, em qualquer nível raso da resposta (grupos com buckets dentro etc.).
+ * A forma real do agy 1.5.20 (provada no servidor em 30/11/2026) é `command.data.groups[].buckets[]` — por isso
+ * `command` e `data` também são descidos; sem eles os buckets nunca eram achados.
+ */
 function candidatos(j: unknown, profundidade = 0): Record<string, unknown>[] {
-  if (!j || typeof j !== "object" || profundidade > 5) return [];
+  // a forma real (command.data.groups[].buckets[]) enterra o bucket 6 níveis abaixo da raiz
+  if (!j || typeof j !== "object" || profundidade > 8) return [];
   if (Array.isArray(j)) return j.flatMap((x) => candidatos(x, profundidade + 1));
   const o = j as Record<string, unknown>;
   const saida = [o];
-  for (const k of ["groups", "grupos", "buckets", "limits", "limites", "usage", "uso", "quotas", "cotas"]) {
+  for (const k of ["command", "data", "groups", "grupos", "buckets", "limits", "limites", "usage", "uso", "quotas", "cotas"]) {
     if (k in o) saida.push(...candidatos(o[k], profundidade + 1));
   }
   return saida;
@@ -74,7 +79,7 @@ function fracaoRestante(o: Record<string, unknown>): number | null {
 }
 
 function resetDoBucket(o: Record<string, unknown>): number | null {
-  for (const k of ["resets_at", "reset_at", "resetsAt", "resetEm", "reset"]) {
+  for (const k of ["resets_at", "reset_at", "reset_time", "resetsAt", "resetEm", "reset"]) {
     const v = o[k];
     if (typeof v === "number" && Number.isFinite(v)) return v > 1e12 ? Math.floor(v / 1000) : v;
     const iso = isoParaEpoch(typeof v === "string" ? v : null);
