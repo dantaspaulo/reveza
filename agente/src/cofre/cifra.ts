@@ -6,7 +6,7 @@
 // gravar, usa `<email>|registro`; o agente regrava em seguida com `conta_id|versao` (ver posse.ts).
 
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { soLogin, type Blob } from "../credenciais/blob.js";
+import { PROVEDOR_PADRAO, soLogin, soLoginDe, type Blob, type Provedor } from "../credenciais/blob.js";
 
 export const TAMANHO_CHAVE = 32;
 export const TAMANHO_NONCE = 12;
@@ -44,11 +44,29 @@ export function decifrar(chave: Buffer, aad: string, cifrado: Buffer, nonce: Buf
 
 /** Só `claudeAiOauth` e `organizationUuid` vão ao cofre; o resto da entrada (mcpOAuth) é da máquina. */
 export function cifrarLogin(chave: Buffer, aad: string, blob: Blob): { cifrado: Buffer; nonce: Buffer } {
-  return cifrar(chave, aad, Buffer.from(JSON.stringify(soLogin(blob)), "utf8"));
+  return cifrarLoginDe(chave, aad, blob, PROVEDOR_PADRAO);
+}
+
+/**
+ * Como `cifrarLogin`, para o provedor da conta (v2). O login do agy é o `token`/`auth_method` dele, e o provedor
+ * viaja CARIMBADO dentro do JSON cifrado (campo `provedor`): o esquema da nuvem não muda, e quem abre sabe de
+ * qual assistente é aquele login. O do Claude NÃO ganha carimbo nenhum: o cifrado dele fica byte a byte o mesmo
+ * de sempre, e um login antigo no cofre (sem carimbo) é do Claude ao abrir.
+ */
+export function cifrarLoginDe(chave: Buffer, aad: string, blob: Blob, provedor: Provedor): { cifrado: Buffer; nonce: Buffer } {
+  const login = soLoginDe(blob, provedor);
+  const corpo = provedor === PROVEDOR_PADRAO ? login : { ...login, provedor };
+  return cifrar(chave, aad, Buffer.from(JSON.stringify(corpo), "utf8"));
 }
 
 export function decifrarLogin(chave: Buffer, aad: string, cifrado: Buffer, nonce: Buffer): Blob {
+  return decifrarLoginDe(chave, aad, cifrado, nonce).login;
+}
+
+/** Como `decifrarLogin`, dizendo o provedor carimbado no login (sem carimbo, é o Claude: cofre de antes da v2). */
+export function decifrarLoginDe(chave: Buffer, aad: string, cifrado: Buffer, nonce: Buffer): { login: Blob; provedor: Provedor } {
   const v = JSON.parse(decifrar(chave, aad, cifrado, nonce).toString("utf8"));
   if (!v || typeof v !== "object") throw new Error("login do cofre ilegível");
-  return soLogin(v as Blob);
+  const provedor: Provedor = (v as Blob).provedor === "agy" ? "agy" : PROVEDOR_PADRAO;
+  return { login: soLoginDe(v as Blob, provedor), provedor };
 }
