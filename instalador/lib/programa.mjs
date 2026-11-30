@@ -30,7 +30,7 @@ export function rodar(cmd, args = [], { cwd, mostrar = false, env, entrada } = {
   return { ok: r.status === 0, saida: `${r.stdout ?? ""}`, erro: `${r.stderr ?? ""}${r.error ? r.error.message : ""}` };
 }
 
-export const existe = (cmd) => (WIN ? rodar("where", [cmd]) : rodar("sh", ["-c", `command -v "$0"`, cmd])).ok;
+export const existe = (cmd, env) => (WIN ? rodar("where", [cmd], { env }) : rodar("sh", ["-c", `command -v "$0"`, cmd], { env })).ok;
 export const npm = WIN ? "npm.cmd" : "npm";
 
 /** Alguém já escuta na porta (outro gestor de contas, ou o próprio agente)? */
@@ -479,11 +479,23 @@ export function acrescentarPath(bin) {
   return true;
 }
 
-/** O mod nas sessões: o marketplace é a pasta do programa; a porta acompanha o agente (7789 no modo sombra). */
+/**
+ * O mod nas sessões: o marketplace é a pasta do programa; a porta acompanha o agente (7789 no modo sombra). Quem já
+ * adicionou o marketplace `reveza` do GitHub (para a habilidade de instalar conversando, 0.24.0) fica com ele: o nome é
+ * o mesmo e o Claude Code recusa outra origem (`name_taken`). Aí o plugin vem do marketplace que já existe, atualizado,
+ * e nada se tira.
+ */
 export function instalarMod(app, { porta = 7788, env } = {}) {
-  if (!existe("claude")) return { ok: false, erro: t("claude não encontrado no PATH", "claude not found on PATH") };
+  if (!existe("claude", env)) return { ok: false, erro: t("claude não encontrado no PATH", "claude not found on PATH") };
   const r = rodar("claude", ["plugin", "install", "reveza", "--marketplace", app, "--scope", "user", "--config", `porta=${porta}`, "--json", "-y"], { env });
   if (r.ok) return { ok: true };
+  if (/name_taken|already added from a different source/i.test(r.saida + r.erro)) {
+    const u = rodar("claude", ["plugin", "marketplace", "update", "reveza"], { env });
+    const i = rodar("claude", ["plugin", "install", "reveza@reveza", "--scope", "user", "--config", `porta=${porta}`, "--json", "-y"], { env });
+    if (!i.ok) return { ok: false, erro: (i.saida + i.erro).trim().slice(-300) };
+    const p = rodar("claude", ["plugin", "update", "reveza@reveza"], { env });
+    return { ok: true, ...(u.ok && p.ok ? {} : { aviso: (u.erro + p.erro).trim().slice(-300) }) };
+  }
   if (/already installed|já instalad/i.test(r.saida + r.erro)) {
     const u = rodar("claude", ["plugin", "marketplace", "update", "reveza"], { env });
     const p = rodar("claude", ["plugin", "update", "reveza@reveza"], { env });
