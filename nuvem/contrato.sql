@@ -45,6 +45,7 @@ create table computadores (
 
 create table contas (
   id uuid primary key default gen_random_uuid(),
+  provedor text not null default 'claude',   -- 'claude' ou 'agy' (0053): com o e-mail e a organização, identifica a conta
   email text not null check (email = lower(email)),
   organizacao text,
   organizacao_id text,                       -- uuid da organização do Claude (0035): junto com o e-mail, identifica a conta
@@ -83,11 +84,13 @@ create table posse (
 );
 
 create table atribuicao (
-  computador_id uuid primary key references computadores on delete cascade,
+  computador_id uuid not null references computadores on delete cascade,
+  provedor text not null default 'claude',   -- uma atribuição por (computador, provedor) (0053)
   conta_id uuid references contas,           -- null = nenhuma conta livre
   motivo text not null,
   versao bigint not null default 1,
-  decidido_em timestamptz not null default now()
+  decidido_em timestamptz not null default now(),
+  primary key (computador_id, provedor)
 );
 
 create table uso_janelas (
@@ -240,13 +243,14 @@ create table auditoria (
 -- ------------------------------------------------------------------------------------------------ funções do agente
 -- Todas exigem que auth.uid() seja um computador não revogado. Devolvem jsonb.
 -- agente_registrar(nome, sistema, versao)                       -> {computador_id}
--- agente_ola(versao, diagnostico jsonb, conta_local, organizacao_id) -> {atribuicao, config, comandos_pendentes, ligar_codigo?}
+-- agente_ola(versao, diagnostico jsonb, conta_local, organizacao_id) -> {atribuicao, atribuicao_agy, config, comandos_pendentes, ligar_codigo?}
+--     (atribuicao_agy: a atribuição do provedor agy do mesmo computador, 0054; sem ela, nuvem de antes da v3)
 --     (a "busca" de 5 em 5 s: renova visto_em e as posses deste computador, devolve o que fazer)
 -- agente_pegar_posse(conta_id, motivo, segundos)                -> {ok, cofre?: {cifrado, nonce, versao}}
 -- agente_devolver_cofre(conta_id, cifrado, nonce, versao_anterior, expira_em) -> {ok, versao}  (exige posse)
 -- agente_soltar_posse(conta_id)                                 -> {ok}
--- agente_registrar_conta(email, organizacao, plano, nivel, cifrado, nonce, expira_em, organizacao_id, account_uuid)
---                                                               -> {conta_id}  (login novo; e-mail + organização é a conta, 0035)
+-- agente_registrar_conta(email, organizacao, plano, nivel, cifrado, nonce, expira_em, organizacao_id, account_uuid, provedor)
+--                                                               -> {conta_id}  (login novo; e-mail + provedor + organização é a conta, 0035/0054)
 -- agente_relatar_uso(janelas jsonb, historico jsonb)            -> {ok}
 -- agente_relatar_tokens(linhas jsonb, sessoes jsonb)            -> {ok}
 -- agente_limite(conta_id, sessao, tipo)                         -> {ok}  (sessão bateu o limite: decide na hora)
@@ -289,6 +293,7 @@ create table auditoria (
 -- ------------------------------------------------------------------------------------------------ decisão
 -- decidir(computador_id default null) -> roda a regra da seção 6 da ARQUITETURA para um ou todos os computadores;
 -- chamada pelo pg_cron a cada minuto, por agente_relatar_uso e agente_limite. Grava atribuicao e eventos.
+-- Desde a 0054 roda um passe por provedor (claude e agy) para cada computador: as atribuições dos dois não se tocam.
 -- A conta preferida de cada computador vem primeiro para ele e por último para os outros (seção 6).
 -- Na hora de trocar sem conta abaixo do aviso, vai para a com mais folga abaixo do gatilho; com a em uso cheia, pausada
 -- ou sem login, abaixo de 100% (rvz_escolher, 0031). A conta em uso pausada sai de uso na hora.
