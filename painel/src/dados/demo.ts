@@ -636,7 +636,9 @@ export function gerarDemo(agora: Date, semente = 7, versao = versaoDemo()): Dado
     aproveitarVencer: false,
     aproveitarHoras: 48,
     prioridadeGatilho: 75,
+    atualizacaoObservarMin: 60,
     atualizacaoVez: null,
+    atualizacaoEtapa: null,
     // a nuvem e o painel na versão da demonstração, com a atualização completa desligada (o padrão)
     nuvem: {
       versao,
@@ -1090,8 +1092,9 @@ export class FonteDemo implements Fonte {
         if (aviso >= troca) throw new ErroPainel("aviso_maior_que_troca")
       }
       const antes = this.d.config.auto
-      const { atualizacaoVez: _vez, proximoRodizioEm: _prox, nuvem: _nuvem, ...gravaveis } = campos
+      const { atualizacaoVez: _vez, atualizacaoEtapa: _etapa, proximoRodizioEm: _prox, nuvem: _nuvem, ...gravaveis } = campos
       void _vez
+      void _etapa
       void _prox
       void _nuvem
       Object.assign(this.d.config, gravaveis)

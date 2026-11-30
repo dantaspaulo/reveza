@@ -31,6 +31,8 @@ test("a opção começa desligada, só administrador liga, e chega aos computado
 test("um computador por vez: o segundo só começa quando o primeiro voltou na versão nova", async () => {
   const { b, admin, pc1, pc2 } = await preparar();
   await b.rpc(admin, "painel_config", { p_chave: "atualizar_sozinho", p_valor: true });
+  // sem a etapa da 0055 (o primeiro roda 1 h antes dos outros), que atualizar-etapas.test.mjs cobre
+  await b.rpc(admin, "painel_config", { p_chave: "atualizacao_observar_min", p_valor: 0 });
   assert.deepEqual(await vez(b, pc1), { pode: true });
   assert.deepEqual(await vez(b, pc2), { pode: false, motivo: "outro" });
   assert.deepEqual(await vez(b, pc1), { pode: false, motivo: "em_andamento" }, "nem o próprio pede de novo no meio");

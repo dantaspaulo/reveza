@@ -5,7 +5,7 @@
 // trava de compatibilidade), e o painel mostra.
 
 import { compararVersao } from "@/dados/derivados"
-import type { Comando, Computador, EstadoNuvem, Evento, ModoAtualizar, VezAtualizacao } from "@/dados/tipos"
+import type { Comando, Computador, EstadoNuvem, EtapaAtualizacao, Evento, ModoAtualizar, VezAtualizacao } from "@/dados/tipos"
 
 /** O corpo do pedido: nunca endereço nem caminho, só "a mais nova" (o agente confere tudo). */
 export const PEDIDO_ATUALIZAR = { versao: "mais_nova" } as const
@@ -274,7 +274,15 @@ export function entendeAssimQueSair(pc: Computador): boolean {
   return pc.diagnostico?.assimQueSair === true
 }
 
-export type EstadoNaAtualizacao = "em_dia" | "atualizando" | "na_fila" | "parada" | "falhou" | "precisa_nuvem" | "disponivel"
+export type EstadoNaAtualizacao =
+  | "em_dia"
+  | "atualizando"
+  | "na_fila"
+  | "observando"
+  | "parada"
+  | "falhou"
+  | "precisa_nuvem"
+  | "disponivel"
 
 /**
  * Onde cada computador está na atualização para `alvo` (o andamento do cartão de cima): já nela, atualizando agora (a vez
@@ -286,7 +294,8 @@ export function andamentoDeTodos(
   eventos: Evento[],
   vez: VezAtualizacao | null | undefined,
   modo: ModoAtualizar,
-  agora: Date
+  agora: Date,
+  etapa?: EtapaAtualizacao | null
 ): { pc: Computador; estado: EstadoNaAtualizacao }[] {
   return computadores.filter(ativo).map((pc) => {
     if (SEMVER.test(pc.versao) && compararVersao(pc.versao, alvo) >= 0) return { pc, estado: "em_dia" as const }
@@ -298,6 +307,8 @@ export function andamentoDeTodos(
     const vaiSozinho = modo === "madrugada" || (modo === "assim_que_sair" && entendeAssimQueSair(pc))
     // um voltou para a anterior: a vez parou para todos até o administrador retomar (não fica "esperando a vez" para sempre)
     if (vaiSozinho && vez?.estado === "falhou") return { pc, estado: "parada" as const }
+    // a etapa (0.24.0): a versão nova ainda roda no primeiro computador; os outros esperam o tempo dele nela
+    if (vaiSozinho && etapa?.estado === "observando" && compararVersao(alvo, etapa.para) <= 0) return { pc, estado: "observando" as const }
     return { pc, estado: vaiSozinho ? ("na_fila" as const) : ("disponivel" as const) }
   })
 }

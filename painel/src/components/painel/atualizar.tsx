@@ -14,6 +14,7 @@ import {
   CloudIcon,
   CloudUploadIcon,
   DownloadIcon,
+  EyeIcon,
   MoonIcon,
   PowerOffIcon,
   RefreshCwIcon,
@@ -29,6 +30,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field"
 import { Progress } from "@/components/ui/progress"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { useAcao, useAgora, useDados, useEstado, usePermissao } from "@/dados/contexto"
 import { estadoComputador, versaoMaisNova } from "@/dados/derivados"
@@ -192,6 +194,7 @@ const ICONE_DO_ESTADO: Record<EstadoNaAtualizacao, typeof MoonIcon | null> = {
   em_dia: CircleCheckIcon,
   atualizando: null,
   na_fila: ClockIcon,
+  observando: EyeIcon,
   parada: CirclePauseIcon,
   falhou: CircleXIcon,
   precisa_nuvem: CloudAlertIcon,
@@ -338,7 +341,19 @@ export function CartaoAtualizacoes() {
       (v): v is string => typeof v === "string" && SEMVER.test(v)
     )
   )
-  const linhas = alvo ? andamentoDeTodos(ativos, alvo, estado.eventos, estado.config.atualizacaoVez, modo, agora) : []
+  const etapa = estado.config.atualizacaoEtapa
+  const linhas = alvo ? andamentoDeTodos(ativos, alvo, estado.eventos, estado.config.atualizacaoVez, modo, agora, etapa) : []
+  // a etapa (0.24.0): a versão nova rodando no primeiro computador antes dos outros
+  const nomeDoPrimeiro = etapa ? (estado.computadores.find((c) => c.id === etapa.computadorId)?.nome ?? "?") : "?"
+  const observar = estado.config.atualizacaoObservarMin
+  const observando = modo !== "desligada" && observar > 0 && etapa?.estado === "observando" && linhas.some((l) => l.estado === "observando")
+  const opcoesObservar = [...new Set([0, 30, 60, 180, 720, observar])].filter((m) => Number.isInteger(m) && m >= 0).sort((a, b) => a - b)
+  const rotuloObservar = (m: number) =>
+    m === 0
+      ? t("computadores.atualizacao.observar.nao")
+      : m % 60 === 0
+        ? t("computadores.atualizacao.observar.horas", { n: m / 60 })
+        : t("computadores.atualizacao.observar.minutos", { n: m })
   const feitos = linhas.filter((l) => l.estado === "em_dia").length
   const algumAtras = linhas.some((l) => l.estado !== "em_dia")
   const mostrarAndamento =
@@ -393,6 +408,12 @@ export function CartaoAtualizacoes() {
   const parada = estado.config.atualizacaoVez?.estado === "falhou" && modo !== "desligada"
   const retomar = () =>
     void acao(() => fonte.salvarConfig({ atualizarSozinho: modo }), t("computadores.atualizacao.parada.retomada"))
+
+  const escolherObservar = (v: string) => {
+    const n = Number(v)
+    if (!Number.isInteger(n) || n === observar) return
+    void acao(() => fonte.salvarConfig({ atualizacaoObservarMin: n }), t("computadores.atualizacao.observar.salvo"))
+  }
 
   const escolher = (v: string) => {
     const novo = v as ModoAtualizar
@@ -484,12 +505,30 @@ export function CartaoAtualizacoes() {
           <Alert className="border-atencao-borda bg-atencao-fundo">
             <CirclePauseIcon className="text-atencao" />
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-atencao">{t("computadores.atualizacao.parada.texto")}</span>
+              <span className="text-atencao">
+                {etapa?.estado === "falhou"
+                  ? t("computadores.atualizacao.parada.etapa", { versao: etapa.para, computador: nomeDoPrimeiro })
+                  : t("computadores.atualizacao.parada.texto")}
+              </span>
               <Button size="sm" variant="outline" disabled={!pode} onClick={retomar}>
                 {t("computadores.atualizacao.parada.retomar")}
               </Button>
             </AlertDescription>
           </Alert>
+        ) : null}
+
+        {observando && etapa ? (
+          <div className="flex items-start gap-2 rounded-lg border p-3 text-xs text-muted-foreground" role="status">
+            <EyeIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            <span>
+              {t("computadores.atualizacao.etapa.observando", {
+                versao: etapa.para,
+                computador: nomeDoPrimeiro,
+                min: Math.min(etapa.presenteMin, observar),
+                total: observar,
+              })}
+            </span>
+          </div>
         ) : null}
 
         {mostrarAndamento && alvo ? (
@@ -557,6 +596,25 @@ export function CartaoAtualizacoes() {
               )
             })}
           </RadioGroup>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-1 basis-64 flex-col gap-0.5">
+            <span className="font-medium">{t("computadores.atualizacao.observar.titulo")}</span>
+            <span className="text-xs text-muted-foreground">{t("computadores.atualizacao.observar.texto")}</span>
+          </div>
+          <Select value={String(observar)} onValueChange={escolherObservar} disabled={!pode}>
+            <SelectTrigger size="sm" className="w-36" aria-label={t("computadores.atualizacao.observar.titulo")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {opcoesObservar.map((m) => (
+                <SelectItem key={m} value={String(m)}>
+                  {rotuloObservar(m)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
       </CardContent>

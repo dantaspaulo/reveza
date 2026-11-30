@@ -59,6 +59,7 @@ import { etapasDoCaminho, manterNuvemPrevisto, numeroDaEtapa } from "./lib/etapa
 import { mostrarPaginaDoToken, PAGINA_TOKEN_SUPABASE, PAGINA_TOKEN_VERCEL } from "./lib/navegador.mjs";
 import { construir, prepararPasta } from "./lib/painel.mjs";
 import { esperarConta } from "./lib/prova.mjs";
+import { esperarAgenteNovo, falavaComNuvem } from "./lib/subiu.mjs";
 import {
   acrescentarPath, ambienteLimpo, criarLancador, existe, gravarConfigLocal, gravarInstalacao, instalarMod, instalarPrograma, lerInstalacao,
   linhaPath, npm, portaOcupada, removerMod, rodar,
@@ -406,31 +407,47 @@ async function servico(ctx) {
     const m = instalarMod(ctx.app, { porta: 7788 });
     m.ok ? ok(t("mod nas sessões do Claude Code (vale nas sessões novas; /reveza mostra as contas)", "mod in Claude Code sessions (applies to new sessions; /reveza shows the accounts)"))
       : nao(t(`mod: ${m.erro}`, `mod: ${m.erro}`));
+    if (m.ok && m.aviso) info(t(`mod: não deu para buscar a versão mais nova do plugin agora (${m.aviso})`, `mod: could not fetch the newest plugin version now (${m.aviso})`));
   }
 }
 
-/** A versão do agente que está respondendo na ponte local (pelo `reveza status --json` do programa instalado). */
-function versaoRodando(ctx) {
+/** O estado do agente que está respondendo na ponte local (o `reveza status --json` do programa em `ctx.cli`), ou null. */
+function estadoRodando(ctx) {
   const r = reveza(ctx, ["status", "--json", ...(ctx.sombra ? ["--sombra"] : [])]);
   try {
     const e = JSON.parse(r.saida);
-    return e.parado ? null : e.programa ?? null;
+    return e && typeof e === "object" ? e : null;
   } catch {
     return null;
   }
 }
 
 /**
- * Depois de atualizar: o agente novo precisa responder na porta local. Se não responder em 30 s, volta o programa
- * anterior e a configuração da cópia, sobe o serviço de novo e para com erro (nada se perde: contas e logins ficam).
+ * Antes de trocar o programa: o agente de agora falava com a nuvem? (pelo programa ainda instalado; sem ele, não)
+ * Só então a conferência depois de atualizar cobra que o novo fale com ela também.
+ */
+function nuvemAntesDeAtualizar(ctx) {
+  const cli = path.join(ctx.app, "agente", "dist", "src", "cli.js");
+  if (!existsSync(cli)) return false;
+  return falavaComNuvem(estadoRodando({ ...ctx, cli }));
+}
+
+/**
+ * Depois de atualizar: o agente novo precisa responder na porta local em 30 s e, se o de antes falava com a nuvem,
+ * falar com ela em até 2 min (0.24.0). Senão, volta o programa anterior e a configuração da cópia, sobe o serviço de
+ * novo e para com erro (nada se perde: contas e logins ficam).
  */
 async function conferirSubiu(ctx) {
   const porta = ctx.sombra ? 7789 : 7788;
-  for (let i = 0; i < 30; i++) {
-    if (versaoRodando(ctx) === VERSAO) return ok(t(`o agente ${VERSAO} está rodando`, `agent ${VERSAO} is running`));
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-  nao(t("o agente novo não respondeu em 30 s: voltando para a versão anterior", "the new agent did not answer in 30 s: going back to the previous version"));
+  const r = await esperarAgenteNovo({ ler: () => estadoRodando(ctx), versao: VERSAO, nuvemAntes: !!ctx.nuvemAntes,
+    dormir: (ms) => new Promise((ok) => setTimeout(ok, ms)) });
+  if (r.ok) return ok(ctx.nuvemAntes ? t(`o agente ${VERSAO} está rodando e fala com a nuvem`, `agent ${VERSAO} is running and talks to the cloud`)
+    : t(`o agente ${VERSAO} está rodando`, `agent ${VERSAO} is running`));
+  const semNuvem = r.motivo === "sem_nuvem";
+  nao(semNuvem
+    ? t("o agente novo responde, mas não falou com a nuvem em 2 min (o anterior falava): voltando para a versão anterior",
+      "the new agent answers, but did not talk to the cloud in 2 min (the previous one did): going back to the previous version")
+    : t("o agente novo não respondeu em 30 s: voltando para a versão anterior", "the new agent did not answer in 30 s: going back to the previous version"));
   if (!voltarAtualizacao(ctx.app, BASE, ctx.copia)) throw new Error(t("não havia versão anterior para voltar; veja os logs em ~/.reveza/logs", "there was no previous version to go back to; see the logs in ~/.reveza/logs"));
   ctx.cli = path.join(ctx.app, "agente", "dist", "src", "cli.js");
   criarLancador(BIN, ctx.cli);
@@ -441,8 +458,11 @@ async function conferirSubiu(ctx) {
     if (!voltou) await new Promise((r) => setTimeout(r, 1000));
   }
   throw new Error(voltou
-    ? t(`a versão ${VERSAO} não subiu; voltei para a anterior, que está rodando. Contas e logins ficaram como estavam. Cópia: ${ctx.copia}`,
-      `version ${VERSAO} did not start; went back to the previous one, which is running. Accounts and logins stayed as they were. Copy: ${ctx.copia}`)
+    ? semNuvem
+      ? t(`a versão ${VERSAO} não falou com a nuvem; voltei para a anterior, que está rodando. Contas e logins ficaram como estavam. Cópia: ${ctx.copia}`,
+        `version ${VERSAO} did not talk to the cloud; went back to the previous one, which is running. Accounts and logins stayed as they were. Copy: ${ctx.copia}`)
+      : t(`a versão ${VERSAO} não subiu; voltei para a anterior, que está rodando. Contas e logins ficaram como estavam. Cópia: ${ctx.copia}`,
+        `version ${VERSAO} did not start; went back to the previous one, which is running. Accounts and logins stayed as they were. Copy: ${ctx.copia}`)
     : t(`a versão ${VERSAO} não subiu e a anterior também não respondeu: rode reveza doctor. Cópia do estado: ${ctx.copia}`,
       `version ${VERSAO} did not start and the previous one did not answer either: run reveza doctor. State copy: ${ctx.copia}`));
 }
@@ -1003,6 +1023,8 @@ async function main() {
       // antes de mexer em qualquer coisa: cópia conferida do estado (contas, logins, uso, configuração, identidade)
       ctx.copia = copiarEstado(BASE, `antes-${VERSAO}`);
       ok(t(`cópia do estado antes de atualizar: ${ctx.copia}`, `state copy before updating: ${ctx.copia}`));
+      // o agente de agora falava com a nuvem? (lido antes de trocar o programa; a conferência do fim cobra o mesmo do novo)
+      if (ctx.atualizar && !ctx.semServico) ctx.nuvemAntes = nuvemAntesDeAtualizar(ctx);
     }
     etapa("programa");
     await programa(ctx);

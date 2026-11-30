@@ -5,7 +5,7 @@
 -- Os dois só avisam: nada troca conta, segura sessão ou apaga dado. Canal e webhook antigos não ganham os eventos novos
 -- sozinhos; quem quiser marca no painel (Alertas e Integrações).
 --
--- Uso estranho (docs/ARQUITETURA.md, seção 9, item 13): a vigia de cada minuto olha a hora H que terminou há mais de
+-- Uso estranho (docs/ARQUITETURA.md, seção 9, item 13): a vigia (de 2 em 2 min) olha a hora H que terminou há mais de
 -- 1 h (H = a hora cheia de agora menos 2 h). Por conta que não está saindo, avisa quando a mediana das leituras limpas
 -- da janela de 5 h em H passou 10 pontos ou mais da mediana em H-1, sem nenhuma resposta do Reveza nessa conta em H-1,
 -- H e H+1. Leitura limpa é a da 0053: não destoa 5 pontos dos dois vizinhos; a leitura velha alternando com a

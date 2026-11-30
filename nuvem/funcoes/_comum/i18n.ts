@@ -100,6 +100,21 @@ function emIngles(e: EventoTexto): string | null {
     }
     case "atualizacao_falhou": {
       const para = typeof d.para === "string" && d.para ? d.para : "?";
+      if (d.parte === "etapa") {
+        // 0.24.0: a versão nova rodou primeiro num computador e teve problema; o nome vem do texto, a hora do erro
+        const m = /^A \S+ rodou primeiro em (.+?) e teve problema:/s.exec(texto);
+        const nome = m ? nomeDoPc(m[1]!) : "a computer";
+        const erro = typeof d.erro === "string" ? d.erro : "";
+        let causa = "";
+        if (d.razao === "troca_falhou") {
+          const h = /em (\d{1,2}\/\d{1,2} \d{1,2}:\d{2})$/.exec(erro);
+          causa = h ? `: an account switch didn't take on it on ${dataEmIngles(h[1]!)}` : ": an account switch didn't take on it";
+        } else if (d.razao === "voltou") {
+          const v = /para a (\d{1,4}\.\d{1,4}\.\d{1,4})$/.exec(erro);
+          causa = v ? `: it went back to ${v[1]}` : ": it went back to the previous version";
+        }
+        return `${para} ran first on ${nome} and had a problem${causa}. The other computers won't update on their own until someone checks and chooses Resume (Computers, Update).`;
+      }
       if (d.parte === "nuvem") {
         const erro = typeof d.erro === "string" && d.erro ? d.erro : "no reason given";
         return `The cloud update to ${para} stopped: ${erro}. Nothing was left half done (each migration applies fully or not at all); the cloud stays on the previous version, and the computers wait.`;

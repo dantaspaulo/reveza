@@ -13,6 +13,7 @@ import {
   modoAtualizar,
   paraDiagnostico,
   paraNuvem,
+  paraEtapa,
   paraVez,
   valorDoModo,
 } from "./supabase"
@@ -72,6 +73,7 @@ describe("FonteSupabase (partes puras)", () => {
     expect(Object.values(CHAVES_CONFIG).sort()).toEqual(
       [
         "assistente_atualizar",
+        "atualizacao_observar_min",
         "atualizar_sozinho",
         "auto",
         "aviso",
@@ -136,6 +138,16 @@ describe("FonteSupabase (partes puras)", () => {
     })
     for (const mau of [null, "x", [], { computador: "pc-1", para: "https://x", desde, estado: "em_andamento" }, { computador: "pc-1", para: "0.2.1", desde: "lixo", estado: "em_andamento" }, { computador: "pc-1", para: "0.2.1", desde, estado: "qualquer" }])
       expect(paraVez(mau)).toBeNull()
+  })
+
+  it("a etapa da atualização (0.24.0, escrita pelo banco) só entra conferida; os minutos de uso em inteiro", () => {
+    const desde = "2026-11-30T10:00:00.123456+00:00"
+    const boa = { para: "0.24.0", computador: "pc-1", desde, contado_em: desde, presente_s: 754, estado: "observando" }
+    expect(paraEtapa(boa)).toEqual({ para: "0.24.0", computadorId: "pc-1", estado: "observando", desde: "2026-11-30T10:00:00.123Z", presenteMin: 12 })
+    expect(paraEtapa({ ...boa, estado: "aprovada", presente_s: "x" })?.presenteMin).toBe(0)
+    expect(paraEtapa({ ...boa, estado: "falhou", razao: "troca_falhou" })?.estado).toBe("falhou")
+    for (const mau of [null, "x", [], { ...boa, para: "javascript:x" }, { ...boa, computador: 7 }, { ...boa, desde: "lixo" }, { ...boa, estado: "qualquer" }])
+      expect(paraEtapa(mau)).toBeNull()
   })
 
   it("o rótulo do destino de um alerta nunca mostra segredo", () => {

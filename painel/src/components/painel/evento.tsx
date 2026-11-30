@@ -90,6 +90,12 @@ export function textoEvento(e: Evento, estado: Pick<Instantaneo, "contas" | "com
   if (d.atualizacao_completa === "ligada" || d.atualizacao_completa === "desligada") {
     return { titulo: t(d.atualizacao_completa === "ligada" ? "evento.completaLigada" : "evento.completaDesligada", { computador: vars.computador }), detalhe: null }
   }
+  // a etapa da atualização (0.24.0): a versão nova chegou primeiro num computador; rodou o tempo e os outros seguem
+  if (d.etapa === "observando" || d.etapa === "aprovada") {
+    const minutos = typeof d.minutos === "number" && Number.isFinite(d.minutos) ? d.minutos : "?"
+    const chave = d.etapa === "observando" ? "evento.etapaComecou" : "evento.etapaAprovada"
+    return { titulo: t(chave, { para: versao(d.para), computador: vars.computador, minutos }), detalhe: null }
+  }
   if (typeof d.atualizacao === "string" && ["pedida", "concluida", "falhou", "precisa_nuvem"].includes(d.atualizacao)) {
     const v = { computador: vars.computador, de: versao(d.de), para: versao(d.para) }
     const chave =
@@ -158,7 +164,10 @@ export function textoEvento(e: Evento, estado: Pick<Instantaneo, "contas" | "com
       break
     }
     case "alerta":
-      if (d.motivo === "atualizacao_falhou") {
+      if (d.motivo === "atualizacao_falhou" && d.parte === "etapa") {
+        titulo = t("evento.etapaFalhou", { para: versao(d.para), computador: vars.computador })
+        detalhe = d.razao === "troca_falhou" ? t("evento.etapaRazaoTroca") : d.razao === "voltou" ? t("evento.etapaRazaoVoltou") : null
+      } else if (d.motivo === "atualizacao_falhou") {
         titulo =
           d.parte === "nuvem"
             ? t("evento.nuvemFalhou", { para: versao(d.para) })

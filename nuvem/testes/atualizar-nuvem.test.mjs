@@ -134,6 +134,9 @@ test("o fim da publicação: concluída marca o que está no ar; falhou avisa e 
   await b.config("nuvem_versao", "0.3.1");
   await b.config("publicado", { funcoes: "0.3.0", painel: "0.3.0" });
   await b.config("atualizar_sozinho", "assim_que_sair");
+  // a etapa da 0055 (o primeiro roda 1 h antes dos outros) fica de fora: aqui é a ordem da publicação
+  // (atualizar-etapas.test.mjs cobre a etapa)
+  await b.config("atualizacao_observar_min", 0);
   await guardar(b, pc1);
   // a ordem: com a atualização completa ligada, os computadores esperam a publicação da versão da nuvem
   assert.deepEqual(await b.rpc(pc2, "agente_vez_de_atualizar", { p_de: "0.3.0", p_para: "0.3.1" }), { pode: false, motivo: "publicacao" });

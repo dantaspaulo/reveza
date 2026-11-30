@@ -90,6 +90,25 @@ test("em inglês: a atualização que falhou, da nuvem, da publicação e do com
     /^The automatic update of a computer to 0\.5\.0 failed and rolled back to the previous version\. /);
 });
 
+test("em inglês: a etapa da atualização (0.24.0): o primeiro teve problema", () => {
+  const ev = (texto, dados) => ({ tipo: "alerta", texto, dados: { motivo: "atualizacao_falhou", parte: "etapa", para: "0.5.0", ...dados } });
+  const fim = "Os outros computadores não vão se atualizar sozinhos até alguém conferir e escolher Retomar (Computadores, Atualizar).";
+  const espera = "The other computers won't update on their own until someone checks and chooses Resume (Computers, Update).";
+  assert.equal(textoDoEvento(ev(`A 0.5.0 rodou primeiro em Mac mini e teve problema: uma troca de conta não firmou nele em 30/11 10:05. ${fim}`,
+    { razao: "troca_falhou", erro: "uma troca de conta não firmou nele em 30/11 10:05" }), "en"),
+    `0.5.0 ran first on computer Mac mini and had a problem: an account switch didn't take on it on Nov 30, 10:05. ${espera}`);
+  assert.equal(textoDoEvento(ev(`A 0.5.0 rodou primeiro em um computador e teve problema: ele voltou para a 0.4.9. ${fim}`,
+    { razao: "voltou", erro: "ele voltou para a 0.4.9" }), "en"),
+    `0.5.0 ran first on a computer and had a problem: it went back to 0.4.9. ${espera}`);
+  // dado de outra versão (razão que este texto não conhece, sem a hora): o genérico, nunca "undefined"
+  assert.equal(textoDoEvento(ev("qualquer", { razao: "nova", erro: "x" }), "en"),
+    `0.5.0 ran first on a computer and had a problem. ${espera}`);
+  assert.equal(textoDoEvento(ev("qualquer", { razao: "troca_falhou", erro: "sem hora" }), "en"),
+    `0.5.0 ran first on a computer and had a problem: an account switch didn't take on it. ${espera}`);
+  assert.equal(textoDoEvento(ev("qualquer", { razao: "voltou", erro: "ele voltou para a versão anterior" }), "en"),
+    `0.5.0 ran first on a computer and had a problem: it went back to the previous version. ${espera}`);
+});
+
 test("os textos fixos: pt-BR por padrão, inglês na instalação em inglês", () => {
   assert.equal(textos("pt-BR").tituloResumo, "Reveza AI · resumo do dia");
   assert.equal(textos("en").tituloResumo, "Reveza AI · Daily summary");

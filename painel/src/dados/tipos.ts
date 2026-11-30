@@ -197,8 +197,15 @@ export interface ConfigTroca {
    * (30 a 95, 75 de fábrica).
    */
   prioridadeGatilho: number
+  /**
+   * 0.24.0 (0055): os minutos de uso do primeiro computador na versão nova antes de os outros se atualizarem sozinhos
+   * (0 desliga; 15 a 1440; 60 de fábrica).
+   */
+  atualizacaoObservarMin: number
   /** Só leitura: de quem é a vez de atualizar sozinho agora (config `atualizacao_vez`, um computador por vez). */
   atualizacaoVez?: VezAtualizacao | null
+  /** Só leitura: a etapa da versão nova (config `atualizacao_etapa`, 0.24.0): o primeiro computador e o tempo dele nela. */
+  atualizacaoEtapa?: EtapaAtualizacao | null
   /** Só leitura: a nuvem e o painel (0.3.0): a versão da nuvem, o que está no ar e o andamento. */
   nuvem?: EstadoNuvem | null
   /** Só leitura: quando o banco marcou o próximo rodízio. */
@@ -236,6 +243,16 @@ export interface VezAtualizacao {
   para: string
   estado: "em_andamento" | "concluida" | "falhou"
   desde: string
+}
+
+/** A etapa da atualização sozinha (0.24.0): a versão nova roda bem no primeiro computador antes dos outros. */
+export interface EtapaAtualizacao {
+  para: string
+  computadorId: string
+  estado: "observando" | "aprovada" | "falhou"
+  desde: string
+  /** Minutos de uso do primeiro na versão nova, dando notícia (o tempo parado não conta). */
+  presenteMin: number
 }
 
 export type TipoEvento = "troca" | "aviso" | "limite" | "retomada" | "conexao" | "erro" | "info" | "alerta"

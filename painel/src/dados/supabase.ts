@@ -61,6 +61,7 @@ import type {
   TrocaUso,
   EstadoNuvem,
   VezAtualizacao,
+  EtapaAtualizacao,
   WebhookSaida,
 } from "./tipos"
 
@@ -95,12 +96,14 @@ export const CONFIG_PADRAO: ConfigTroca = {
   aproveitarVencer: false,
   aproveitarHoras: 48,
   prioridadeGatilho: 75,
+  atualizacaoObservarMin: 60,
   atualizacaoVez: null,
+  atualizacaoEtapa: null,
   nuvem: null,
   proximoRodizioEm: null,
 }
 
-type CampoGravavel = Exclude<keyof ConfigTroca, "proximoRodizioEm" | "atualizacaoVez" | "nuvem">
+type CampoGravavel = Exclude<keyof ConfigTroca, "proximoRodizioEm" | "atualizacaoVez" | "atualizacaoEtapa" | "nuvem">
 
 /** O jeito de atualizar sozinho a partir do valor do banco: false/true de antes da escolha, ou o nome (0020). */
 export function modoAtualizar(valor: unknown): ModoAtualizar {
@@ -129,6 +132,18 @@ export function paraVez(v: unknown): VezAtualizacao | null {
   const desde = typeof x.desde === "string" ? Date.parse(x.desde) : NaN
   if (!Number.isFinite(desde)) return null
   return { computadorId: x.computador, para: x.para, estado: x.estado, desde: new Date(desde).toISOString() }
+}
+
+/** A etapa da atualização (config `atualizacao_etapa`, escrita pelo banco, 0.24.0): só o que a tela usa, conferido. */
+export function paraEtapa(v: unknown): EtapaAtualizacao | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null
+  const x = v as Record<string, unknown>
+  if (typeof x.computador !== "string" || typeof x.para !== "string" || !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(x.para)) return null
+  if (x.estado !== "observando" && x.estado !== "aprovada" && x.estado !== "falhou") return null
+  const desde = typeof x.desde === "string" ? Date.parse(x.desde) : NaN
+  if (!Number.isFinite(desde)) return null
+  const s = typeof x.presente_s === "number" && Number.isFinite(x.presente_s) && x.presente_s > 0 ? x.presente_s : 0
+  return { para: x.para, computadorId: x.computador, estado: x.estado, desde: new Date(desde).toISOString(), presenteMin: Math.floor(s / 60) }
 }
 
 const SEMVER = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/
@@ -186,6 +201,7 @@ export const CHAVES_CONFIG: Record<CampoGravavel, string> = {
   aproveitarVencer: "aproveitar_vencer",
   aproveitarHoras: "aproveitar_horas",
   prioridadeGatilho: "prioridade_gatilho",
+  atualizacaoObservarMin: "atualizacao_observar_min",
 }
 
 const CAMPOS_CONTA: Record<keyof CamposConta, string> = {
@@ -637,6 +653,7 @@ export class FonteSupabase implements Fonte {
     cfg.atualizarSozinho = modoAtualizar(porChave.get("atualizar_sozinho"))
     cfg.assistenteAtualizar = modoAssistente(porChave.get("assistente_atualizar"))
     cfg.atualizacaoVez = paraVez(porChave.get("atualizacao_vez"))
+    cfg.atualizacaoEtapa = paraEtapa(porChave.get("atualizacao_etapa"))
     cfg.nuvem = paraNuvem(porChave)
 
     return {

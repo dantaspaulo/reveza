@@ -45,6 +45,8 @@ export default secao({
         parada: {
           texto:
             "A atualização sozinha parou: um computador não voltou na versão nova. Confira o computador no cartão dele; os outros só seguem quando você retomar.",
+          etapa:
+            "A atualização sozinha parou: a {versao} teve problema no primeiro computador ({computador}). Confira o alerta; ao retomar, a observação recomeça do zero.",
           retomar: "Retomar",
           retomada: "Atualização sozinha retomada",
         },
@@ -55,10 +57,24 @@ export default secao({
           atualizando: "atualizando…",
           na_fila: "esperando a vez",
           na_filaMadrugada: "de madrugada",
+          observando: "esperando o primeiro",
           parada: "parada",
           falhou: "não atualizou",
           precisa_nuvem: "esperando a nuvem",
           disponivel: "versão nova disponível",
+        },
+        etapa: {
+          observando:
+            "A {versao} está rodando primeiro em {computador}: {min} de {total} min de uso. Os outros computadores se atualizam sozinhos depois, se tudo correr bem.",
+        },
+        observar: {
+          titulo: "Antes dos outros",
+          texto:
+            "Com versão nova, o primeiro computador roda nela este tempo (contando só quando ele dá notícia) antes de os outros se atualizarem sozinhos. Se ele tiver problema, os outros param.",
+          nao: "Não esperar",
+          minutos: "{n} min",
+          horas: "{n} h",
+          salvo: "Antes dos outros: salvo",
         },
         modo: {
           titulo: "Atualizar sozinho",
@@ -327,6 +343,8 @@ export default secao({
         parada: {
           texto:
             "Updating by itself stopped: a computer did not come back on the new version. Check that computer on its card; the others only go on when you resume.",
+          etapa:
+            "Updating by itself stopped: {versao} had a problem on the first computer ({computador}). Check the alert; when you resume, the watch starts over.",
           retomar: "Resume",
           retomada: "Updating by itself resumed",
         },
@@ -337,10 +355,24 @@ export default secao({
           atualizando: "updating…",
           na_fila: "waiting for its turn",
           na_filaMadrugada: "overnight",
+          observando: "waiting for the first one",
           parada: "stopped",
           falhou: "did not update",
           precisa_nuvem: "waiting for the cloud",
           disponivel: "new version available",
+        },
+        etapa: {
+          observando:
+            "{versao} is running first on {computador}: {min} of {total} min of use. The other computers update by themselves afterwards, if all goes well.",
+        },
+        observar: {
+          titulo: "Before the others",
+          texto:
+            "When a new version comes out, the first computer runs it for this long (counting only while it reports in) before the others update by themselves. If it has a problem, the others stop.",
+          nao: "Don't wait",
+          minutos: "{n} min",
+          horas: "{n} h",
+          salvo: "Before the others: saved",
         },
         modo: {
           titulo: "Update by itself",

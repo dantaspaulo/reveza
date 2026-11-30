@@ -277,6 +277,22 @@ describe("andamento de todos (o cartão de cima)", () => {
     expect(andamentoDeTodos([antigo], "0.1.7", [], null, "assim_que_sair", AGORA)[0]!.estado).toBe("disponivel")
     expect(andamentoDeTodos([antigo], "0.1.7", [], null, "madrugada", AGORA)[0]!.estado).toBe("na_fila")
   })
+
+  it("a etapa (0.24.0): com o primeiro em observação, quem vai sozinho fica 'observando'; aprovada, volta à fila", () => {
+    const atras = pc("0.1.6", { id: "c", nome: "C" })
+    atras.diagnostico = { ...atras.diagnostico!, assimQueSair: true }
+    const etapa = { para: "0.1.7", computadorId: "a", estado: "observando" as const, desde: min(-20), presenteMin: 12 }
+    expect(andamentoDeTodos([atras], "0.1.7", [], null, "assim_que_sair", AGORA, etapa)[0]!.estado).toBe("observando")
+    expect(andamentoDeTodos([atras], "0.1.7", [], null, "madrugada", AGORA, etapa)[0]!.estado).toBe("observando")
+    // quem não vai sozinho segue com a versão disponível (o botão Atualizar não espera a etapa)
+    expect(andamentoDeTodos([atras], "0.1.7", [], null, "desligada", AGORA, etapa)[0]!.estado).toBe("disponivel")
+    // uma versão mais nova que a da etapa não espera por ela (o primeiro da nova ainda não existe)
+    expect(andamentoDeTodos([atras], "0.1.8", [], null, "assim_que_sair", AGORA, etapa)[0]!.estado).toBe("na_fila")
+    expect(andamentoDeTodos([atras], "0.1.7", [], null, "assim_que_sair", AGORA, { ...etapa, estado: "aprovada" })[0]!.estado).toBe("na_fila")
+    // a vez parada vale mais que a etapa (a etapa que falhou para a vez)
+    const falhou = { computadorId: "a", para: "0.1.7", estado: "falhou" as const, desde: min(-20) }
+    expect(andamentoDeTodos([atras], "0.1.7", [], falhou, "assim_que_sair", AGORA, { ...etapa, estado: "falhou" })[0]!.estado).toBe("parada")
+  })
 })
 
 describe("a nuvem e o painel (0.3.0)", () => {
