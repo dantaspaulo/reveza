@@ -38,6 +38,8 @@ const PAGINAS = [
   ["minha-conta", "/conta"],
   ["como-funciona", "/como-funciona"],
   ["saude", "/saude"],
+  // 0.23.1: os estados do conselheiro de contas com dados de exemplo (só no servidor de desenvolvimento)
+  ...(args.has("--dev") ? [["conselho-estados", "/scripts/vitrine-conselho.html"]] : []),
   ["entrar", "/entrar"],
   ["duas-etapas", "/duas-etapas"],
   ["ativar-duas-etapas", "/ativar-duas-etapas"],

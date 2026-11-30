@@ -15,7 +15,7 @@ import { DadosFixos } from "@/dados/contexto"
 import { FonteDemo } from "@/dados/demo"
 import { ErroPainel } from "@/dados/fonte"
 import type { DadosEmpresas, Instantaneo } from "@/dados/tipos"
-import { I18nProvider } from "@/i18n"
+import { I18nProvider, useT } from "@/i18n"
 import type { CicloConta, FaltaHora, RespostaConselho } from "@/lib/conselho"
 import { ConselhoContas, type CadastroConselho } from "./conselho-contas"
 
@@ -112,6 +112,16 @@ interface Montagem {
   aoRepetir?: () => void
 }
 
+/** Um botão escondido do teste para trocar o idioma da tela, como o seletor do painel faz. */
+function TrocarIdioma() {
+  const { setIdioma } = useT()
+  return (
+    <button type="button" hidden onClick={() => setIdioma("en")}>
+      trocar-idioma
+    </button>
+  )
+}
+
 async function montar({ preparar, cadastro, aoRepetir }: Montagem = {}) {
   localStorage.clear()
   localStorage.setItem("reveza.idioma", "pt-BR")
@@ -121,18 +131,26 @@ async function montar({ preparar, cadastro, aoRepetir }: Montagem = {}) {
   tela = document.createElement("div")
   document.body.append(tela)
   raiz = createRoot(tela)
-  await act(async () => {
+  const desenhar = (e: Instantaneo) =>
     raiz?.render(
       <ThemeProvider><I18nProvider><TooltipProvider><SessaoProvider auth={new AuthDemo()}>
-        <DadosFixos fonte={fonte} estado={estado}>
+        <DadosFixos fonte={fonte} estado={e}>
+          <TrocarIdioma />
           <ConselhoContas cadastro={cadastro ?? { dados: SEM_PROJETOS, falhou: false }} aoRepetir={aoRepetir} />
         </DadosFixos>
       </SessaoProvider></TooltipProvider></I18nProvider></ThemeProvider>
     )
-  })
+  await act(async () => desenhar(estado))
   // a leitura é uma promessa resolvida: mais uma volta para o efeito gravar o resultado
   await act(async () => {})
-  return { fonte, estado }
+  /** O painel recebe um instantâneo novo (a releitura de sempre, de minuto em minuto), `minutos` depois da abertura. */
+  const instantaneoNovo = async (minutos: number) => {
+    const agora = new Date(AGORA.getTime() + minutos * 60_000)
+    vi.setSystemTime(agora)
+    await act(async () => desenhar({ ...estado, agora: agora.toISOString() }))
+    await act(async () => {})
+  }
+  return { fonte, estado, instantaneoNovo }
 }
 
 const texto = () => tela.textContent ?? ""
@@ -186,17 +204,136 @@ describe("cartão do conselheiro de contas (0.23.1)", () => {
     expect(vezes).toBe(2)
   })
 
-  it("cadastro de projetos que não chegou: erro, sem conselho (a proteção das contas presas seria às cegas)", async () => {
+  it("cadastro de projetos que não chegou: erro com texto próprio, sem conselho (a proteção seria às cegas)", async () => {
     const aoRepetir = vi.fn()
+    let vezes = 0
     await montar({
       cadastro: { dados: null, falhou: true },
       aoRepetir,
-      preparar: (f) => vi.spyOn(f, "conselhoContas").mockResolvedValue(resposta(semanas("conta-cliente", [10, 10, 10, 10]))),
+      preparar: (f) =>
+        vi.spyOn(f, "conselhoContas").mockImplementation(async () => {
+          vezes += 1
+          return resposta(semanas("conta-cliente", [10, 10, 10, 10]))
+        }),
     })
-    expect(texto()).toContain("Não deu para ler o uso das últimas semanas")
+    // a falha é do cadastro, não do uso: o texto diz qual leitura faltou (revisão 1, detalhe C2)
+    expect(texto()).toContain("Não deu para ler o cadastro de projetos")
+    expect(texto()).not.toContain("Não deu para ler o uso")
     expect(texto()).not.toContain("precisa de")
     await act(async () => botao("Tentar de novo")?.click())
+    await act(async () => {})
     expect(aoRepetir).toHaveBeenCalledTimes(1)
+    // o uso já chegou: tentar de novo não relê a função pesada
+    expect(vezes).toBe(1)
+  })
+
+  it("cadastro e uso que falham juntos: diz as duas leituras e um botão só relê as duas", async () => {
+    const aoRepetir = vi.fn()
+    let vezes = 0
+    await montar({
+      cadastro: { dados: null, falhou: true },
+      aoRepetir,
+      preparar: (f) =>
+        vi.spyOn(f, "conselhoContas").mockImplementation(async () => {
+          vezes += 1
+          throw new Error("rede caiu")
+        }),
+    })
+    expect(texto()).toContain("Não deu para ler o uso das últimas semanas")
+    expect(texto()).toContain("Não deu para ler o cadastro de projetos")
+    const botoes = [...tela.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Tentar de novo")
+    expect(botoes).toHaveLength(1)
+    await act(async () => botoes[0].click())
+    await act(async () => {})
+    expect(aoRepetir).toHaveBeenCalledTimes(1)
+    expect(vezes).toBe(2)
+  })
+
+  const tresContas = () =>
+    resposta([
+      ...semanas("conta-trabalho", [30, 30, 30, 30]),
+      ...semanas("conta-pessoal", [20, 20, 20, 20]),
+      ...semanas("conta-cliente", [10, 10, 10, 10]),
+    ])
+
+  it("a função pesada não é relida a cada instantâneo nem ao trocar de idioma; só depois de 1 hora", async () => {
+    let vezes = 0
+    const pedidos: Date[] = []
+    const { instantaneoNovo } = await montar({
+      preparar: (f) =>
+        vi.spyOn(f, "conselhoContas").mockImplementation(async (desde: Date) => {
+          vezes += 1
+          pedidos.push(desde)
+          return tresContas()
+        }),
+    })
+    expect(vezes).toBe(1)
+    expect(texto()).toContain("Com 15% de folga, o grupo precisa de")
+    // instantâneos novos dentro da hora (a tela antiga relia de 5 em 5 minutos): nada de leitura nova
+    await instantaneoNovo(6)
+    await instantaneoNovo(31)
+    await instantaneoNovo(59)
+    expect(vezes).toBe(1)
+    // trocar de idioma muda o texto, sem ler de novo (revisão 1, detalhe C1)
+    await act(async () => botao("trocar-idioma")?.click())
+    await act(async () => {})
+    expect(texto()).toContain("Account advisor")
+    expect(texto()).toContain("With 15% headroom")
+    expect(vezes).toBe(1)
+    // passada 1 hora da leitura, o instantâneo seguinte relê
+    await instantaneoNovo(61)
+    expect(vezes).toBe(2)
+    // a janela anda com a leitura: as mesmas 5 semanas, contadas da releitura
+    expect(AGORA.getTime() + 61 * 60_000 - pedidos[1].getTime()).toBe(35 * DIA)
+    await instantaneoNovo(70)
+    expect(vezes).toBe(2)
+  })
+
+  it("releitura que falha mantém o conselho anterior, com a hora da leitura, e tentar de novo relê", async () => {
+    let vezes = 0
+    const { instantaneoNovo } = await montar({
+      preparar: (f) =>
+        vi.spyOn(f, "conselhoContas").mockImplementation(async () => {
+          vezes += 1
+          if (vezes === 2) throw new Error("rede caiu")
+          return tresContas()
+        }),
+    })
+    const hora = new Intl.DateTimeFormat("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(AGORA)
+    expect(texto()).toContain(`Leitura de ${hora}.`)
+    await instantaneoNovo(61)
+    expect(vezes).toBe(2)
+    // o conselho bom fica, com o aviso e a hora da leitura que ele usa (revisão 1, detalhe C1)
+    expect(texto()).toContain("Com 15% de folga, o grupo precisa de 1 conta")
+    expect(texto()).toContain(`Não deu para atualizar a leitura: o conselho abaixo é a leitura de ${hora}.`)
+    expect(texto()).not.toContain("Não deu para ler o uso")
+    const tentar = botao("Tentar de novo")
+    expect(tentar).toBeDefined()
+    await act(async () => tentar?.click())
+    await act(async () => {})
+    expect(vezes).toBe(3)
+    expect(texto()).not.toContain("Não deu para atualizar")
+    const horaNova = new Intl.DateTimeFormat("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(AGORA.getTime() + 61 * 60_000))
+    expect(texto()).toContain(`Leitura de ${horaNova}.`)
+  })
+
+  it("leitura nova que chega sem conselho anterior não mostra hora de leitura velha", async () => {
+    await montar({
+      preparar: (f) => vi.spyOn(f, "conselhoContas").mockRejectedValue(new Error("rede caiu")),
+    })
+    expect(texto()).toContain("Não deu para ler o uso das últimas semanas")
+    expect(texto()).not.toContain("Leitura de")
+    expect(texto()).not.toContain("Não deu para atualizar")
   })
 
   it("cadastro ainda lendo: espera, sem conselho", async () => {
@@ -282,6 +419,62 @@ describe("cartão do conselheiro de contas (0.23.1)", () => {
     expect(texto()).toContain("Uma conta removida levou junto o histórico de uso")
     expect(texto()).not.toContain("Parecem sobrar")
     expect(texto()).not.toContain("chegou ao limite")
+    // a sobra que o conselho segura tem selo próprio, nunca "Em dia" ao lado de "pode haver conta sobrando"
+    expect(texto()).toContain("Sobra em espera")
+    expect(texto()).not.toContain("Em dia")
+  })
+
+  it("sobra segurada por falta recente: selo 'Sobra em espera', nunca 'Em dia'", async () => {
+    const hora = (dias: number) => new Date(AGORA.getTime() - dias * DIA).toISOString()
+    await montar({
+      preparar: (f) => {
+        maxCinco(f)
+        vi.spyOn(f, "conselhoContas").mockResolvedValue(
+          resposta(
+            [
+              ...semanas("conta-trabalho", [30, 30, 30, 30]),
+              ...semanas("conta-pessoal", [20, 20, 20, 20]),
+              ...semanas("conta-cliente", [10, 10, 10, 10]),
+            ],
+            [{ hora: hora(3), semLivre: 1, trilhaSemConta: 0 }]
+          )
+        )
+      },
+    })
+    expect(texto()).toContain("faltou conta nos últimos 14 dias")
+    expect(texto()).toContain("Sobra em espera")
+    expect(texto()).not.toContain("Em dia")
+  })
+
+  it("faltam mais contas do que as que podem voltar: reativar as que voltam e comprar o resto", async () => {
+    await montar({
+      preparar: (f) => {
+        // as 5 contas da demonstração no mesmo plano: 3 ativas, a reserva e a que precisa entrar de novo
+        for (const c of f.dados.contas) {
+          c.plano = "max"
+          c.nivel = "5x"
+          c.tetoSemana = null
+        }
+        vi.spyOn(f, "conselhoContas").mockResolvedValue(
+          resposta([
+            ...semanas("conta-trabalho", [100, 100, 100, 100], 6),
+            ...semanas("conta-pessoal", [100, 100, 100, 100], 6),
+            ...semanas("conta-cliente", [100, 100, 100, 100], 6),
+            // as duas à parte também foram usadas nas 4 semanas: a demanda passa do que as ativas dão
+            ...semanas("conta-reserva", [100, 100, 100, 100], 6),
+            ...semanas("conta-laboratorio", [100, 100, 100, 100], 6),
+          ])
+        )
+      },
+    })
+    expect(texto()).not.toContain("Team 5x")
+    // 5 contas cheias com 3 ativas: precisa 6, faltam 3; as 2 à parte voltam antes, e compra-se 1
+    expect(texto()).toContain("Com 15% de folga, o grupo precisa de 6 contas")
+    expect(texto()).toContain("Antes de comprar, reative 2 das contas à parte")
+    expect(texto()).toContain("Vale comprar pelo menos mais 1 conta deste plano")
+    expect(texto()).toContain("Comprar mais")
+    // a ordem: reativar vem antes de comprar
+    expect(texto().indexOf("Antes de comprar, reative")).toBeLessThan(texto().indexOf("Vale comprar"))
   })
 
   it("conta no limite toda semana com conta à parte que pode voltar: reativar antes de comprar, com o motivo", async () => {

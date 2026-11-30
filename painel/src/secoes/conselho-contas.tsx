@@ -9,16 +9,64 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useConsulta, useEstado } from "@/dados/contexto"
+import { useDados, useEstado } from "@/dados/contexto"
 import { ErroPainel } from "@/dados/fonte"
 import type { DadosEmpresas, Idioma } from "@/dados/tipos"
 import { useT } from "@/i18n"
-import { montarConselho, type GrupoConselho } from "@/lib/conselho"
+import { montarConselho, type GrupoConselho, type RespostaConselho } from "@/lib/conselho"
 import { fusoDaPessoa, nomeConta } from "@/lib/relatorio"
 
 /** Quantos dias a tela pede à nuvem: as 4 semanas do conselho e uma antes (a nuvem corta em 42). */
 const DIAS_LIDOS = 35
 const DIA = 86_400_000
+/** Um instantâneo novo só relê a função (pesada, de semanas) passada 1 hora da última tentativa. */
+const RELER_DEPOIS_MS = 3_600_000
+
+interface LeituraConselho {
+  dados: RespostaConselho | null
+  erro: Error | null
+  /** Quando foi pedida a leitura que está na tela (a hora que a tela mostra). */
+  lidaEm: Date | null
+}
+
+/**
+ * A leitura própria do conselho (revisão 1, detalhe C1): sem a janela de 5 minutos nem o idioma na chave, que a faziam
+ * reler a função a cada instantâneo e a cada troca de idioma. Relê com "tentar de novo" ou no primeiro instantâneo
+ * depois de 1 hora; a releitura que falha guarda o conselho anterior, com a hora dele, e só acrescenta o erro.
+ */
+function useLeituraConselho() {
+  const { fonte, atualizadoEm } = useDados()
+  const [pedido, setPedido] = React.useState(0)
+  const [leitura, setLeitura] = React.useState<LeituraConselho>({ dados: null, erro: null, lidaEm: null })
+  const tentadaEm = React.useRef<number | null>(null)
+
+  React.useEffect(() => {
+    let vivo = true
+    const lendoEm = new Date()
+    tentadaEm.current = lendoEm.getTime()
+    // o começo da janela anda com a leitura: a tela aberta por dias pede sempre as mesmas 5 semanas
+    fonte
+      .conselhoContas(new Date(lendoEm.getTime() - DIAS_LIDOS * DIA))
+      .then((dados) => vivo && setLeitura({ dados, erro: null, lidaEm: lendoEm }))
+      .catch((e) => vivo && setLeitura((l) => ({ ...l, erro: e instanceof Error ? e : new Error(String(e)) })))
+    return () => {
+      vivo = false
+    }
+  }, [fonte, pedido])
+
+  React.useEffect(() => {
+    if (tentadaEm.current !== null && Date.now() - tentadaEm.current >= RELER_DEPOIS_MS) setPedido((p) => p + 1)
+  }, [atualizadoEm])
+
+  return { ...leitura, recarregar: () => setPedido((p) => p + 1) }
+}
+
+/** A hora da leitura, no fuso de quem olha: "15/11, 12:00". */
+function fmtHora(quando: Date, idioma: Idioma): string {
+  return new Intl.DateTimeFormat(idioma, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(
+    quando
+  )
+}
 
 /** O cadastro de projetos que a tela Contas já lê: sem ele, a proteção das contas presas a um projeto seria às cegas. */
 export interface CadastroConselho {
@@ -43,7 +91,16 @@ function nomeGrupo(g: GrupoConselho, t: Traduzir): string {
   return g.nivel ? `${plano} ${g.nivel}` : plano
 }
 
-type ChaveSelo = "comprar" | "reativar" | "sobra" | "apertado" | "emDia" | "poucaLeitura" | "irregular" | "parado"
+type ChaveSelo =
+  | "comprar"
+  | "reativar"
+  | "sobra"
+  | "apertado"
+  | "sobraEmEspera"
+  | "emDia"
+  | "poucaLeitura"
+  | "irregular"
+  | "parado"
 
 function seloDo(g: GrupoConselho): { chave: ChaveSelo; variante: "secondary" | "outline" | "destructive" } {
   if (g.situacao === "pouca_leitura") return { chave: "poucaLeitura", variante: "outline" }
@@ -52,19 +109,22 @@ function seloDo(g: GrupoConselho): { chave: ChaveSelo; variante: "secondary" | "
   if (g.comprar !== null) return { chave: g.comprar > 0 ? "comprar" : "reativar", variante: "destructive" }
   if (g.sobram.length) return { chave: "sobra", variante: "secondary" }
   if (g.apertado) return { chave: "apertado", variante: "outline" }
+  // "pode haver conta sobrando, mas..." nunca ao lado de "Em dia"
+  if (g.sobraBloqueada) return { chave: "sobraEmEspera", variante: "outline" }
   return { chave: "emDia", variante: "secondary" }
 }
 
 export function ConselhoContas({ cadastro, aoRepetir }: { cadastro: CadastroConselho; aoRepetir?: () => void }) {
   const { t, tn, idioma } = useT()
   const estado = useEstado()
-  // o começo da janela é o da abertura da tela: a releitura de 5 em 5 minutos pede o mesmo período
-  const [desde] = React.useState(() => new Date(Date.now() - DIAS_LIDOS * DIA))
-  const leitura = useConsulta((f) => f.conselhoContas(desde), [desde.getTime()])
+  const leitura = useLeituraConselho()
 
-  const nuvemAntiga = leitura.erro instanceof ErroPainel && leitura.erro.codigo === "indisponivel"
-  const falhou = !nuvemAntiga && (leitura.erro !== null || cadastro.falhou)
-  const resposta = leitura.erro ? null : leitura.dados
+  // a nuvem antiga só conta sem conselho na tela: com ele, a releitura que falhou é só uma falha passageira
+  const resposta = leitura.dados
+  const nuvemAntiga = !resposta && leitura.erro instanceof ErroPainel && leitura.erro.codigo === "indisponivel"
+  const falhouUso = !resposta && leitura.erro !== null && !nuvemAntiga
+  const falhou = falhouUso || (!nuvemAntiga && cadastro.falhou)
+  const desatualizado = resposta !== null && leitura.erro !== null
   const dados = cadastro.dados
 
   const conselho = React.useMemo(() => {
@@ -101,7 +161,11 @@ export function ConselhoContas({ cadastro, aoRepetir }: { cadastro: CadastroCons
           </p>
         ) : falhou ? (
           <div className="flex flex-wrap items-center gap-3 text-sm">
-            <span className="text-destructive">{t("conselho.erro")}</span>
+            <div className="flex flex-col gap-1 text-destructive">
+              {/* cada leitura que faltou com o seu texto (revisão 1, detalhe C2) */}
+              {falhouUso ? <span>{t("conselho.erro")}</span> : null}
+              {cadastro.falhou ? <span>{t("conselho.erroCadastro")}</span> : null}
+            </div>
             <Button variant="outline" size="sm" onClick={repetir}>
               {t("conselho.tentar")}
             </Button>
@@ -114,6 +178,15 @@ export function ConselhoContas({ cadastro, aoRepetir }: { cadastro: CadastroCons
           </div>
         ) : (
           <>
+            {desatualizado && leitura.lidaEm ? (
+              <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                <TriangleAlertIcon className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+                <span className="flex-1">{t("conselho.desatualizado", { hora: fmtHora(leitura.lidaEm, idioma) })}</span>
+                <Button variant="outline" size="sm" onClick={repetir}>
+                  {t("conselho.tentar")}
+                </Button>
+              </div>
+            ) : null}
             {conselho.faltaSemGrupo ? (
               <p className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
                 <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
@@ -137,6 +210,11 @@ export function ConselhoContas({ cadastro, aoRepetir }: { cadastro: CadastroCons
                 ))}
               </div>
             )}
+            {!desatualizado && leitura.lidaEm ? (
+              <p className="text-xs text-muted-foreground">
+                {t("conselho.lidaEm", { hora: fmtHora(leitura.lidaEm, idioma) })}
+              </p>
+            ) : null}
           </>
         )}
       </CardContent>
