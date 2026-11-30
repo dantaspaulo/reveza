@@ -78,6 +78,11 @@ export interface GrupoConselho {
   plano: string | null
   nivel: string | null
   ativas: string[]
+  /**
+   * As de reserva (também em `aParte`): o Reveza já as usa sozinho quando falta outra, então contam como capacidade
+   * (precisa, comprar, sem folga), nunca para reativar nem para sair (revisão 2, R1).
+   */
+  reservas: string[]
   aParte: { contaId: string; estado: EstadoAParte }[]
   /** Ativas com menos de 2 semanas boas de leitura: nunca entram na sobra. */
   semLeitura: string[]
@@ -127,7 +132,6 @@ const DIAS_FALTA_COMPRAR = 2
 const CHEIA_COMPRAR = 0.9
 const SEMANAS_MIN = 2
 const SEMANAS_SOBRA = 3
-const DIAS_LEITURA = 14
 // 4,25 / 0,85 dá 5,000000000000001 na conta de ponto flutuante: sem a margem, "precisa" sairia 6
 const MARGEM = 1e-9
 
@@ -324,11 +328,15 @@ export function montarConselho(e: EntradaConselho): Conselho {
     const k = `${c.plano ?? ""}\u0000${c.nivel ?? ""}`
     chaves.set(k, [...(chaves.get(k) ?? []), c])
   }
-  const gruposComAtivas = [...chaves.values()].filter((l) => l.some((c) => !estadoDe(c))).length
+  // A reserva conta como capacidade do grupo (o Reveza a usa sozinho quando falta outra)
+  const emUso = (c: ContaConselho) => !estadoDe(c) || estadoDe(c) === "reserva"
+  const gruposComCapacidade = [...chaves.values()].filter((l) => l.some(emUso)).length
 
   const grupos: GrupoConselho[] = []
   for (const contas of chaves.values()) {
     const ativas = contas.filter((c) => !estadoDe(c)).map((c) => c.id)
+    const reservas = contas.filter((c) => estadoDe(c) === "reserva").map((c) => c.id)
+    const capacidade = ativas.length + reservas.length
     const aParte = contas.flatMap((c) => {
       const estado = estadoDe(c)
       return estado ? [{ contaId: c.id, estado }] : []
@@ -349,6 +357,8 @@ export function montarConselho(e: EntradaConselho): Conselho {
     const porConta = new Map<string, number[]>()
     let irregulares = 0
     let primeiraLeitura = Infinity
+    // O começo do primeiro ciclo que não é o do começo: a primeira virada vista (revisão 2, R3)
+    let primeiraVirada = Infinity
 
     for (const conta of contas) {
       const teto = conta.tetoSemana && conta.tetoSemana > 0 ? conta.tetoSemana : 100
@@ -357,6 +367,7 @@ export function montarConselho(e: EntradaConselho): Conselho {
       const temCiclo = janelas.map(() => false)
       for (const c of ciclos.get(conta.id) ?? []) {
         primeiraLeitura = Math.min(primeiraLeitura, c.inicio)
+        if (!doComeco(c)) primeiraVirada = Math.min(primeiraVirada, c.inicio)
         if (c.aberto || doComeco(c)) continue
         if (irregular(c)) {
           const ks = cobre(c)
@@ -399,6 +410,7 @@ export function montarConselho(e: EntradaConselho): Conselho {
       plano: contas[0].plano,
       nivel: contas[0].nivel,
       ativas,
+      reservas,
       aParte,
       semLeitura,
       protegidas,
@@ -421,16 +433,29 @@ export function montarConselho(e: EntradaConselho): Conselho {
     }
     grupos.push(g)
 
-    if (!ativas.length && !validas.length) {
-      g.situacao = "parado"
+    // "Irregular" só quando alguma semana caiu por leitura irregular ou por conta fora da lista; semana sem leitura é
+    // pouca leitura (revisão 2, R3)
+    const algumaIrregular = semanas.some((s) => s.motivo === "irregular" || s.motivo === "conta_fora")
+    // Sem conta em uso e sem uso provado: parado, nunca "sem folga" pelo piso de 1 (revisão 2, R2); com semana
+    // irregular, não dá para dizer que não houve uso
+    if (!capacidade && validas.every((s) => s.demanda <= MARGEM)) {
+      g.situacao = algumaIrregular ? "irregular" : "parado"
       continue
     }
     if (validas.length < SEMANAS_MIN) {
-      const dias = Number.isFinite(primeiraLeitura) ? Math.floor((agora - primeiraLeitura) / DIA) : 0
-      if (dias < DIAS_LEITURA) {
-        g.situacao = "pouca_leitura"
-        g.faltamDias = Math.max(1, DIAS_LEITURA - dias)
-      } else g.situacao = "irregular"
+      if (algumaIrregular) {
+        g.situacao = "irregular"
+        continue
+      }
+      // As semanas boas fecham 7 dias depois de cada virada: da primeira virada vista, 2 semanas inteiras; sem virada
+      // ainda, o pior caso (ela chega em até 7 dias da primeira leitura); passado o prazo sem semana irregular (semanas
+      // sem leitura), uma semana inteira por semana que falta
+      const fim = Number.isFinite(primeiraVirada)
+        ? primeiraVirada + SEMANAS_MIN * SEMANA
+        : (Number.isFinite(primeiraLeitura) ? primeiraLeitura : agora) + (SEMANAS_MIN + 1) * SEMANA
+      const dias = Math.ceil((fim - agora) / DIA - MARGEM)
+      g.situacao = "pouca_leitura"
+      g.faltamDias = dias >= 1 ? dias : (SEMANA / DIA) * (SEMANAS_MIN - validas.length)
       continue
     }
 
@@ -445,18 +470,19 @@ export function montarConselho(e: EntradaConselho): Conselho {
     g.peloMenos = g.peloMenosPor.length > 0
     g.precisa = precisaPara(maior.demanda)
 
-    if (maior.demanda > CHEIA_COMPRAR * ativas.length) g.comprarPor.push("cheia")
-    if (diasFalta.size >= DIAS_FALTA_COMPRAR && gruposComAtivas === 1 && ativas.length) g.comprarPor.unshift("falta")
-    // Antes de comprar, as contas à parte que podem voltar (revisão 1, achado 7); a removida não volta
-    const voltam = aParte.filter((a) => a.estado !== "removida").length
-    const faltam = Math.max(g.comprarPor.length ? 1 : 0, g.precisa - ativas.length)
+    if (maior.demanda > CHEIA_COMPRAR * capacidade) g.comprarPor.push("cheia")
+    if (diasFalta.size >= DIAS_FALTA_COMPRAR && gruposComCapacidade === 1 && capacidade) g.comprarPor.unshift("falta")
+    // Antes de comprar, as contas à parte que podem voltar (revisão 1, achado 7); a removida não volta e a reserva já
+    // está em uso (revisão 2, R1)
+    const voltam = aParte.filter((a) => a.estado !== "removida" && a.estado !== "reserva").length
+    const faltam = Math.max(g.comprarPor.length ? 1 : 0, g.precisa - capacidade)
     g.reativar = Math.min(voltam, faltam)
     if (g.comprarPor.length) {
       g.comprar = faltam - g.reativar
       continue
     }
     // Precisa de mais do que tem, sem motivo de compra: "sem folga", nunca "em dia" (revisão 1, achado 2)
-    g.apertado = g.precisa > ativas.length
+    g.apertado = g.precisa > capacidade
 
     // Sobra: só das que servem a todos (a conta presa a separado serve só ao projeto dela), sem deixar nem o grupo
     // nem a parte que serve a todos abaixo do que precisam
@@ -495,6 +521,6 @@ export function montarConselho(e: EntradaConselho): Conselho {
   return {
     grupos,
     faltas: { dias: diasFalta.size, horas: horasFalta },
-    faltaSemGrupo: diasFalta.size > 0 && gruposComAtivas > 1,
+    faltaSemGrupo: diasFalta.size > 0 && gruposComCapacidade > 1,
   }
 }

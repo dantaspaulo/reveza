@@ -46,13 +46,19 @@ export default secao({
       peloMenosRemocao:
         "Uma conta removida levou junto o histórico de uso: as semanas de antes da remoção podem ter sido maiores.",
       apertado: "Ainda não vale comprar (não faltou conta e nenhuma semana passou de 90%), mas não há folga: acompanhe.",
+      apertadoComFalta:
+        "Ainda não vale comprar (nenhuma semana passou de 90%, e a falta de conta dos últimos 14 dias não basta para dizer comprar), mas não há folga: acompanhe.",
+      reservas: {
+        um: "1 conta de reserva entra sozinha quando falta outra.",
+        outros: "{n} contas de reserva entram sozinhas quando falta outra.",
+      },
       reativarFolga: {
         um: "Para ter folga, dá para reativar 1 das contas à parte.",
         outros: "Para ter folga, dá para reativar {n} das contas à parte.",
       },
       reativar: {
-        um: "Antes de comprar, reative 1 das contas à parte (pausada, reserva ou que precisa entrar de novo).",
-        outros: "Antes de comprar, reative {n} das contas à parte (pausadas, reservas ou que precisam entrar de novo).",
+        um: "Antes de comprar, reative 1 das contas à parte (pausada ou que precisa entrar de novo).",
+        outros: "Antes de comprar, reative {n} das contas à parte (pausadas ou que precisam entrar de novo).",
       },
       comprar: {
         um: "Vale comprar mais 1 conta deste plano.",
@@ -66,7 +72,7 @@ export default secao({
         um: "Faltou conta em 1 dia dos últimos 14.",
         outros: "Faltou conta em {n} dias dos últimos 14.",
       },
-      porCheia: "A semana mais cheia passou de 90% das contas ativas.",
+      porCheia: "A semana mais cheia passou de 90% das contas em uso (ativas e de reserva).",
       sobram: "Parecem sobrar: {contas}.",
       emDia: "O número de contas está de acordo com o uso.",
       bloqueio: {
@@ -146,13 +152,19 @@ export default secao({
       peloMenosLimite: "Some account hit its limit in a week close to the busiest one: the real usage may have been higher.",
       peloMenosRemocao: "A removed account took its usage history with it: the weeks before the removal may have been busier.",
       apertado: "Not worth buying yet (no shortage and no week above 90%), but there is no headroom: keep an eye on it.",
+      apertadoComFalta:
+        "Not worth buying yet (no week above 90%, and the account shortage of the last 14 days is not enough to suggest buying), but there is no headroom: keep an eye on it.",
+      reservas: {
+        um: "1 reserve account steps in on its own when another runs out.",
+        outros: "{n} reserve accounts step in on their own when another runs out.",
+      },
       reativarFolga: {
         um: "For some headroom, you can bring back 1 of the accounts set aside.",
         outros: "For some headroom, you can bring back {n} of the accounts set aside.",
       },
       reativar: {
-        um: "Before buying, bring back 1 of the accounts set aside (paused, reserve or needing to sign in again).",
-        outros: "Before buying, bring back {n} of the accounts set aside (paused, reserve or needing to sign in again).",
+        um: "Before buying, bring back 1 of the accounts set aside (paused or needing to sign in again).",
+        outros: "Before buying, bring back {n} of the accounts set aside (paused or needing to sign in again).",
       },
       comprar: {
         um: "Consider buying 1 more account of this plan.",
@@ -166,7 +178,7 @@ export default secao({
         um: "No account was free on 1 day of the last 14.",
         outros: "No account was free on {n} days of the last 14.",
       },
-      porCheia: "The busiest week went over 90% of the active accounts.",
+      porCheia: "The busiest week went over 90% of the accounts in use (active and reserve).",
       sobram: "These seem spare: {contas}.",
       emDia: "The number of accounts matches the usage.",
       bloqueio: {

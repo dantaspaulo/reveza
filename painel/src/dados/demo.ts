@@ -186,14 +186,15 @@ const SEMANA_DEMO = 7 * DIA
 
 /**
  * 0.23.1: o pico de cada semana fechada de cada conta (da mais antiga à mais recente), para o conselheiro de contas. A
- * conta do cliente chega ao limite quase toda semana (o conselho sugere comprar); a pessoal tem uma semana com leitura
- * irregular (`irregularNa`: quantas semanas antes da atual), que fica fora da conta.
+ * conta do cliente chega ao limite quase toda semana e a reserva entra no lugar dela (juntas passam de 90% das duas: o
+ * conselho sugere comprar); a pessoal tem uma semana com leitura irregular (`irregularNa`: quantas semanas antes da
+ * atual), que fica fora da conta.
  */
 const SEMANAS_DEMO: Record<string, { picos: number[]; irregularNa?: number }> = {
   "conta-trabalho": { picos: [58, 66, 71, 63, 60] },
   "conta-pessoal": { picos: [52, 64, 49, 70, 61], irregularNa: 2 },
   "conta-cliente": { picos: [94, 100, 100, 97, 100] },
-  "conta-reserva": { picos: [9, 14, 6, 11, 12] },
+  "conta-reserva": { picos: [71, 88, 92, 80, 86] },
 }
 
 const COMPUTADORES_BASE = [

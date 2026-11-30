@@ -373,16 +373,17 @@ describe("montarConselho: pouca leitura", () => {
       }),
     )
     expect(g.situacao).toBe("pouca_leitura")
-    expect(g.faltamDias).toBe(9)
+    // a primeira virada foi há 1,9 dia: a segunda semana inteira fecha 14 dias depois dela (revisão 2, R3)
+    expect(g.faltamDias).toBe(13)
     expect(g.precisa).toBeNull()
     expect(g.sobram).toEqual([])
     expect(g.comprar).toBeNull()
   })
 
-  it("nenhuma leitura: faltam 14 dias", () => {
+  it("nenhuma leitura: faltam 21 dias (a primeira virada chega em até 7, depois 2 semanas inteiras)", () => {
     const g = unico(entrada({ ciclos: [], contas: [conta("c1")] }))
     expect(g.situacao).toBe("pouca_leitura")
-    expect(g.faltamDias).toBe(14)
+    expect(g.faltamDias).toBe(21)
   })
 
   it("conta sem leitura (ou com um ciclo só) aparece como sem leitura e nunca sobra", () => {
@@ -555,11 +556,12 @@ describe("montarConselho: quantas precisa, quais sobram", () => {
       { contaId: "c4", estado: "entrar_de_novo" },
       { contaId: "c5", estado: "removida" },
     ])
-    // 2,5 contas cheias com 1 ativa: precisa 3, faltam 2; a pausada, a reserva e a que precisa entrar de novo podem
-    // voltar (a removida não): reativar 2, comprar nenhuma (revisão 1, achado 7)
+    // 2,5 contas cheias com 1 ativa e 1 reserva (a reserva já entra sozinha quando falta outra: é capacidade, revisão
+    // 2, R1): precisa 3, faltam 1; a pausada e a que precisa entrar de novo podem voltar (a removida não): reativar 1,
+    // comprar nenhuma (revisão 1, achado 7)
     perto(g.maisCheia, 2.5)
     expect(g.precisa).toBe(3)
-    expect(g.reativar).toBe(2)
+    expect(g.reativar).toBe(1)
     expect(g.comprar).toBe(0)
   })
 
@@ -718,7 +720,7 @@ describe("montarConselho: versão 2 (os 7 achados da revisão 1)", () => {
     const g = unico(
       entrada({
         ciclos: ["c1", "c2", "c3", "c4", "c5"].flatMap((id) => semanas(id, [88, 88, 88, 88])),
-        contas: [...["c1", "c2", "c3", "c4", "c5"].map((id) => conta(id)), conta("c6", { reserva: true })],
+        contas: [...["c1", "c2", "c3", "c4", "c5"].map((id) => conta(id)), conta("c6", { pausada: true })],
       }),
     )
     expect(g.apertado).toBe(true)
@@ -866,5 +868,171 @@ describe("montarConselho: versão 2 (os 7 achados da revisão 1)", () => {
     expect(g.irregulares).toBe(1)
     expect(g.semanas[2].valida).toBe(false)
     expect(g.semanas[2].motivo).toBe("irregular")
+  })
+})
+
+describe("montarConselho: revisão 2 (rodada 2 de 3)", () => {
+  it("R1: a reserva é capacidade (entra sozinha quando falta outra): nem reativar, nem comprar, nem sem folga", () => {
+    const g = unico(
+      entrada({
+        ciclos: [...semanas("c1", [100, 100, 100, 100]), ...semanas("c2", [12, 12, 12, 12])],
+        contas: [conta("c1"), conta("c2", { reserva: true })],
+      }),
+    )
+    perto(g.maisCheia, 1.12)
+    expect(g.precisa).toBe(2)
+    expect(g.reativar).toBe(0)
+    expect(g.comprar).toBeNull()
+    expect(g.apertado).toBe(false)
+    expect(g.comprarPor).toEqual([])
+  })
+
+  it("R1: a reserva nunca é sugerida para sair; a sobra sai só das ativas", () => {
+    const g = unico(
+      entrada({
+        ciclos: [
+          ...semanas("c1", [30, 30, 30, 30]),
+          ...semanas("c2", [5, 5, 5, 5]),
+          ...semanas("c3", [1, 1, 1, 1]),
+        ],
+        contas: [conta("c1"), conta("c2"), conta("c3", { reserva: true })],
+      }),
+    )
+    expect(g.precisa).toBe(1)
+    expect(g.sobram).toEqual(["c2"])
+  })
+
+  it("R1: falta de conta num grupo só com reserva e outro com ativas: a falta não diz de qual plano", () => {
+    const r = montarConselho(
+      entrada({
+        ciclos: [...semanas("c1", [40, 40, 40, 40]), ...semanas("c2", [40, 40, 40, 40])],
+        contas: [conta("c1"), conta("c2", { plano: "pro", reserva: true })],
+        faltas: [falta(antes(2)), falta(antes(4))],
+      }),
+    )
+    expect(r.faltaSemGrupo).toBe(true)
+    for (const g of r.grupos) expect(g.comprarPor).not.toContain("falta")
+  })
+
+  it("R1: grupo cheio com ativa e reserva, sem conta que possa voltar: comprar, nunca reativar a reserva", () => {
+    const g = unico(
+      entrada({
+        ciclos: [...semanas("c1", [100, 100, 100, 100]), ...semanas("c2", [90, 90, 90, 90])],
+        contas: [conta("c1"), conta("c2", { reserva: true })],
+      }),
+    )
+    expect(g.comprarPor).toEqual(["cheia"])
+    expect(g.reativar).toBe(0)
+    expect(g.comprar).toBe(1)
+  })
+
+  it("R1: falta de conta com um grupo só, que tem só a reserva: a falta é dele", () => {
+    const g = unico(
+      entrada({
+        ciclos: semanas("c1", [40, 40, 40, 40]),
+        contas: [conta("c1", { reserva: true })],
+        faltas: [falta(antes(2)), falta(antes(4))],
+      }),
+    )
+    expect(g.comprarPor).toEqual(["falta"])
+    expect(g.comprar).toBe(1)
+  })
+
+  it("R3: menos de 2 semanas boas porque as outras são de conta fora da lista: irregular, nunca pouca leitura", () => {
+    const g = unico(
+      entrada({
+        ciclos: [
+          ...semanas("c1", [30, 30, 30, 30]).filter((c) => c.fim === antes(1) || c.aberto || c.corte === "inicio"),
+          ...[8, 15, 22].map((d) => ciclo("x", d, 30)),
+        ],
+        contas: [conta("c1")],
+      }),
+    )
+    expect(g.semanasValidas).toBe(1)
+    expect(g.situacao).toBe("irregular")
+  })
+
+  it("R2: grupo só com conta pausada lida a 0%: parado, sem reativar nem sem folga", () => {
+    const r = montarConselho(
+      entrada({
+        ciclos: [...semanas("c1", [30, 30, 30, 30]), ...semanas("c2", [0, 0, 0, 0])],
+        contas: [conta("c1"), conta("c2", { plano: "pro", pausada: true })],
+      }),
+    )
+    const pro = r.grupos.find((g) => g.plano === "pro")!
+    expect(pro.situacao).toBe("parado")
+    expect(pro.apertado).toBe(false)
+    expect(pro.reativar).toBe(0)
+    expect(pro.comprar).toBeNull()
+  })
+
+  it("R2: grupo só com conta pausada e semanas irregulares: irregular, nunca 'sem uso'", () => {
+    const r = montarConselho(
+      entrada({
+        ciclos: [
+          ...semanas("c1", [30, 30, 30, 30]),
+          ciclo("c2", 29, 100, { corte: "inicio", inicio: antes(35) }),
+          ...[1, 8, 15, 22].map((d) => ciclo("c2", d, 40, { ruido: 500 })),
+        ],
+        contas: [conta("c1"), conta("c2", { plano: "pro", pausada: true })],
+      }),
+    )
+    const pro = r.grupos.find((g) => g.plano === "pro")!
+    expect(pro.situacao).toBe("irregular")
+  })
+
+  it("R3: conta nova com a virada 5 dias depois da primeira leitura, no 10º dia: faltam 9", () => {
+    const g = unico(
+      entrada({
+        ciclos: [
+          ciclo("c1", 5, 30, { corte: "inicio", inicio: antes(10) }),
+          ciclo("c1", 0, 20, { inicio: antes(5), aberto: true }),
+        ],
+        contas: [conta("c1")],
+      }),
+    )
+    expect(g.situacao).toBe("pouca_leitura")
+    expect(g.faltamDias).toBe(9)
+  })
+
+  it("R3: conta nova no 15º dia com 1 semana boa: pouca leitura (faltam 4), nunca irregular", () => {
+    const g = unico(
+      entrada({
+        ciclos: [
+          ciclo("c1", 10, 30, { corte: "inicio", inicio: antes(15) }),
+          ciclo("c1", 3, 40, { inicio: antes(10) }),
+          ciclo("c1", 0, 20, { inicio: antes(3), aberto: true }),
+        ],
+        contas: [conta("c1")],
+      }),
+    )
+    expect(g.semanasValidas).toBe(1)
+    expect(g.situacao).toBe("pouca_leitura")
+    expect(g.faltamDias).toBe(4)
+  })
+
+  it("R3: conta nova sem virada ainda, 3 dias de leitura: faltam 18 (o pior caso)", () => {
+    const g = unico(
+      entrada({
+        ciclos: [ciclo("c1", 0, 20, { corte: "inicio", inicio: antes(3), aberto: true })],
+        contas: [conta("c1")],
+      }),
+    )
+    expect(g.situacao).toBe("pouca_leitura")
+    expect(g.faltamDias).toBe(18)
+  })
+
+  it("R3: instalação antiga com semanas sem leitura (agente desligado): pouca leitura, nunca irregular", () => {
+    const g = unico(
+      entrada({
+        // só a semana mais antiga e a aberta: a primeira virada foi há 28,5 dias, as 3 semanas seguintes sem leitura
+        ciclos: semanas("c1", [30, 30, 30, 30]).filter((c) => c.fim === antes(22) || c.aberto || c.corte === "inicio"),
+        contas: [conta("c1")],
+      }),
+    )
+    expect(g.semanasValidas).toBe(1)
+    expect(g.situacao).toBe("pouca_leitura")
+    // falta 1 semana boa: uma semana inteira
+    expect(g.faltamDias).toBe(7)
   })
 })

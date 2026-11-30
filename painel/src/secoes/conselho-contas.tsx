@@ -11,13 +11,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDados, useEstado } from "@/dados/contexto"
 import { ErroPainel } from "@/dados/fonte"
-import type { DadosEmpresas, Idioma } from "@/dados/tipos"
+import type { Conta, DadosEmpresas, Idioma } from "@/dados/tipos"
 import { useT } from "@/i18n"
 import { montarConselho, type GrupoConselho, type RespostaConselho } from "@/lib/conselho"
 import { fusoDaPessoa, nomeConta } from "@/lib/relatorio"
 
-/** Quantos dias a tela pede à nuvem: as 4 semanas do conselho e uma antes (a nuvem corta em 42). */
-const DIAS_LIDOS = 35
+/**
+ * Quantos dias a tela pede à nuvem: as 4 semanas do conselho, uma antes e 1 dia de folga (relógio adiantado, virada vista
+ * com atraso), para o ciclo da semana mais antiga não voltar cortado como o do começo (revisão 2). A nuvem corta em 42.
+ */
+const DIAS_LIDOS = 36
 const DIA = 86_400_000
 /** Um instantâneo novo só relê a função (pesada, de semanas) passada 1 hora da última tentativa. */
 const RELER_DEPOIS_MS = 3_600_000
@@ -33,12 +36,15 @@ interface LeituraConselho {
  * A leitura própria do conselho (revisão 1, detalhe C1): sem a janela de 5 minutos nem o idioma na chave, que a faziam
  * reler a função a cada instantâneo e a cada troca de idioma. Relê com "tentar de novo" ou no primeiro instantâneo
  * depois de 1 hora; a releitura que falha guarda o conselho anterior, com a hora dele, e só acrescenta o erro.
+ * A resposta com ciclo de conta que a lista não tem (removida depois da leitura) relê na hora, uma vez por conjunto de
+ * contas desconhecidas: sem isso, as semanas dela tiravam a semana de todos os grupos por até 1 hora (revisão 2, R4).
  */
-function useLeituraConselho() {
+function useLeituraConselho(contas: Conta[]) {
   const { fonte, atualizadoEm } = useDados()
   const [pedido, setPedido] = React.useState(0)
   const [leitura, setLeitura] = React.useState<LeituraConselho>({ dados: null, erro: null, lidaEm: null })
   const tentadaEm = React.useRef<number | null>(null)
+  const relidaPor = React.useRef<string | null>(null)
 
   React.useEffect(() => {
     let vivo = true
@@ -57,6 +63,17 @@ function useLeituraConselho() {
   React.useEffect(() => {
     if (tentadaEm.current !== null && Date.now() - tentadaEm.current >= RELER_DEPOIS_MS) setPedido((p) => p + 1)
   }, [atualizadoEm])
+
+  React.useEffect(() => {
+    if (!leitura.dados) return
+    const conhecidas = new Set(contas.map((c) => c.id))
+    const desconhecidas = [...new Set(leitura.dados.ciclos.map((c) => c.contaId))].filter((id) => !conhecidas.has(id))
+    if (!desconhecidas.length) return
+    const chave = desconhecidas.sort().join(",")
+    if (relidaPor.current === chave) return
+    relidaPor.current = chave
+    setPedido((p) => p + 1)
+  }, [leitura.dados, contas])
 
   return { ...leitura, recarregar: () => setPedido((p) => p + 1) }
 }
@@ -117,7 +134,7 @@ function seloDo(g: GrupoConselho): { chave: ChaveSelo; variante: "secondary" | "
 export function ConselhoContas({ cadastro, aoRepetir }: { cadastro: CadastroConselho; aoRepetir?: () => void }) {
   const { t, tn, idioma } = useT()
   const estado = useEstado()
-  const leitura = useLeituraConselho()
+  const leitura = useLeituraConselho(estado.contas)
 
   // a nuvem antiga só conta sem conselho na tela: com ele, a releitura que falhou é só uma falha passageira
   const resposta = leitura.dados
@@ -262,7 +279,9 @@ function Grupo({
     // Por que o uso é "pelo menos"
     if (g.peloMenosPor.includes("limite")) linha("pm-limite", t("conselho.peloMenosLimite"))
     if (g.peloMenosPor.includes("remocao")) linha("pm-remocao", t("conselho.peloMenosRemocao"))
-    linha("precisa", `${tn("conselho.precisa", g.precisa)} ${tn("conselho.ativas", g.ativas.length)}`)
+    // a reserva conta como capacidade: o Reveza já a usa sozinho quando falta outra (revisão 2, R1)
+    const reservas = g.reservas.length ? ` ${tn("conselho.reservas", g.reservas.length)}` : ""
+    linha("precisa", `${tn("conselho.precisa", g.precisa)} ${tn("conselho.ativas", g.ativas.length)}${reservas}`)
     if (g.comprar !== null) {
       // Antes de comprar, as contas à parte que podem voltar; comprar 0 quer dizer que reativar basta
       if (g.reativar > 0) linha("reativar", tn("conselho.reativar", g.reativar), true)
@@ -273,7 +292,8 @@ function Grupo({
     } else if (g.sobram.length) linha("sobram", t("conselho.sobram", { contas: lista(g.sobram) }), true)
     else if (g.apertado) {
       if (g.reativar > 0) linha("reativar", tn("conselho.reativarFolga", g.reativar), true)
-      linha("apertado", t("conselho.apertado"))
+      // com falta de conta que ainda não basta para comprar, o texto não diz que não faltou (revisão 2)
+      linha("apertado", t(diasFalta > 0 ? "conselho.apertadoComFalta" : "conselho.apertado"))
     } else if (g.sobraBloqueada === "falta_recente") linha("bloqueio", t("conselho.bloqueio.faltaRecente"))
     else if (g.sobraBloqueada === "remocao_recente") linha("bloqueio", t("conselho.bloqueio.remocaoRecente"))
     else if (g.sobraBloqueada === "semanas_fora") linha("bloqueio", t("conselho.bloqueio.semanasFora"))

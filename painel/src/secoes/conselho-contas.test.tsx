@@ -160,7 +160,7 @@ function botao(nome: string): HTMLButtonElement | undefined {
 }
 
 describe("cartão do conselheiro de contas (0.23.1)", () => {
-  it("pede à nuvem as últimas 5 semanas (4 e uma antes), uma vez", async () => {
+  it("pede à nuvem as 4 semanas e uma antes, com 1 dia de folga (36 dias), uma vez", async () => {
     let pedido: Date | undefined
     await montar({
       preparar: (f) =>
@@ -170,7 +170,7 @@ describe("cartão do conselheiro de contas (0.23.1)", () => {
         }),
     })
     expect(pedido).toBeInstanceOf(Date)
-    expect(AGORA.getTime() - (pedido as Date).getTime()).toBe(35 * DIA)
+    expect(AGORA.getTime() - (pedido as Date).getTime()).toBe(36 * DIA)
     expect(texto()).toContain("Conselheiro de contas")
   })
 
@@ -283,8 +283,8 @@ describe("cartão do conselheiro de contas (0.23.1)", () => {
     // passada 1 hora da leitura, o instantâneo seguinte relê
     await instantaneoNovo(61)
     expect(vezes).toBe(2)
-    // a janela anda com a leitura: as mesmas 5 semanas, contadas da releitura
-    expect(AGORA.getTime() + 61 * 60_000 - pedidos[1].getTime()).toBe(35 * DIA)
+    // a janela anda com a leitura: os mesmos 36 dias, contados da releitura
+    expect(AGORA.getTime() + 61 * 60_000 - pedidos[1].getTime()).toBe(36 * DIA)
     await instantaneoNovo(70)
     expect(vezes).toBe(2)
   })
@@ -397,6 +397,45 @@ describe("cartão do conselheiro de contas (0.23.1)", () => {
     expect(texto()).not.toContain("de acordo com o uso")
   })
 
+  it("'Sem folga' com falta de conta em 1 dia: o texto não diz que não faltou conta", async () => {
+    await montar({
+      preparar: (f) => {
+        maxCinco(f)
+        vi.spyOn(f, "conselhoContas").mockResolvedValue(
+          resposta(
+            ["conta-trabalho", "conta-pessoal", "conta-cliente"].flatMap((id) => semanas(id, [88, 88, 88, 88])),
+            [{ hora: new Date(AGORA.getTime() - 2 * DIA).toISOString(), semLivre: 1, trilhaSemConta: 0 }]
+          )
+        )
+      },
+    })
+    expect(texto()).toContain("Sem folga")
+    expect(texto()).toContain("a falta de conta dos últimos 14 dias não basta para dizer comprar")
+    expect(texto()).not.toContain("não faltou conta")
+  })
+
+  it("conta que a lista não tem na resposta (removida há pouco): relê na hora, uma vez, sem laço", async () => {
+    let vezes = 0
+    const { instantaneoNovo } = await montar({
+      preparar: (f) =>
+        vi.spyOn(f, "conselhoContas").mockImplementation(async () => {
+          vezes += 1
+          return resposta([
+            ...semanas("conta-trabalho", [30, 30, 30, 30]),
+            ...semanas("conta-pessoal", [30, 30, 30, 30]),
+            ...semanas("conta-que-saiu", [30, 30, 30, 30]),
+          ])
+        }),
+    })
+    await act(async () => {})
+    // a resposta guardada é de antes da remoção: relê na hora, sem esperar 1 hora (revisão 2, R4)
+    expect(vezes).toBe(2)
+    // a nuvem ainda traz a conta (o histórico dela some com a remoção, mas pode demorar): não relê de novo
+    await instantaneoNovo(5)
+    await act(async () => {})
+    expect(vezes).toBe(2)
+  })
+
   it("conta removida nas 4 semanas: não sugere tirar outra e diz por que o uso é 'pelo menos'", async () => {
     await montar({
       preparar: (f) => {
@@ -468,9 +507,11 @@ describe("cartão do conselheiro de contas (0.23.1)", () => {
       },
     })
     expect(texto()).not.toContain("Team 5x")
-    // 5 contas cheias com 3 ativas: precisa 6, faltam 3; as 2 à parte voltam antes, e compra-se 1
+    // 5 contas cheias com 3 ativas e 1 reserva (já em uso, revisão 2, R1): precisa 6, faltam 2; a que precisa entrar
+    // de novo volta antes, e compra-se 1
     expect(texto()).toContain("Com 15% de folga, o grupo precisa de 6 contas")
-    expect(texto()).toContain("Antes de comprar, reative 2 das contas à parte")
+    expect(texto()).toContain("1 conta de reserva entra sozinha quando falta outra")
+    expect(texto()).toContain("Antes de comprar, reative 1 das contas à parte (pausada ou que precisa entrar de novo)")
     expect(texto()).toContain("Vale comprar pelo menos mais 1 conta deste plano")
     expect(texto()).toContain("Comprar mais")
     // a ordem: reativar vem antes de comprar
@@ -479,20 +520,28 @@ describe("cartão do conselheiro de contas (0.23.1)", () => {
 
   it("conta no limite toda semana com conta à parte que pode voltar: reativar antes de comprar, com o motivo", async () => {
     await montar({
-      preparar: (f) =>
+      preparar: (f) => {
+        // a conta que precisa entrar de novo no mesmo plano da do cliente e da reserva
+        const lab = f.dados.contas.find((c) => c.id === "conta-laboratorio")!
+        lab.plano = "pro"
+        lab.nivel = null
         vi.spyOn(f, "conselhoContas").mockResolvedValue(
           resposta([
             ...semanas("conta-trabalho", [50, 50, 50, 50]),
             ...semanas("conta-pessoal", [40, 40, 40, 40]),
             ...semanas("conta-cliente", [100, 100, 100, 100], 6),
+            // a reserva entra quando a do cliente chega ao limite: o grupo passa de 90% das contas em uso
+            ...semanas("conta-reserva", [85, 85, 85, 85]),
           ])
-        ),
+        )
+      },
     })
-    // a reserva e a que precisa entrar de novo podem voltar: reativar uma basta (revisão 1, achado 7)
-    expect(texto()).toContain("Antes de comprar, reative 1 das contas à parte")
+    // a reserva já está em uso (revisão 2, R1); a que precisa entrar de novo pode voltar: reativar uma basta
+    // (revisão 1, achado 7)
+    expect(texto()).toContain("Antes de comprar, reative 1 das contas à parte (pausada ou que precisa entrar de novo)")
     expect(texto()).not.toContain("Vale comprar")
-    expect(texto()).toContain("A semana mais cheia passou de 90% das contas ativas")
-    expect(texto()).toContain("pelo menos 1 conta cheia")
+    expect(texto()).toContain("A semana mais cheia passou de 90% das contas em uso (ativas e de reserva)")
+    expect(texto()).toContain("pelo menos 1,9 conta cheia")
     expect(texto()).toContain("Alguma conta chegou ao limite")
     expect(texto()).toContain("reserva@exemplo.com (reserva)")
     expect(texto()).toContain("laboratorio@exemplo.com (precisa entrar de novo)")
@@ -502,7 +551,8 @@ describe("cartão do conselheiro de contas (0.23.1)", () => {
 
   it("instalação nova: diz quantos dias faltam, sem conselho", async () => {
     await montar({ preparar: (f) => vi.spyOn(f, "conselhoContas").mockResolvedValue(resposta([])) })
-    expect(texto()).toContain("faltam 14 dias para o primeiro conselho")
+    // sem leitura nenhuma: a primeira virada chega em até 7 dias, depois 2 semanas inteiras (revisão 2, R3)
+    expect(texto()).toContain("faltam 21 dias para o primeiro conselho")
     expect(texto()).not.toContain("precisa de")
     expect(texto()).not.toContain("Parecem sobrar")
   })
@@ -553,7 +603,8 @@ describe("cartão do conselheiro de contas (0.23.1)", () => {
     expect(r.ciclos.every((c) => contas.has(c.contaId))).toBe(true)
     expect(texto()).toContain("Conselheiro de contas")
     // a conta de cliente no limite: a reserva e a que precisa entrar de novo voltam antes de comprar
-    expect(texto()).toContain("Antes de comprar, reative")
+    // a do cliente e a reserva passam de 90% das duas; nenhuma conta do plano pode voltar: comprar
+    expect(texto()).toContain("Vale comprar pelo menos mais 1 conta deste plano")
     expect(texto()).not.toContain("Não deu para ler")
   })
 })
