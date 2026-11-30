@@ -108,6 +108,26 @@ export function hashToken(blob: Blob | null | undefined): string | null {
   return hashTokenDe(blob, "claude");
 }
 
+/**
+ * O hash do token de RENOVAÇÃO: ele não muda quando o token de acesso é renovado (só num login novo),
+ * então é a identidade estável de um login guardado — casa a mesma conta mesmo depois de o acesso girar.
+ */
+export function hashRenovacaoDe(blob: Blob | null | undefined, provedor: Provedor): string | null {
+  const r = oauthDe(blob, provedor).refreshToken;
+  return r ? createHash("sha256").update(r).digest("hex").slice(0, 16) : null;
+}
+
+/**
+ * O e-mail que o arquivo de token do agy declara de si mesmo (`id_token_email`, gravado pelo agy no login;
+ * provado nos arquivos reais do servidor em 30/11/2026). Só vale lido do arquivo DA PRÓPRIA conta: na
+ * principal, o campo é da máquina e pode ter ficado de uma conta anterior a uma troca. No Claude: null.
+ */
+export function emailDoTokenDe(blob: Blob | null | undefined, provedor: Provedor): string | null {
+  if (provedor !== "agy") return null;
+  const v = blob?.id_token_email;
+  return typeof v === "string" && v.includes("@") ? v.toLowerCase() : null;
+}
+
 /** Validade do token de acesso, em epoch segundos (0 quando não há). */
 export function expiraEmDe(blob: Blob | null | undefined, provedor: Provedor): number {
   const e = oauthDe(blob, provedor).expiresAt;

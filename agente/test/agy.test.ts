@@ -315,17 +315,23 @@ describe("troca de conta do agy pelo Trocador", () => {
     const trocador = novoTrocadorAgy({ estado, c: tmp.c, exec, relogio, log: new LogMemoria(), salvar: () => undefined });
     const cred = new CredenciaisAgyArquivo(tmp.c.principalAgyDir);
 
-    // a conta já cadastrada (pela importação da pasta de tokens, sem e-mail descoberto), com o token dela guardado
-    const perfil: Perfil = { accountUuid: null, email: "dona@exemplo.com", orgUuid: null, org: null, orgTipo: null, tier: null };
+    // a conta já cadastrada (pela importação da pasta de tokens, sem e-mail descoberto), com o token dela
+    // guardado — o arquivo dela declara o e-mail (id_token_email), como nos arquivos reais do agy
+    const perfil: Perfil = { accountUuid: null, email: "", orgUuid: null, org: null, orgTipo: null, tier: null };
     const pasta = trocador.novaPasta();
     const id = trocador.registrar(perfil, pasta, blobAgy("A1", 3600, relogio.agora()));
-    await cred.gravar(pasta, blobAgy("A1", 3600, relogio.agora()));
-    // e o MESMO token está na principal (é a conta em uso agora)
-    await cred.gravar(PRINCIPAL, blobAgy("A1", 3600, relogio.agora()));
+    await cred.gravar(pasta, blobAgy("A1", 3600, relogio.agora(), { id_token_email: "dona@exemplo.com" }));
+    // na principal está o mesmo login, mas com o token de ACESSO já renovado (girou sozinho): o de renovação é o mesmo
+    const girado: Blob = {
+      auth_method: "oauth",
+      token: { access_token: "A2", refresh_token: "r-A1", token_type: "Bearer", expiry: new Date((relogio.agora() + 3600) * 1000).toISOString() },
+    };
+    await cred.gravar(PRINCIPAL, girado);
 
     const achada = await trocador.conferirPrincipal();
-    assert.equal(achada, id, "a adoção casa pelo hash do token, sem depender do e-mail do /usage");
+    assert.equal(achada, id, "a adoção casa pelo token de renovação, sem depender do e-mail do /usage nem do acesso girado");
     assert.equal(estado.ativaAgy, id);
+    assert.equal(estado.contas[id]!.email, "dona@exemplo.com", "o nome da conta vem do id_token_email do arquivo dela");
     assert.equal(Object.keys(estado.contas).length, 1, "nenhuma conta nova foi criada");
   });
 

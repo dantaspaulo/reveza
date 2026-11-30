@@ -33,7 +33,9 @@ import {
 import type { Resultado } from "./util/executor.js";
 import {
   comLoginDe,
+  emailDoTokenDe,
   expiraEmDe,
+  hashRenovacaoDe,
   hashTokenDe,
   oauthDe,
   soLoginDe,
@@ -345,14 +347,19 @@ export class Trocador {
     };
   }
 
-  /** A conta DESTE provedor cujo login guardado é este token (pelo hash dele); null quando nenhuma é. */
+  /**
+   * A conta DESTE provedor cujo login guardado é este token; null quando nenhuma é. Casa pelo hash do token
+   * de acesso OU pelo do token de renovação — o de acesso gira a cada renovação (no servidor, o agy renova
+   * sozinho entre a importação e a leitura), e sem o segundo casamento a conta em uso nunca seria reconhecida.
+   */
   async contaDoToken(blob: Blob): Promise<string | null> {
     const h = this.hashP(blob);
-    if (!h) return null;
+    const hr = hashRenovacaoDe(blob, this.provedor);
+    if (!h && !hr) return null;
     for (const [id, c] of Object.entries(this.estado.contas)) {
       if (provedorDe(c) !== this.provedor) continue;
       const guardado = await this.cred.ler(c.pasta).catch(() => null);
-      if (this.hashP(guardado) === h) return id;
+      if ((h && this.hashP(guardado) === h) || (hr && hashRenovacaoDe(guardado, this.provedor) === hr)) return id;
     }
     return null;
   }
@@ -463,6 +470,14 @@ export class Trocador {
       // de tokens deduplica pelo mesmo hash. Sem casamento, não adota (como a v1 fazia sem identidade).
       id = await this.contaDoToken(blob);
       if (!id) return this.ativaAtual;
+      // a conta casada mas ainda sem nome (importação que não descobriu o e-mail): o arquivo DELA declara o
+      // e-mail (`id_token_email`) — é ele que vira o nome dela, lido da pasta dela, nunca da principal
+      const c0 = this.estado.contas[id]!;
+      if (!c0.email) {
+        const guardado = await this.cred.ler(c0.pasta).catch(() => null);
+        const em = emailDoTokenDe(guardado, "agy");
+        if (em) c0.email = em;
+      }
     } else {
       id = this.contaDoPerfil(perfil);
     }

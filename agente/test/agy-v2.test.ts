@@ -217,6 +217,7 @@ describe("importação da pasta de tokens do agy", () => {
     fs.writeFileSync(path.join(origem, "ativa.json"), JSON.stringify(blobAgy("A1", 3600, relogio.agora())));
     fs.writeFileSync(path.join(origem, "b@exemplo.com"), JSON.stringify(blobAgy("B1", 3600, relogio.agora())));
     fs.writeFileSync(path.join(origem, "copia-da-b"), JSON.stringify(blobAgy("B1", 3600, relogio.agora())));
+    fs.writeFileSync(path.join(origem, "semnome"), JSON.stringify(blobAgy("D1", 3600, relogio.agora(), { id_token_email: "d@exemplo.com" })));
     fs.writeFileSync(path.join(origem, "leiame.txt"), "não sou um token");
 
     const rel = await importarContasAgy({ de: origem, estado, trocador, cred, salvar: () => undefined });
@@ -226,15 +227,17 @@ describe("importação da pasta de tokens do agy", () => {
     assert.equal(porArquivo["b@exemplo.com"]!.resultado, "nova");
     assert.equal(porArquivo["b@exemplo.com"]!.email, "b@exemplo.com", "o nome do arquivo sendo um e-mail vira o nome da conta");
     assert.equal(porArquivo["copia-da-b"]!.resultado, "ja-existe", "o mesmo token não entra duas vezes");
+    assert.equal(porArquivo["semnome"]!.resultado, "nova");
+    assert.equal(porArquivo["semnome"]!.email, "d@exemplo.com", "o e-mail vem do id_token_email que o próprio arquivo declara");
     assert.ok(rel.avisos.some((a) => a.includes("leiame.txt")), "arquivo que não é token vira aviso, não conta");
     const contas = Object.values(estado.contas).filter((c) => c.provedor === "agy");
-    assert.equal(contas.length, 2);
+    assert.equal(contas.length, 3);
     assert.ok(contas.every((c) => c.pasta.startsWith(tmp.c.contasAgy)), "as pastas ficam em contas-agy");
     assert.equal(oauthDe(await cred.ler(contas.find((c) => c.email === "b@exemplo.com")!.pasta), "agy").accessToken, "B1");
 
     const rel2 = await importarContasAgy({ de: origem, estado, trocador, cred, salvar: () => undefined });
     assert.ok(rel2.contas.every((c) => c.resultado === "ja-existe"), "importar de novo não cria conta nova");
-    assert.equal(Object.values(estado.contas).filter((c) => c.provedor === "agy").length, 2);
+    assert.equal(Object.values(estado.contas).filter((c) => c.provedor === "agy").length, 3);
   });
 });
 

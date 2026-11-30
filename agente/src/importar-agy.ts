@@ -5,16 +5,17 @@
 // formato do `antigravity-oauth-token`). Esta importação registra cada arquivo como uma conta do agy em
 // `~/.reveza/contas-agy/<id>`, sem tocar em nada na origem.
 //
-// O e-mail da conta: o arquivo de token do agy NÃO traz e-mail, e o `/usage` só responde pela conta ATIVA.
-// Então a descoberta é, nesta ordem: (1) o token é o da conta ativa agora → o e-mail vem da ApiAgy (o /usage
-// dela); (2) o nome do arquivo é um e-mail → é ele; (3) sem nenhum dos dois, a conta entra sem e-mail e o
-// relatório avisa (renomear o arquivo para o e-mail resolve). Duplicata nunca: quem já existe pelo e-mail tem o
-// token atualizado, e o mesmo token (pelo hash dele) nunca entra duas vezes.
+// O e-mail da conta, nesta ordem: (1) o PRÓPRIO arquivo de token o declara (`id_token_email`, que o agy
+// grava no login — provado nos arquivos reais do servidor em 30/11/2026); (2) o token é o da conta ativa
+// agora → o e-mail vem da ApiAgy (o /usage dela; no agy 1.5.x ele não traz e-mail, fica a tentativa);
+// (3) o nome do arquivo é um e-mail → é ele; (4) sem nenhum, a conta entra sem e-mail e o relatório avisa
+// (renomear o arquivo para o e-mail resolve). Duplicata nunca: quem já existe pelo e-mail tem o token
+// atualizado, e o mesmo token (pelo hash dele) nunca entra duas vezes.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Perfil } from "./anthropic.js";
-import { expiraEmDe, hashTokenDe, oauthDe, type Blob } from "./credenciais/blob.js";
+import { emailDoTokenDe, expiraEmDe, hashTokenDe, oauthDe, type Blob } from "./credenciais/blob.js";
 import { PRINCIPAL, type Credenciais } from "./credenciais/tipos.js";
 import { provedorDe, type EstadoLocal } from "./estado.js";
 import type { Trocador } from "./troca.js";
@@ -84,13 +85,16 @@ export async function importarContasAgy(o: {
       }
     }
     if (repetida) {
-      rel.contas.push({ arquivo: nome, email: o.estado.contas[repetida]!.email || null, id: repetida, resultado: "ja-existe" });
+      // já existe, mas pode ter entrado sem nome: o e-mail que o arquivo declara vira o nome dela agora
+      const c = o.estado.contas[repetida]!;
+      if (!c.email) c.email = emailDoTokenDe(blob, "agy") ?? c.email;
+      rel.contas.push({ arquivo: nome, email: c.email || null, id: repetida, resultado: "ja-existe" });
       continue;
     }
 
     // de quem é este token?
-    let email: string | null = null;
-    if (hash && hash === hashAtivo) {
+    let email: string | null = emailDoTokenDe(blob, "agy");
+    if (!email && hash && hash === hashAtivo) {
       const perfil = await o.trocador.identidade(blob).catch(() => null);
       email = perfil?.email?.toLowerCase() ?? null;
     }
@@ -116,7 +120,7 @@ export async function importarContasAgy(o: {
     await o.cred.gravar(pasta, blob);
     if (!email) {
       rel.avisos.push(
-        `${nome}: importada sem e-mail descoberto (o /usage só diz o da conta ativa, e o nome do arquivo não é um e-mail). Renomeie o arquivo para o e-mail da conta e importe de novo para ela ganhar o nome certo.`,
+        `${nome}: importada sem e-mail descoberto (o arquivo não declara id_token_email, o /usage não disse e o nome do arquivo não é um e-mail). Renomeie o arquivo para o e-mail da conta e importe de novo para ela ganhar o nome certo.`,
       );
     }
     rel.contas.push({ arquivo: nome, email, id, resultado: "nova" });
