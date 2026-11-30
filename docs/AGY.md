@@ -25,8 +25,10 @@ credencial num arquivo. Nada do Claude muda: conta sem o campo `provedor` no est
 - **Login e atualização pelo Reveza não existem na v1.** `AgyCli.login` lança erro claro ("entre rodando `agy`
   uma vez no terminal") e `atualizar` devolve erro claro. Nada de stub silencioso.
 - **A leitura de uso é a da credencial ativa.** O `/usage` do agy responde pela conta que ele tem ativa neste
-  computador; não há como passar outro token para ele. Ler o uso de uma conta estacionada do agy pede a variável
-  de ambiente que aponta a pasta de configuração dele — a confirmar na máquina real (a v1 não inventa uma).
+  computador; não há como passar outro token para ele. Por isso a conta ESTACIONADA não lê pelo `/usage`:
+  a leitura dela é local, das janelas guardadas com os resets vencidos zerados pelo relógio — a correção
+  está descrita na seção da v2, item 2 (provada a limitação no servidor, a primeira versão lia a estacionada
+  pela API e gravava nela os números da ativa).
   A renovação de conta estacionada roda o comando na pasta/ambiente da conta e vale quando o token dela é o que
   o agy renova; o Trocador só aceita se a validade do arquivo avançar de verdade.
 
@@ -45,6 +47,7 @@ uma instalação sem nuvem, com os mesmos limiares da configuração.
 | Cofre com provedor | `agente/src/cofre/cifra.ts` (`cifrarLoginDe`, `decifrarLoginDe`) e `agente/src/posse.ts` | O login do agy é cifrado com `soLoginDe` e o provedor viaja CARIMBADO dentro do JSON cifrado (`provedor: "agy"`) — sem mudar o esquema SQL. O do Claude não ganha carimbo (o cifrado dele é o mesmo de sempre) e login antigo sem carimbo abre como Claude. A posse usa a forma do provedor da conta em tudo (comparar validade, hash, montar/desmontar o login), recusa um cifrado carimbado com outro provedor, e a ativa que ela enxerga é a do provedor do Trocador dela |
 | Cadastro pela pasta de tokens | `agente/src/importar-agy.ts` e `reveza agy importar --de <pasta>` | Cada arquivo da pasta é o token salvo de uma conta (no servidor: `/root/.gemini/antigravity-cli/contas/<nome>`) e vira uma conta em `contas-agy/<id>`. O e-mail vem, nesta ordem: do `id_token_email` que o PRÓPRIO arquivo de token declara (o agy o grava no login — provado nos arquivos reais), do `/usage` quando o token é o da conta ativa, ou do nome do arquivo quando ele é um e-mail; sem nenhum, entra sem e-mail e o relatório avisa. O mesmo token nunca duplica, e quem já existe pelo e-mail tem o token atualizado |
 | Identidade da conta em uso | `agente/src/troca.ts` (`contaDoToken`) e `agente/src/credenciais/blob.ts` (`hashRenovacaoDe`, `emailDoTokenDe`) | O `/usage` do agy 1.5.x não devolve e-mail (provado no servidor): a conta da principal é reconhecida pelo hash do token — o de acesso, ou o de RENOVAÇÃO quando o de acesso já girou sozinho — e a conta casada que ainda está sem nome ganha o e-mail do `id_token_email` do arquivo DELA (nunca o da principal, onde o campo pode ser de outra conta) |
+| Leitura das estacionadas | `agente/src/troca.ts` (`lerUsoEstacionadaAgy` e as leituras nas bordas do `trocarDentro`) | A estacionada do agy NÃO chama o `/usage` (ele responderia pela ativa): a leitura dela é local — as janelas guardadas, com a janela de reset vencido zerada pelo relógio e o `lidoEm` renovado. As leituras de verdade dela são nas bordas da troca: a final, ao sair (ainda ativa), e a inicial, ao entrar (logo depois de virar ativa). Sem leitura guardada, segue sem leitura — item 2 abaixo |
 
 ### O que a v2 ainda NÃO faz (de propósito)
 
@@ -53,12 +56,21 @@ uma instalação sem nuvem, com os mesmos limiares da configuração.
    posse já sabem cifrar o login dela com o carimbo, prontos para quando a nuvem tiver a função dela (aí sim é
    mudança de SQL/painel, fora desta versão). Na prática: as contas do agy são deste computador, como numa
    instalação `--sem-nuvem`.
-2. **A leitura de uso das estacionadas do agy — PROVADO no servidor (30/11/2026, agy 1.5.20):** o `/usage`
-   responde SEMPRE pela credencial ativa (a forma real é `command.data.groups[].buckets[]`, com
-   `remaining_fraction` e `reset_time`, e nenhum e-mail). Ou seja: a leitura de uma estacionada pelo `/usage`
-   devolve os números da ativa, não os dela — os números por conta das estacionadas só existem trocando o
-   token ativo (o que a troca de verdade faz ao girar) ou por outra fonte que o agy venha a expor. A decisão
-   sobre a ATIVA está correta; a escolha da "mais livre" entre estacionadas não deve confiar nessas leituras.
+2. **A leitura de uso das estacionadas do agy — RESOLVIDA.** O fato provado no servidor (30/11/2026, agy
+   1.5.20) continua: o `/usage` responde SEMPRE pela credencial ativa (a forma real é
+   `command.data.groups[].buckets[]`, com `remaining_fraction` e `reset_time`, e nenhum e-mail). A primeira
+   versão da v2 lia a estacionada pela API mesmo assim e gravava nela os números da ativa, poluindo a
+   escolha da "mais livre". A correção: a estacionada do agy não chama o programa — o `lerUso` dela devolve
+   as janelas já guardadas, com os resets vencidos zerados pelo relógio e o `lidoEm` renovado (a cota de uma
+   conta parada não muda enquanto ela está parada, só renova no horário; com os resets conferidos, a leitura
+   segue valendo para a decisão). As leituras de verdade de cada conta acontecem nas bordas da troca, que é
+   quando ela é a ativa: ao sair, a leitura final é gravada enquanto ela ainda está na principal; ao entrar,
+   ela é lida logo depois de virar a ativa, para não ficar "sem leitura" nem com o número congelado. Conta
+   que nunca teve leitura segue sem leitura e é tratada como a conta sem leitura do Claude: fora das
+   candidatas (nunca como se estivesse em 0%), sem travar a troca — se a ativa estourou e só há estacionadas
+   sem leitura, a decisão diz "sem livre" e espera o reset, igual ao Claude. Consequência prática: as
+   janelas de uma estacionada são as da última vez em que ela foi ativa (ou de uma leitura por giro de
+   arquivo de token), o que basta, porque cota de conta parada não anda.
 3. **Desktop (chaveiro).** Fora do Linux/headless, o agy pode guardar o token no chaveiro do sistema em vez do
    arquivo. A extensão força arquivo (`GEMINI_FORCE_FILE_STORAGE=true`) e não lê chaveiro do agy.
 4. **Cadastro pelo painel.** A tela de "conectar conta" é só do Claude; conta do agy entra pela importação da
@@ -74,7 +86,9 @@ Num servidor Linux com o agy 1.1.11+ instalado e pelo menos duas contas Google j
    `api-agy.ts` lê; se o formato for outro, o erro dele diz qual bucket faltou (ajuste é só no parser).
 3. Com o agente compilado (`npm run build` em `agente/`), a prova das peças é a suíte: `npm test` — os testes
    `test/agy.test.ts` e `test/agy-v2.test.ts` trocam tokens falsos de ponta a ponta, rodam o ciclo do agy e
-   cifram o login dele no cofre.
+   cifram o login dele no cofre; `test/agy-leitura.test.ts` prova a leitura local das estacionadas (mantém os
+   números dela sem chamar o programa, zera a janela vencida, não inventa leitura para quem nunca teve, e a
+   troca grava a leitura final da que sai e a inicial da que entra).
 4. Cadastre as contas: pare o agente e rode `reveza agy importar --de /root/.gemini/antigravity-cli/contas`
    (a pasta onde cada arquivo é o token salvo de uma conta). Confira o relatório: quem entrou sem e-mail,
    renomeie o arquivo para o e-mail da conta e importe de novo.
