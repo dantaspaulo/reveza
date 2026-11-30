@@ -105,6 +105,13 @@ teste, o CHANGELOG ou a release.
   muda também a cópia, com teste. O selo só sai com o cadastro parado do dia 1 até agora e a auditoria lida até antes
   do dia 1; nada de filtrar as mudanças por alvo. Nenhum nome de outro projeto no relatório (ele vai ao cliente), e a
   planilha passa por `csv.ts`.
+- **conselheiro de contas** (0.23.1): só sugere; nada em `lib/conselho.ts` ou na 0053 pode mudar o que o Reveza decide.
+  Leitura que o dado não prova (irregular, conta fora da lista, ciclo do começo da janela) nunca vira demanda nem sobra;
+  a reserva é capacidade, nunca "reativar" nem "sobra"; a conta presa a projeto separado e ligado (as mesmas regras do
+  relatório, `regrasDeHoje`) nunca sobra. A 0053 é `security definer` com `rvz_eh_membro()` conferido uma vez e
+  `search_path` fixo: diff nela confere que computador e quem não é membro seguem com listas vazias e que
+  `contas_removidas` sai só com as datas. O teste de contrato (`painel/scripts/conselho-contrato.test.mjs`) roda a 0053
+  e o painel juntos: mudança de um lado roda ele.
 
 ## Sempre precisa de gente (risco alto)
 - login e permissão, migração da nuvem, CI, instalador e o lançador das trilhas.

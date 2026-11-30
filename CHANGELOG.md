@@ -7,6 +7,37 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.23.1 · 30/11/2026
+
+Conselheiro de contas: pelas últimas 4 semanas de uso, quantas contas de cada plano a instalação precisa, quais parecem
+sobrar e quando vale comprar mais. É só sugestão e só no painel: nada muda no que o Reveza decide.
+
+### O que muda
+
+- **Onde ver.** Na tela Contas, o cartão **Conselheiro de contas**, um bloco por tipo de plano (plano e nível da conta;
+  planos diferentes nunca se somam), com um selo: Comprar mais, Reativar, Sem folga, Pode sobrar, Sobra em espera, Em
+  dia, Pouca leitura, Leitura irregular ou Sem uso.
+- **Como conta.** A nuvem separa o uso de cada conta em semanas, pela virada da semana que a própria conta mostra (a
+  queda do uso ou a hora da renovação). O uso do grupo numa semana é a soma do pico de cada conta sobre o teto dela, em
+  "contas cheias". O cartão mostra a semana mais cheia e a mediana das últimas 4 e quantas contas o grupo precisa com
+  15% de folga.
+- **Comprar mais.** Quando faltou conta em 2 dias ou mais dos últimos 14, ou quando a semana mais cheia passou de 90%
+  das contas em uso. Antes de comprar, o cartão manda reativar as contas pausadas ou que precisam entrar de novo. A
+  conta de reserva conta como capacidade, porque o Reveza já a usa sozinho quando falta outra.
+- **O que pode sobrar.** Só contas ativas que servem a todos, as de menor uso, sem deixar o grupo abaixo do que precisa.
+  Nunca a conta presa a um projeto com contas separadas, nem a única de um projeto desses, nem a reserva. Nada é
+  sugerido para sair quando faltou conta nos últimos 14 dias, quando uma conta foi removida nas últimas 4 semanas
+  (o histórico dela some junto) ou com menos de 3 semanas de leitura boa: o cartão diz "Sobra em espera" e o motivo.
+- **Sem afirmar mais do que o dado prova.** Leitura irregular (pontos que destoam, poucos pontos ou semana longa demais)
+  fica fora da conta e é dita. Conta que chegou ao limite numa semana perto da mais cheia, ou remoção de conta na
+  janela, faz o uso aparecer como "pelo menos". Com pouca leitura (instalação ou conta nova), o cartão diz quantos dias
+  faltam para o primeiro conselho.
+- **Leitura.** O cartão lê ao abrir a tela e depois no máximo de hora em hora (a conta é de semanas). Se uma releitura
+  falhar, o conselho anterior continua na tela com a hora dele.
+- **Painel novo com nuvem velha.** Sem a migração nova, o cartão pede para atualizar a nuvem, sem erro vermelho.
+- **Atualização da nuvem curta.** Esta versão roda na nuvem só a migração nova (0053, uma função de leitura) e as
+  permissões. Nada muda nos computadores.
+
 ## 0.23.0 · 29/11/2026
 
 Relatório do mês por projeto: quanto cada projeto usou no mês, para precificar ou cobrar, com a prova de que o trabalho

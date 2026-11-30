@@ -101,9 +101,9 @@ export interface GrupoConselho {
   /** Por que o uso é "pelo menos": conta no limite perto da semana mais cheia, ou remoção que levou o histórico. */
   peloMenosPor: ("limite" | "remocao")[]
   precisa: number | null
-  /** Precisa de mais contas do que tem ativas, sem motivo de compra (sem falta e abaixo de 90%): "sem folga". */
+  /** Precisa de mais contas do que tem em uso (ativas e de reserva), sem motivo de compra: "sem folga". */
   apertado: boolean
-  /** Das contas à parte que podem voltar (pausada, reserva, precisa entrar de novo), quantas reativar antes de comprar. */
+  /** Das contas à parte que podem voltar (pausada, precisa entrar de novo), quantas reativar antes de comprar. */
   reativar: number
   sobram: string[]
   sobraBloqueada: "falta_recente" | "remocao_recente" | "semanas_fora" | null
@@ -116,7 +116,7 @@ export interface Conselho {
   grupos: GrupoConselho[]
   /** Nos últimos 14 dias: dias (no fuso de quem olha) e horas com alerta de falta de conta. */
   faltas: { dias: number; horas: number }
-  /** Houve falta e há mais de um grupo com contas ativas: o alerta não diz de qual plano faltou. */
+  /** Houve falta e há mais de um grupo com contas em uso (ativas ou reserva): o alerta não diz de qual plano. */
   faltaSemGrupo: boolean
 }
 

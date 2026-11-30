@@ -916,6 +916,36 @@ Menu lateral, nada empilhado numa tela só:
    (`sai_em`) com o botão **Desfazer**; só depois o `vigiar` grava a marca em `contas_removidas` e apaga a conta, e cada
    computador apaga a cópia do login. A conta que, no ritmo da semana, acaba antes de renovar ganha o selo **Gastando
    rápido**. As barras de uso ficam âmbar dos 15 pontos antes do aviso até ele e vermelhas do aviso para cima.
+   **Conselheiro de contas** (0.23.1, migração 0053; só sugere, nada muda no decidir): cartão em Contas
+   (`secoes/conselho-contas.tsx`, a conta em `lib/conselho.ts`, funções puras). A nuvem
+   (`painel_conselho_contas(p_desde)`, `security definer` com `rvz_eh_membro()` conferido uma vez; computador e quem
+   não é membro recebem listas vazias) separa o uso de cada conta em ciclos: ponto limpo é o que não destoa dos
+   vizinhos (5 pontos); a virada é a `queda` relativa (o maior dos 6 anteriores menos o maior deste e dos 6 seguintes,
+   pelo menos 3 e pelo menos a metade do maior anterior), a `ancora` (a hora da renovação, `uso_janelas.reset_em` da
+   `seven_day` mais ou menos k semanas, salvo a menos de 12 h de uma queda ou desmentida pelo dado) ou o `buraco` (24 h
+   sem leitura, que o painel junta ao ciclo anterior); o primeiro ciclo de cada conta na janela é `inicio`. Devolve
+   também as horas com falta de conta (`sem_livre`, `trilha_sem_conta`) e só as datas de `contas_removidas`. A tela
+   pede 36 dias (a nuvem corta em 42), lê ao abrir, relê com "tentar de novo" ou no primeiro instantâneo depois de 1 h
+   (nunca ao trocar o idioma), guarda o conselho anterior quando a releitura falha e relê na hora, uma vez, quando a
+   resposta traz conta que a lista não tem. No painel: 4 semanas de 7 dias contadas de agora para trás; o ciclo fechado
+   entra na semana do seu fim; a demanda da semana é a soma dos picos sobre o teto de cada conta; ciclo irregular
+   (ruído acima de 5%, menos de 12 pontos, mais de 8 dias) e ciclo de conta fora da lista tiram a semana; o ciclo
+   `inicio` não conta. Por grupo de plano e nível: precisa = semana mais cheia / 0,85, para cima (mínimo 1); a
+   capacidade são as ativas e as de reserva (o decidir usa a reserva por último, 0003). Comprar: falta em 2 dias dos
+   últimos 14 (só com um grupo com capacidade: o alerta não diz o plano) ou semana mais cheia acima de 90% da
+   capacidade; antes, reativar as pausadas e as que precisam entrar de novo. Sem motivo de compra e precisa acima da
+   capacidade: "Sem folga". Sobra: só ativas que servem a todos (`regrasDeHoje` do relatório), as de menor uso, sem
+   deixar o grupo nem a parte geral abaixo do que precisam, com uma lista só para todos os grupos (dois grupos não
+   tiram as duas contas de um projeto ligado); bloqueada por falta nos 14 dias, remoção nas 4 semanas ou menos de 3
+   semanas boas ("Sobra em espera"). Conta no limite perto da semana mais cheia e remoção na janela fazem o uso "pelo
+   menos". Menos de 2 semanas boas: "Pouca leitura" com os dias que faltam (da primeira virada mais 14; sem virada, da
+   primeira leitura mais 21), ou "Leitura irregular" quando alguma semana caiu por leitura irregular; sem capacidade e
+   sem uso, "Sem uso". Pendências (revisões 2 e 3): medir a 0053 com 25 a 50 contas (com uma dúzia, abaixo de 5 s
+   mesmo na primeira chamada, contra o prazo de 8 s; a falha fica só no cartão); o ciclo aberto longo sai sem aviso; o pico alto
+   seguido da virada pode virar ruído; a tela relê a cada volta à tela Contas (a leitura mora no componente); a hora da
+   virada soma dias de calendário (`make_interval(days)`, 1 h de diferença numa nuvem com horário de verão; a do
+   Supabase é UTC); grupo de contas que ninguém lê há semanas mostra "faltam 7 ou 14 dias" para sempre (texto próprio
+   "sem leitura" numa versão futura).
 3. **Computadores**: lista, sistema, versão, visto há, conta em uso, conta preferida, ligar computador novo (o código aparece nele e é
    digitado num computador que já usa o Reveza; o painel só acompanha), revogar; atualizações (a linha Nuvem e painel
    com o Atualizar a nuvem, seção 7e; Verificar atualização, Atualizar todos, como atualizar sozinho e o andamento,
