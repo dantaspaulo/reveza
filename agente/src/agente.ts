@@ -3350,7 +3350,7 @@ export class Agente {
       sombra: this.d.sombra,
       nuvem: { ligada: this.comNuvem, online: this.online, computadorId: this.estado.nuvem.computadorId },
       cofre: !!this.chave,
-      conexoes: this.logins.publico(),
+      conexoes: [...this.logins.publico(), ...this.loginsAgy.publico()],
       credencial: { esperandoConta: this.esperandoConta() },
       modelo: this.estado.modeloEscrito ?? null,
       enxugar: this.estado.enxugar === true,

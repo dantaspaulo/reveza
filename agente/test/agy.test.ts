@@ -239,9 +239,13 @@ describe("CLI do agy", () => {
     assert.equal(acharBinarioAgy({ PATH: "" }, "/home/x", "linux"), path.join("/home/x", ".local", "bin", "agy"));
   });
 
-  test("login pelo Reveza é erro claro, e atualizar idem", async () => {
-    const cli = new AgyCli(new ExecutorFalso(), "/falso/agy");
-    assert.throws(() => cli.login("/conta/x", null), /não suportado no agy \(v1\)/);
+  test("atualizar pelo Reveza segue não suportado; o login (v4) roda o programa puro", async () => {
+    const exec = new ExecutorFalso();
+    const cli = new AgyCli(exec, "/falso/agy");
+    // na v1 o login lançava "não suportado"; desde a v4 ele existe (logins-agy.ts) e é o agy puro, sem subcomando
+    const proc = cli.login("/conta/x", null);
+    assert.ok(proc);
+    assert.deepEqual(exec.iniciados[0]!.argv, ["/falso/agy"]);
     const r = await cli.atualizar();
     assert.equal(r.codigo, 1);
     assert.match(r.erro, /não suportada no agy \(v1\)/);
