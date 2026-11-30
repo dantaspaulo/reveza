@@ -25,7 +25,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 
-import { BarraFable, BarraUso, NomeConta, PontoConta, SeloEstado } from "@/components/painel/conta"
+import { BarraFable, BarraUso, NomeConta, PontoConta, SeloEstado, SeloProvedor } from "@/components/painel/conta"
 import { Confirmar } from "@/components/painel/confirmar"
 import { DialogoLogin } from "@/components/painel/dialogo-login"
 import { EditorAgenda, resumoFaixa, useDias } from "@/components/painel/editor-agenda"
@@ -68,8 +68,10 @@ import { Slider } from "@/components/ui/slider"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useAcao, useAgora, useConsulta, useDados, useEstado, usePermissao } from "@/dados/contexto"
 import {
+  computadorQueUsa,
   estadoComputador,
   estadoConta,
   FORMATO_MODELO,
@@ -80,11 +82,12 @@ import {
   normalizarModelo,
   p5,
   p7,
+  provedorDaConta,
   resetDe,
 } from "@/dados/derivados"
 import { ErroPainel, type CamposConta } from "@/dados/fonte"
 import { gravarCadastro } from "@/dados/gravacao"
-import type { Conta, Instantaneo } from "@/dados/tipos"
+import type { Conta, Instantaneo, Provedor } from "@/dados/tipos"
 import { useT } from "@/i18n"
 import {
   planoDeAlocar,
@@ -136,9 +139,16 @@ export default function Contas() {
   const { pode } = usePermissao()
   const editar = useDialogo<Conta>()
   const login = useDialogo<Conta>()
+  const loginAgy = useDialogo<Conta>()
   const usar = useDialogo<Conta>()
   const remover = useDialogo<Conta>()
   const contas = [...estado.contas].sort((a, b) => a.prioridade - b.prioridade || a.email.localeCompare(b.email))
+  // v3: com contas dos dois assistentes, o selo e o filtro entram — o mesmo e-mail existe nos dois provedores
+  const temAgy = contas.some((c) => provedorDaConta(c) === "agy")
+  const [filtro, setFiltro] = React.useState<"todas" | Provedor>("todas")
+  const visiveis = filtro === "todas" ? contas : contas.filter((c) => provedorDaConta(c) === filtro)
+  // entrar de novo: o do Claude abre o login pelo painel; o do agy é no computador (o diálogo dele só explica)
+  const aoEntrar = (c: Conta) => (provedorDaConta(c) === "agy" ? loginAgy.abrir(c) : login.abrir(c))
 
   // 0.20.2 (pedido do Paulo, 24/11/2026): o projeto de cada conta no lugar da prioridade, lido como na tela de Projetos
   const cadastro = useConsulta((f) => f.empresas(), [])
@@ -198,7 +208,8 @@ export default function Contas() {
     else void gravar(p)
   }
   const projetoDa = (c: Conta) =>
-    semProjetos ? null : (
+    // projeto é coisa das contas do Claude (as trilhas rodam nele); a conta do agy não se aloca
+    provedorDaConta(c) === "agy" || semProjetos ? null : (
       <ProjetoDaConta
         conta={c}
         lista={lista}
@@ -240,6 +251,22 @@ export default function Contas() {
         </Empty>
       ) : (
         <>
+          {temAgy ? (
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">{t("contas.provedor.filtro")}</span>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                size="sm"
+                value={filtro}
+                onValueChange={(v) => v && setFiltro(v as typeof filtro)}
+              >
+                <ToggleGroupItem value="todas">{t("contas.provedor.todas")}</ToggleGroupItem>
+                <ToggleGroupItem value="claude">{t("contas.provedor.claude")}</ToggleGroupItem>
+                <ToggleGroupItem value="agy">{t("contas.provedor.agy")}</ToggleGroupItem>
+              </ToggleGroup>
+            </div>
+          ) : null}
           <Card className="hidden py-0 lg:block">
             <Table>
               <TableHeader>
@@ -255,7 +282,7 @@ export default function Contas() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {contas.map((c) => (
+                {visiveis.map((c) => (
                   <TableRow key={c.id} id={`conta-${c.id}`}>
                     <TableCell className="max-w-72 pl-4">
                       <InfoConta conta={c} estado={estado} agora={agora} />
@@ -284,7 +311,7 @@ export default function Contas() {
                         <MenuConta
                           conta={c}
                           aoEditar={() => editar.abrir(c)}
-                          aoEntrar={() => login.abrir(c)}
+                          aoEntrar={() => aoEntrar(c)}
                           aoUsar={() => usar.abrir(c)}
                           aoRemover={() => remover.abrir(c)}
                         />
@@ -296,7 +323,7 @@ export default function Contas() {
             </Table>
           </Card>
           <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
-            {contas.map((c) => (
+            {visiveis.map((c) => (
               <Card key={c.id} className="gap-3 py-4">
                 <CardContent className="flex flex-col gap-3 px-4">
                   <div className="flex items-start justify-between gap-2">
@@ -304,7 +331,7 @@ export default function Contas() {
                     <MenuConta
                       conta={c}
                       aoEditar={() => editar.abrir(c)}
-                      aoEntrar={() => login.abrir(c)}
+                      aoEntrar={() => aoEntrar(c)}
                       aoUsar={() => usar.abrir(c)}
                       aoRemover={() => remover.abrir(c)}
                     />
@@ -313,7 +340,7 @@ export default function Contas() {
                   <Janela conta={c} tipo="five_hour" estado={estado} agora={agora} comRotulo />
                   <Janela conta={c} tipo="seven_day" estado={estado} agora={agora} comRotulo />
                   <BarraFable conta={c} agora={agora} comRotulo />
-                  {semProjetos ? null : (
+                  {semProjetos || provedorDaConta(c) === "agy" ? null : (
                     <div className="flex min-w-0 flex-col gap-1">
                       <span className="text-xs font-medium text-muted-foreground">{t("contas.colunas.projeto")}</span>
                       {projetoDa(c)}
@@ -325,7 +352,7 @@ export default function Contas() {
               </Card>
             ))}
           </div>
-          {contas.some((c) => janela(c, "seven_day_fable")) ? (
+          {visiveis.some((c) => janela(c, "seven_day_fable")) ? (
             <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
               <SparklesIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
               <span>{t("fable.nota")}</span>
@@ -335,6 +362,7 @@ export default function Contas() {
       )}
       <EditarConta key={editar.chave} conta={editar.valor ?? null} aberto={editar.aberto} aoFechar={editar.fechar} />
       <DialogoLogin key={`login-${login.chave}`} aberto={login.aberto} conta={login.valor} aoFechar={login.fechar} />
+      <DialogoLoginAgy key={`login-agy-${loginAgy.chave}`} aberto={loginAgy.aberto} conta={loginAgy.valor ?? null} aoFechar={loginAgy.fechar} />
       <DialogoUsarAgora key={`usar-${usar.chave}`} conta={usar.valor ?? null} aberto={usar.aberto} aoFechar={usar.fechar} />
       <RemoverConta key={`remover-${remover.chave}`} conta={remover.valor ?? null} aberto={remover.aberto} aoFechar={remover.fechar} />
       <Confirmar
@@ -360,6 +388,8 @@ export default function Contas() {
 function InfoConta({ conta, estado, agora }: { conta: Conta; estado: Instantaneo; agora: Date }) {
   const { t, idioma } = useT()
   const plano = nomePlano(conta)
+  // com os dois assistentes na lista, o selo diz de quem é cada conta (o mesmo e-mail existe nos dois)
+  const mistura = estado.contas.some((c) => provedorDaConta(c) === "agy")
   const pc = conta.posse ? estado.computadores.find((c) => c.id === conta.posse?.computadorId) : undefined
   // o ritmo da semana (era a tela Plano até a 0.12.0): só quando, nesse ritmo, a conta acaba antes de renovar
   const semana = planoSemana({ p7: p7(conta, agora), resetEm: resetDe(conta, "seven_day"), agora, teto: conta.tetoSemana })
@@ -368,6 +398,7 @@ function InfoConta({ conta, estado, agora }: { conta: Conta; estado: Instantaneo
     <div className="flex min-w-0 flex-col gap-1">
       <NomeConta conta={conta} mostrarOrg className="font-medium" />
       <div className="flex flex-wrap items-center gap-1.5 pl-[18px] text-xs text-muted-foreground">
+        {mistura ? <SeloProvedor conta={conta} /> : null}
         {plano ? (
           <Badge variant="outline" className="h-4.5 px-1.5 text-[11px]">
             {plano}
@@ -464,8 +495,9 @@ function Regras({ conta, estado }: { conta: Conta; estado: Instantaneo }) {
   const { t, idioma } = useT()
   const { curtos } = useDias()
   const itens: { icone: typeof LifeBuoyIcon; texto: string }[] = []
+  const doClaude = provedorDaConta(conta) === "claude"
   // a conta não roda o modelo das sessões de um computador (sem créditos de uso): fora dele até a hora marcada
-  for (const s of conta.semModelo) {
+  for (const s of doClaude ? conta.semModelo : []) {
     const pc = estado.computadores.find((x) => x.id === s.computadorId)
     itens.push({
       icone: BanIcon,
@@ -476,7 +508,8 @@ function Regras({ conta, estado }: { conta: Conta; estado: Instantaneo }) {
   if (conta.pausada) itens.push({ icone: PauseIcon, texto: t("estadoConta.pausada") })
   if (conta.tetoSemana != null)
     itens.push({ icone: Settings2Icon, texto: t("contas.teto", { pct: fmtPct(conta.tetoSemana, idioma) }) })
-  if (conta.modelo) itens.push({ icone: BrainCircuitIcon, texto: t("contas.modeloRegra", { modelo: conta.modelo }) })
+  // o modelo gravado no assistente é coisa do Claude Code; a conta do agy não tem esse campo
+  if (doClaude && conta.modelo) itens.push({ icone: BrainCircuitIcon, texto: t("contas.modeloRegra", { modelo: conta.modelo }) })
   if (conta.agenda.length)
     itens.push({
       icone: CalendarClockIcon,
@@ -785,6 +818,28 @@ function DialogoUsarAgora({ conta, aberto, aoFechar }: { conta: Conta | null; ab
   )
 }
 
+/**
+ * Entrar de novo numa conta do agy (v3): o login dele não passa pelo painel (não há o fluxo do Claude Code para
+ * abrir), então o diálogo só diz onde ele se renova — no computador, pelo próprio agy ou pela importação dos tokens.
+ */
+function DialogoLoginAgy({ conta, aberto, aoFechar }: { conta: Conta | null; aberto: boolean; aoFechar: () => void }) {
+  const { t } = useT()
+  if (!conta) return null
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => !v && aoFechar()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t("contas.loginAgy.titulo", { conta: conta.email })}</DialogTitle>
+          <DialogDescription>{t("contas.loginAgy.texto")}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button onClick={aoFechar}>{t("contas.loginAgy.botao")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function RemoverConta({ conta, aberto, aoFechar }: { conta: Conta | null; aberto: boolean; aoFechar: () => void }) {
   const { t } = useT()
   const { fonte } = useDados()
@@ -792,7 +847,7 @@ function RemoverConta({ conta, aberto, aoFechar }: { conta: Conta | null; aberto
   const acao = useAcao()
   const desfazer = useDesfazerRemocao()
   if (!conta) return null
-  const emUso = computadoresParaUsar(estado).find((pc) => pc.atribuicao?.contaId === conta.id)
+  const emUso = computadorQueUsa({ computadores: computadoresParaUsar(estado) }, conta)
   return (
     <Confirmar
       aberto={aberto}
@@ -1116,13 +1171,17 @@ export function EditarConta({
                     <span className="w-12 text-right text-sm tabular-nums">{fmtPct(r.tetoSemana, idioma)}</span>
                   </div>
                 ) : null}
-                <FieldSeparator />
-                <CampoModelo
-                  valor={r.modelo}
-                  invalido={modeloInvalido}
-                  aoMudar={(modelo) => mudar({ modelo })}
-                  desligado={!pode}
-                />
+                {provedorDaConta(conta) === "claude" ? (
+                  <>
+                    <FieldSeparator />
+                    <CampoModelo
+                      valor={r.modelo}
+                      invalido={modeloInvalido}
+                      aoMudar={(modelo) => mudar({ modelo })}
+                      desligado={!pode}
+                    />
+                  </>
+                ) : null}
                 <FieldSeparator />
                 <Field>
                   <FieldLabel>{t("contas.editar.agenda")}</FieldLabel>

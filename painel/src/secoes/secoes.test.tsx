@@ -801,6 +801,62 @@ describe("Contas: a conta saindo do Reveza e o ritmo da semana (0.13.0)", () => 
   })
 })
 
+describe("Contas: o provedor (v3) — o mesmo e-mail no Claude e no agy", () => {
+  it("a nuvem devolve a conta do agy e a atribuição dela; a tela mostra o selo dos dois e o filtro", async () => {
+    const atras = (ms: number) => new Date(Date.now() - ms).toISOString()
+    const antes = { contas: linhas.tabelas.contas, atribuicao: linhas.tabelas.atribuicao, janelas: linhas.tabelas.uso_janelas }
+    // a conta do agy com o e-mail da c1 (ana@escritorio-a.exemplo), sem organização nem plano, e a atribuição dela
+    // no Mac mini — ao lado da do Claude (a c1), sem mexer nela
+    linhas.tabelas.contas = [
+      ...antes.contas,
+      {
+        id: "c7",
+        email: "ana@escritorio-a.exemplo",
+        organizacao: null,
+        plano: null,
+        nivel: null,
+        cor: 3,
+        prioridade: 15,
+        reserva: false,
+        pausada: false,
+        agenda: [],
+        teto_semana: null,
+        precisa_login: false,
+        provedor: "agy",
+        criado_em: atras(2 * 24 * 3_600_000),
+      },
+    ]
+    linhas.tabelas.atribuicao = [
+      ...antes.atribuicao,
+      { computador_id: "pc1", conta_id: "c7", motivo: "limiar", decidido_em: atras(3_600_000), provedor: "agy" },
+    ]
+    try {
+      const lido = await fonte.carregar()
+      const agy = lido.contas.find((c) => c.id === "c7")
+      expect(agy).toMatchObject({ email: "ana@escritorio-a.exemplo", provedor: "agy" })
+      expect(lido.contas.find((c) => c.id === "c1")?.provedor).toBe("claude")
+      const mini = lido.computadores.find((c) => c.id === "pc1")
+      expect(mini?.atribuicao?.contaId).toBe("c1")
+      expect(mini?.atribuicaoAgy?.contaId).toBe("c7")
+      expect(lido.computadores.find((c) => c.id === "pc2")?.atribuicaoAgy).toBe(null)
+      const { default: Tela } = await TELAS.contas()
+      const { html, erros } = await desenhar(Tela, fonte, { ...lido, contas: pintarPorWorkspace(lido.contas) })
+      expect(erros).toEqual([])
+      // o selo nas duas contas de mesmo e-mail (tabela e cartão do celular): a do agy aparece com AGY e as do
+      // Claude com Claude, para não confundir as linhas (o filtro também traz os dois nomes)
+      expect(html.match(/>AGY</g)?.length).toBeGreaterThanOrEqual(2)
+      expect(html.match(/>Assistente</g)?.length).toBeGreaterThanOrEqual(2)
+      // o filtro por assistente, com as três escolhas
+      expect(html).toContain("Mostrar")
+      expect(html).toContain("Todas")
+    } finally {
+      linhas.tabelas.contas = antes.contas
+      linhas.tabelas.atribuicao = antes.atribuicao
+      linhas.tabelas.uso_janelas = antes.janelas
+    }
+  })
+})
+
 describe("Contas e Projetos: o projeto de cada conta e o projeto novo num computador (0.20.2, pedido do Paulo, 24/11/2026)", () => {
   const un = (id: string, campos: Partial<UnidadeRascunho>): UnidadeRascunho => ({
     id,

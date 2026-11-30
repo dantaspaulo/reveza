@@ -1,6 +1,25 @@
 // Leituras derivadas do instantâneo, usadas por várias telas.
 
-import type { Computador, ConfigTroca, Conta, Instantaneo, Janela, TipoJanela } from "./tipos"
+import type { Atribuicao, Computador, ConfigTroca, Conta, Instantaneo, Janela, Provedor, TipoJanela } from "./tipos"
+
+/** O provedor da conta: sem o campo (nuvem de antes da v3), é do Claude. */
+export function provedorDaConta(c: Pick<Conta, "provedor">): Provedor {
+  return c.provedor === "agy" ? "agy" : "claude"
+}
+
+/** A atribuição de um provedor num computador: a do Claude é o campo de sempre; a do agy vive ao lado dela (v3). */
+export function atribuicaoDe(pc: Computador, provedor: Provedor): Atribuicao | null {
+  return provedor === "agy" ? (pc.atribuicaoAgy ?? null) : pc.atribuicao
+}
+
+/** O computador que está com a conta agora, pela atribuição DO PROVEDOR DELA (a do outro provedor não conta). */
+export function computadorQueUsa(
+  estado: Pick<Instantaneo, "computadores">,
+  conta: Conta
+): Computador | undefined {
+  const provedor = provedorDaConta(conta)
+  return estado.computadores.find((pc) => atribuicaoDe(pc, provedor)?.contaId === conta.id)
+}
 
 /** O formato que a nuvem aceita para o modelo de uma conta (migração 0025): apelido ou ID, minúsculo, com [1m] opcional. */
 export const FORMATO_MODELO = /^[a-z0-9][a-z0-9.-]{0,62}(\[1m\])?$/
@@ -225,8 +244,10 @@ export function faixasDeAlerta(e: Instantaneo, agora: Date, lidoEm?: Date | null
   for (const c of e.contas) {
     if (c.precisaLogin && !c.saiEm) faixas.push({ tipo: "precisa_login", nivel: "erro", contaId: c.id })
   }
-  const folga = folgaDasContas(e.contas, e.config.aviso, agora)
-  if (soCriticas(e.contas, e.config, agora)) {
+  // a folga e as sessões críticas são das contas do Claude: são as sessões dele que esperam ou seguem (v3)
+  const doClaude = e.contas.filter((c) => provedorDaConta(c) === "claude")
+  const folga = folgaDasContas(doClaude, e.config.aviso, agora)
+  if (soCriticas(doClaude, e.config, agora)) {
     faixas.push({ tipo: "so_criticas", nivel: "atencao", proximaId: folga.proxima?.conta.id, liberaEm: folga.proxima?.em.toISOString() })
   } else if (folgaAcabando(folga)) {
     const uma = folga.comFolga[0]

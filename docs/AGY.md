@@ -105,10 +105,31 @@ computador, e o painel não tinha onde mostrar as contas do agy. A v3 leva o pro
    (`aplicarAtribuicaoAgy`) e a decisão local NÃO roda. Sem nuvem, sem atribuição do agy, ou com uma nuvem
    de antes da v3 (que não manda o campo), vale o ciclo local da v2 — instalação `--sem-nuvem` não muda.
    O estado guarda a atribuição do agy em `nuvem.atribuicaoContaAgy`; estado antigo carrega sem o campo.
-6. **O que falta.** O painel mostrar e operar as contas do agy (a nuvem já devolve tudo: as leituras do
-   painel são `select *` nas contas, e `painel_conta`/`painel_trocar_agora` já são por provedor) e a
-   publicação da v3 numa instalação — migrações pelo caminho de sempre, funções e painel à mão, porque a
-   atualização automática puxa os lançamentos oficiais, não este ramo.
+6. **O painel (etapa 4).** A tela de Contas mostra os dois provedores com a mesma autonomia (consumo ao
+   vivo, Usar agora, prioridade, pausar/retomar, reserva, agenda e teto — tudo por `conta_id`, como a nuvem
+   já fazia). O que o painel ganhou: `Conta.provedor` e `Computador.atribuicaoAgy` nos tipos (campo ausente
+   = Claude, para a nuvem de antes da v3 não derrubar a tela; a leitura da atribuição virou `select *` pelo
+   mesmo motivo); o "em uso em qual computador" de uma conta lê a atribuição **do provedor dela**
+   (`computadorQueUsa`/`atribuicaoDe` em derivados, e o `bloqueioUsar` do Usar agora idem) — a atribuição do
+   outro provedor no mesmo computador não ocupa nem libera a conta. Com conta do agy na lista, cada linha
+   ganha o selo do provedor e a tela ganha o filtro (Todas/Assistente/AGY): o mesmo e-mail aparece duas
+   vezes e o selo é o que diz qual é qual. Nos textos, o painel segue a regra da casa de não nomear o
+   assistente de código (teste de i18n): o selo dele diz "Assistente", e o do segundo provedor, "AGY".
+   Cercado como só-Claude: o editor de modelo some para o agy (o campo é do Claude Code); projeto/alocar
+   some (as trilhas rodam no Claude); a troca manual e a conta preferida na tela de Computadores listam só
+   contas do Claude (a do agy se troca pelo Usar agora da tela Contas); "Entrar de novo" numa conta do agy
+   abre um diálogo que diz onde o login dele se renova (no computador, pelo agy ou pela importação) em vez
+   do fluxo de login do Claude; "Conectar conta" continua só do Claude — a do agy nasce pelo agente. A
+   barra do Fable some sozinha para o agy (ele não tem a janela) e o rodapé dela segue as contas visíveis
+   no filtro. A folga e as sessões críticas da visão geral contam só as contas do Claude (são as sessões
+   dele que esperam). A tela Uso continua só do Claude: os números vêm das transcrições dele, conta do agy
+   não aparece como consumo zero em gráfico nenhum (as séries nascem das linhas de uso), a previsão de
+   esgotar lista só as do Claude e, havendo conta do agy, uma nota no topo diz isso. A demonstração ganhou
+   duas contas do agy — uma com o **mesmo e-mail** da conta-trabalho do Claude, em uso no Desktop pela
+   `atribuicaoAgy` dele — e o `trocarAgora`/`removerConta` da fonte demo mexem só na atribuição do provedor
+   da conta, como a nuvem.
+7. **O que falta.** Só a publicação da v3 numa instalação — migrações pelo caminho de sempre, funções e
+   painel à mão, porque a atualização automática puxa os lançamentos oficiais, não este ramo.
 
 ## Como provar no servidor (com contas de verdade)
 

@@ -2,6 +2,11 @@
 
 export type Idioma = "pt-BR" | "en"
 export type Papel = "admin" | "leitura"
+/**
+ * O assistente dono da conta (v3, migração 0053): o Claude Code ou o agy (Antigravity). O mesmo e-mail pode existir
+ * nos dois, como contas separadas; cada computador tem uma atribuição de cada provedor.
+ */
+export type Provedor = "claude" | "agy"
 export type Modo = "limite" | "limiar" | "rodizio"
 export type OrdemRodizio = "aleatoria" | "menor_uso"
 /**
@@ -43,6 +48,11 @@ export interface Posse {
 export interface Conta {
   id: string
   email: string
+  /**
+   * O provedor da conta (v3, 0053). Ausente ou null: "claude" — nuvem de antes da v3 não tem a coluna, e toda conta
+   * dela é do Claude. Use `provedorDaConta` (derivados) em vez de ler o campo direto.
+   */
+  provedor?: Provedor | null
   organizacao: string | null
   plano: string | null
   nivel: string | null
@@ -151,7 +161,13 @@ export interface Computador {
   revogado: boolean
   criadoEm: string
   diagnostico: Diagnostico | null
+  /** A conta do Claude que a nuvem deu a este computador (null: a nuvem ainda não decidiu, ou ele está sem conta). */
   atribuicao: Atribuicao | null
+  /**
+   * A conta do agy que a nuvem deu a este computador (v3, 0053): vive ao lado da do Claude, sem mexer nela.
+   * Ausente: nuvem de antes da v3 (aí não há atribuição do agy para ler).
+   */
+  atribuicaoAgy?: Atribuicao | null
   /** A conta que este computador usa sempre que ela estiver livre. Uma conta é preferida de um computador só. */
   contaPreferidaId: string | null
   /** Saída enxuta: o mod do Reveza encurta a saída de comandos de leitura (git status, grep, find, ls) neste computador. */

@@ -6,6 +6,20 @@ export default secao({
       descricao:
         "As contas que se revezam nos seus computadores. As do mesmo workspace têm a mesma cor; cada uma tem prioridade, agenda e teto da semana.",
       conectar: "Conectar conta",
+      provedor: {
+        filtro: "Mostrar",
+        todas: "Todas",
+        // o painel não nomeia o assistente de código nos textos (regra da casa, i18n.test): ele é "o assistente",
+        // e o segundo provedor é o AGY
+        claude: "Assistente",
+        agy: "AGY",
+      },
+      loginAgy: {
+        titulo: "Entrar de novo em {conta}",
+        texto:
+          "Esta é uma conta do AGY: o login dela não passa pelo painel. No computador onde ela roda, abra o agy e entre na conta Google de novo (ou importe os tokens dela outra vez com reveza agy importar). Na próxima leitura, o computador reconhece o login e o aviso sai sozinho.",
+        botao: "Entendi",
+      },
       colunas: {
         conta: "Conta",
         estado: "Estado",
@@ -186,6 +200,18 @@ export default secao({
       descricao:
         "The accounts that take turns on your computers. Accounts in the same workspace share a color; each one has its own priority, schedule and weekly cap.",
       conectar: "Connect account",
+      provedor: {
+        filtro: "Show",
+        todas: "All",
+        claude: "Assistant",
+        agy: "AGY",
+      },
+      loginAgy: {
+        titulo: "Sign in to {conta} again",
+        texto:
+          "This is an AGY account: its sign-in doesn't go through the panel. On the computer where it runs, open agy and sign in to the Google account again (or import its tokens once more with reveza agy importar). On the next reading, the computer recognizes the sign-in and the warning clears on its own.",
+        botao: "Got it",
+      },
       colunas: {
         conta: "Account",
         estado: "Status",

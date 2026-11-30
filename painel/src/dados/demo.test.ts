@@ -15,10 +15,10 @@ const AGORA = new Date("2026-10-08T15:20:00-03:00")
 const nova = () => new FonteDemo({ agora: () => AGORA, atrasoMs: 0, relogio: false })
 
 describe("FonteDemo", () => {
-  it("gera 5 contas fictícias, 2 computadores, 30 dias de uso e eventos", async () => {
+  it("gera 7 contas fictícias (5 do Claude e 2 do agy), 2 computadores, 30 dias de uso e eventos", async () => {
     const f = nova()
     const e = await f.carregar()
-    expect(e.contas).toHaveLength(5)
+    expect(e.contas).toHaveLength(7)
     expect(e.computadores).toHaveLength(2)
     expect(e.contas.every((c) => c.email.endsWith("@exemplo.com"))).toBe(true)
     expect(e.eventos.length).toBeGreaterThan(5)
@@ -74,6 +74,38 @@ describe("FonteDemo", () => {
     expect(e.computadores.find((c) => c.id === "pc-notebook")?.atribuicao?.contaId).toBe("conta-reserva")
     expect(e.eventos[0]).toMatchObject({ tipo: "troca", dados: { de: "conta-trabalho", para: "conta-reserva" } })
     expect((await f.auditoria(1))[0].acao).toBe("trocar")
+  })
+
+  it("o agy na demonstração (v3): mesmo e-mail do Claude, atribuição própria e troca que não toca na do Claude", async () => {
+    const f = nova()
+    const e = await f.carregar()
+    const doAgy = e.contas.filter((c) => c.provedor === "agy")
+    expect(doAgy.map((c) => c.id).sort()).toEqual(["conta-agy-livre", "conta-agy-trabalho"])
+    // o mesmo e-mail existe nos dois provedores, como contas separadas
+    expect(e.contas.filter((c) => c.email === "trabalho@exemplo.com").map((c) => c.provedor).sort()).toEqual(["agy", "claude"])
+    // o Desktop tem uma atribuição de cada provedor, com contas diferentes
+    const desktop = e.computadores.find((c) => c.id === "pc-desktop")
+    expect(desktop?.atribuicao?.contaId).toBe("conta-pessoal")
+    expect(desktop?.atribuicaoAgy?.contaId).toBe("conta-agy-trabalho")
+    // o uso em tokens é só do Claude: nenhuma linha de uso é de conta do agy
+    const uso = await f.uso({ de: new Date(AGORA.getTime() - 31 * 86_400_000), ate: new Date(AGORA.getTime() + 3_600_000) })
+    expect(uso.some((l) => l.contaId?.startsWith("conta-agy"))).toBe(false)
+    // usar agora a outra conta do agy no Desktop: muda só a atribuição do agy
+    await f.trocarAgora("pc-desktop", "conta-agy-livre")
+    const depois = await f.carregar()
+    const desktop2 = depois.computadores.find((c) => c.id === "pc-desktop")
+    expect(desktop2?.atribuicaoAgy?.contaId).toBe("conta-agy-livre")
+    expect(desktop2?.atribuicao?.contaId).toBe("conta-pessoal")
+    expect(depois.contas.find((c) => c.id === "conta-agy-trabalho")?.posse).toBe(null)
+  })
+
+  it("remover a conta do agy em uso: o computador passa para outra do agy, e a do Claude nem é lida", async () => {
+    const f = nova()
+    await f.removerConta("conta-agy-trabalho")
+    const e = await f.carregar()
+    const desktop = e.computadores.find((c) => c.id === "pc-desktop")
+    expect(desktop?.atribuicaoAgy).toMatchObject({ contaId: "conta-agy-livre", motivo: "a conta em uso foi removida" })
+    expect(desktop?.atribuicao?.contaId).toBe("conta-pessoal")
   })
 
   it("trocar agora: conta pausada não entra à mão, como na nuvem", async () => {
