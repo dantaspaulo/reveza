@@ -178,10 +178,14 @@ export function textos(idioma: unknown) {
     motivos: (en
       ? { sem_livre: "no free account", folga_acabando: "running low", precisa_login: "account needs to sign in",
           computador_parado: "computer stopped checking in", troca_falhou: "switch that didn't take",
-          atualizacao_falhou: "failed update", uso_estranho: "unusual use", login_vence: "sign-in expiring" }
+          atualizacao_falhou: "failed update", uso_estranho: "unusual use", login_vence: "sign-in expiring",
+          trilha_sem_conta: "project with no free account", principal_segura: "account held by a project session",
+          principal_de_outro: "computer on another computer's project account" }
       : { sem_livre: "falta de conta livre", folga_acabando: "folga acabando", precisa_login: "conta sem login",
           computador_parado: "computador parado", troca_falhou: "troca que não firmou",
-          atualizacao_falhou: "atualização que falhou", uso_estranho: "uso estranho", login_vence: "login vencendo" }) as Record<string, string>,
+          atualizacao_falhou: "atualização que falhou", uso_estranho: "uso estranho", login_vence: "login vencendo",
+          trilha_sem_conta: "projeto sem conta livre", principal_segura: "conta presa por sessão de projeto",
+          principal_de_outro: "computador na conta do projeto de outro" }) as Record<string, string>,
     vejaUso: en
       ? "Possible wasted spend (frequent routines, conversations that re-read too much) is on the Usage screen of the panel."
       : "O possível gasto à toa (rotina que roda muitas vezes, conversa que relê demais) está na tela Uso do painel.",

@@ -116,6 +116,33 @@ export async function instalarMod(o: { exec: Executor; assistente: string; app: 
   const rodar = (args: string[]) => o.exec.rodar([o.assistente, ...args], { env: o.env ?? ambienteDoUsuario(), timeoutMs: 180_000 });
   const r = await rodar(["plugin", "install", "reveza", "--marketplace", o.app, "--scope", "user", "--config", `porta=${o.porta}`, "--json", "-y"]);
   if (r.codigo === 0) return { ok: true, texto: t("mod reinstalado (vale nas sessões novas)", "mod reinstalled (applies to new sessions)") };
+  // 0.24.0: o marketplace `reveza` já adicionado pelo GitHub (o jeito de instalar conversando) toma o nome do local; usa
+  // o que existe, atualiza e grava a porta, sem remover nada (o mesmo do instalador, instalador/lib/programa.mjs)
+  if (/name_taken|already added from a different source/i.test(r.saida + r.erro)) {
+    const u = await rodar(["plugin", "marketplace", "update", "reveza"]);
+    const i = await rodar(["plugin", "install", "reveza@reveza", "--scope", "user", "--config", `porta=${o.porta}`, "--json", "-y"]);
+    if (i.codigo !== 0) {
+      const motivo = (i.saida + i.erro).trim().slice(-200);
+      return {
+        ok: false,
+        texto: t(
+          `o assistente não instalou o mod pelo marketplace que já existe (${motivo || `código ${i.codigo}`}); rode o instalador com --atualizar`,
+          `the assistant did not install the mod from the existing marketplace (${motivo || `code ${i.codigo}`}); run the installer with --atualizar`,
+        ),
+      };
+    }
+    const p = await rodar(["plugin", "update", "reveza@reveza"]);
+    const novo = u.codigo === 0 && p.codigo === 0;
+    return {
+      ok: true,
+      texto: novo
+        ? t("mod reinstalado pelo marketplace que já existe (vale nas sessões novas)", "mod reinstalled from the existing marketplace (applies to new sessions)")
+        : t(
+            "mod reinstalado pelo marketplace que já existe, sem buscar a versão mais nova agora (vale nas sessões novas)",
+            "mod reinstalled from the existing marketplace, without fetching the newest version now (applies to new sessions)",
+          ),
+    };
+  }
   if (/already installed|já instalad/i.test(r.saida + r.erro)) {
     const u = await rodar(["plugin", "marketplace", "update", "reveza"]);
     const p = await rodar(["plugin", "update", "reveza@reveza"]);

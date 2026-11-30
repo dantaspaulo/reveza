@@ -192,6 +192,78 @@ test("U4d: a falha chega com outro no meio da vez: não corta a dele; quando ela
   assert.equal((await etapa(b)).estado, "observando");
 });
 
+test("U4f: a falha chega com outro no meio da vez e a vez dele para por outro motivo (45 min ou volta): um Retomar só recomeça", async () => {
+  // revisão da 0.24.0: a etapa ficava com parou_vez falso, e o primeiro Retomar só fazia a vez parar de novo, sem aviso
+  for (const comoParou of ["45 min", "voltou"]) {
+    const { b, admin, pc1, pc2, pc3 } = await preparar();
+    await pioneiro(b, pc1);
+    await vigiar(b);
+    await b.sql(`update public.config set valor = jsonb_build_object('computador', $1::uuid, 'de', '1.0.0', 'para', '1.0.1',
+                   'desde', now() - interval '50 minutes', 'estado', 'em_andamento') where chave = 'atualizacao_vez'`, [pc2.pc]);
+    if (comoParou === "voltou") {
+      await b.sql(`update public.config set valor = valor || jsonb_build_object('desde', now()) where chave = 'atualizacao_vez'`);
+    }
+    await trocaFalhou(b, pc1);
+    await vigiar(b);
+    assert.equal((await etapa(b)).parou_vez, false, comoParou);
+    if (comoParou === "45 min") {
+      assert.deepEqual(await vez(b, pc3), { pode: false, motivo: "falhou" }, "a vez do pc2 passou de 45 min");
+    } else {
+      // a vez do pc2 parou pelo resultado dele (voltou para a anterior)
+      await b.sql(`update public.config set valor = valor || jsonb_build_object('estado', 'falhou', 'motivo', 'voltou') where chave = 'atualizacao_vez'`);
+    }
+    assert.equal((await vezGravada(b)).estado, "falhou", comoParou);
+    await b.sql("update public.eventos set em = em - interval '1 minute'");
+    await b.rpc(admin, "painel_config", { p_chave: "atualizar_sozinho", p_valor: "assim_que_sair" });
+    assert.deepEqual(await vez(b, pc3), { pode: false, motivo: "observando" }, `um Retomar só (${comoParou})`);
+    const e = await etapa(b);
+    assert.equal(e.estado, "observando", comoParou);
+    assert.equal(e.computador, pc1.pc, comoParou);
+  }
+});
+
+test("U4g: o Retomar com a vez de outro ainda em andamento não marca a etapa como se a vez tivesse parado", async () => {
+  const { b, admin, pc1, pc2, pc3 } = await preparar();
+  await pioneiro(b, pc1);
+  await vigiar(b);
+  await b.sql(`update public.config set valor = jsonb_build_object('computador', $1::uuid, 'de', '1.0.0', 'para', '1.0.1',
+                 'desde', now(), 'estado', 'em_andamento') where chave = 'atualizacao_vez'`, [pc2.pc]);
+  await trocaFalhou(b, pc1);
+  await vigiar(b);
+  await b.rpc(admin, "painel_config", { p_chave: "atualizar_sozinho", p_valor: "assim_que_sair" });
+  assert.equal((await etapa(b)).parou_vez, false);
+  assert.equal((await vezGravada(b)).estado, "em_andamento");
+  assert.deepEqual(await vez(b, pc3), { pode: false, motivo: "outro" });
+});
+
+test("U12: o primeiro parado há mais de 6 h não segura os outros: quem pede ganha a vez e vira o primeiro; parado há 2 h, segura", async () => {
+  // revisão da 0.24.0: o primeiro desligado segurava a atualização sozinha dos outros sem prazo e sem aviso
+  const { b, pc1, pc2, pc3 } = await preparar();
+  await pioneiro(b, pc1);
+  await vigiar(b);
+  await b.sql("update public.computadores set visto_em = now() - interval '2 hours' where id = $1", [pc1.pc]);
+  assert.deepEqual(await vez(b, pc2), { pode: false, motivo: "observando" }, "2 h: uma noite de tampa fechada ainda espera");
+  await b.sql("update public.computadores set visto_em = now() - interval '7 hours' where id = $1", [pc1.pc]);
+  assert.deepEqual(await vez(b, pc2), { pode: true });
+  const [info] = await eventos(b, "dados ->> 'etapa' = 'cedida'");
+  assert.equal(info.tipo, "info");
+  assert.equal(info.dados.computador, pc1.pc);
+  assert.equal(info.dados.para, "1.0.1");
+  assert.match(info.texto, /pc1.*não dá notícia desde/);
+  // o parado na versão nova não volta a ser o primeiro enquanto o pc2 atualiza
+  assert.deepEqual(await vez(b, pc3), { pode: false, motivo: "outro" });
+  await vigiar(b);
+  await ola(b, pc2, "1.0.1");
+  assert.deepEqual(await vez(b, pc3), { pode: false, motivo: "observando" });
+  assert.equal((await etapa(b)).computador, pc2.pc);
+  // um computador parado há mais de 6 h na versão nova (o Atualizar do painel) não começa etapa
+  const { b: b2, pc1: q1, pc2: q2 } = await preparar();
+  await ola(b2, q1, "1.0.1");
+  await b2.sql("update public.computadores set visto_em = now() - interval '7 hours' where id = $1", [q1.pc]);
+  assert.deepEqual(await vez(b2, q2), { pode: true });
+  assert.equal((await eventos(b2, "dados ->> 'etapa' = 'observando'")).length, 0);
+});
+
 test("U4c: o primeiro voltou para uma versão anterior: para todos; o Retomar dá a vez ao próximo, que vira o primeiro", async () => {
   const { b, admin, pc1, pc2, pc3 } = await preparar();
   await pioneiro(b, pc1);

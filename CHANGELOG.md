@@ -21,14 +21,17 @@ instalação conversando com o Claude Code. Nada muda o que o Reveza decide: os 
   diz "confira": nunca afirma desperdício como fato e não faz consulta nova.
 - **Uso estranho (alerta).** A nuvem avisa quando uma conta sobe 10 pontos ou mais na janela de 5 h sem nenhuma
   resposta pelo Reveza (uso pelo site, pelo aplicativo ou por um computador sem ele). Pela mediana das leituras limpas,
-  julgando a hora só depois de todos os computadores darem notícia; um aviso por conta a cada 24 h. Evento novo
+  julgando a hora só depois de os computadores ativos naquela hora darem notícia (um computador desligado não segura o
+  aviso); um aviso por conta a cada 24 h. Evento novo
   `uso_estranho` em Alertas e Integrações (canal e webhook antigos não ganham sozinhos: marque no painel).
 - **Resumo da semana.** Às segundas, para os canais que marcarem `resumo_semana`: custo dos últimos 7 dias contra os 7
   anteriores, trocas, os 5 projetos que mais gastaram e os avisos por motivo. Se falhar, o resumo do dia sai igual.
 - **Atualização sozinha em etapas.** Com versão nova, o primeiro computador que chega nela roda sozinho por um tempo
   antes dos outros (60 min de fábrica, contando só quando ele dá notícia; em Computadores, "Antes dos outros", de 15 min
   a 24 h, ou "Não esperar"). Se nele uma troca de conta não firmar ou ele voltar para a versão anterior, a atualização
-  sozinha para e sai o alerta dizendo qual computador e por quê; o Retomar recomeça a observação. O instalador também
+  sozinha para e sai o alerta dizendo qual computador e por quê; o Retomar recomeça a observação. Se o primeiro ficar
+  mais de 6 h sem dar notícia (desligado, tampa fechada), ele não segura os outros: o próximo vira o primeiro, e o
+  painel avisa. O instalador também
   volta para a versão anterior quando o agente novo não fala com a nuvem em 2 min e o de antes falava. O Atualizar do
   painel segue indo direto.
 - **Treino da troca.** Uma vez por dia, num momento calmo, o agente confere que a troca andaria agora: a chave do cofre
@@ -41,7 +44,8 @@ instalação conversando com o Claude Code. Nada muda o que o Reveza decide: os 
   flutuante na lateral direita, por cima de tudo e em todas as mesas, abre e fecha com um clique (dá para esconder pelo
   menu). A barra só lê um retrato que o agente grava (sem login, token nem chave) e diz "agente parado" quando ele para
   de atualizar. Desligada de fábrica; precisa das ferramentas de linha de comando da Apple (`xcode-select --install`).
-  `reveza barra desligar` tira; desinstalar o Reveza tira junto. Só no macOS.
+  `reveza barra desligar` tira; desinstalar o Reveza tira junto. Só no macOS. A primeira montagem pode levar alguns
+  minutos; o `reveza doctor` só pede ligar de novo quando a barra muda de formato, não a cada versão.
 - **Instalar conversando.** O plugin do Reveza traz a habilidade `reveza-instalar`: no Claude Code, peça "instala o
   Reveza" e ele confere o computador, pergunta o jeito, instala o jeito sem segredo e confere no fim. O passo que pede
   token ou código de acesso fica sempre no seu terminal, nunca no chat.

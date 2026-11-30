@@ -797,14 +797,21 @@ a dele, pelo instalador da própria versão nova, num processo separado, com a c
   porque computador desligado não é defeito da versão) ou ele voltar para uma versão anterior. A falha para a vez
   (`estado: falhou`), sai um alerta `atualizacao_falhou` com `parte: etapa`, e o Retomar do painel recomeça a
   observação do zero (ou, se o primeiro saiu da versão, o próximo vira o primeiro). A vez de outro computador no meio
-  da atualização não se corta: a falha para a vez quando ela acabar (`parou_vez`). Primeiro revogado não segura
-  ninguém; versão mais nova no meio abre outra etapa. O agente não muda: os de antes leem `observando` como motivo
-  desconhecido e perguntam de novo em 5 min.
+  da atualização não se corta: a falha para a vez quando ela acabar (`parou_vez`); se a vez dele parou de outro jeito
+  (45 min, volta para a anterior), o mesmo Retomar que a destrava marca a etapa como já parada, e um clique basta.
+  Primeiro revogado não segura ninguém, e o parado há mais de 6 h também não: quem pedir a vez ganha, vira o primeiro
+  quando chegar na versão nova, e sai um evento `info` com `etapa: cedida` (o painel diz quem esperava e desde quando).
+  Computador parado há mais de 6 h também não abre etapa por estar na versão nova. Versão mais nova no meio abre outra
+  etapa. O agente não muda: os de antes leem `observando` como motivo desconhecido e perguntam de novo em 5 min.
 - **Conferir que subiu** (instalador, `instalador/lib/subiu.mjs`): o agente novo responde na ponte local com a versão
   nova em 30 s e, desde a 0.24.0, se o de antes falava com a nuvem (`status --json` lido antes de trocar o programa:
   `nuvem.ligada` e `nuvem.online`), fala com ela em até 2 min. Senão o instalador volta para a anterior (a cópia do
   estado e o `<app>.anterior`), e o agente conta `falhou` com a mensagem do instalador. Quem estava sem rede já antes
-  não volta por isso.
+  não volta por isso. JÁ EXISTIA (anotado na revisão da 0.24.0): a volta restaura a cópia do `estado.json` de antes, e
+  o que o agente novo gravou nele no meio da conferência se perde. Já valia para os 30 s; a 0.24.0 estende a conferência
+  a até 2 min só quando o de antes falava com a nuvem (o mesmo risco, numa janela maior, e só quando a volta acontece:
+  a conta que o agente pegou nesse tempo a nuvem devolve na busca seguinte, porque a posse vence em 2 min). Para uma
+  versão do instalador: juntar o estado novo ao restaurado em vez de trocar.
 - **O assistente de código** (0.8.0, `agente/src/assistente.ts`, migração 0027): a escolha da instalação
   `config.assistente_atualizar` é `padrao` (sem a linha: o Reveza não mexe), `sozinho` (o agente roda `claude update` de
   6 em 6 horas, num momento calmo e fora de uma atualização ou publicação do Reveza) ou `manual` (o agente escreve
@@ -1063,9 +1070,12 @@ Menu lateral, nada empilhado numa tela só:
    a hora H que terminou há mais de 1 h (a hora cheia de agora menos 2 h) e, por conta que não está saindo, compara a
    mediana das leituras limpas da janela de 5 h (como na 0053: não destoa 5 pontos dos dois vizinhos) em H e em H-1,
    com 3 ou mais de cada lado. Subiu 10 pontos ou mais sem nenhuma resposta do Reveza nessa conta em H-1, H e H+1
-   (`uso_tokens`): alerta `uso_estranho`, que diz "pode ser uso fora do Reveza". Enquanto algum computador ativo (não
-   revogado, visto nos últimos 7 dias, já registrado) não deu notícia depois do fim de H+1, a hora não é julgada (o uso
-   dele pode chegar atrasado); no máximo um aviso por conta a cada 24 h. A mediana, e não a soma das subidas, é o que
+   (`uso_tokens`): alerta `uso_estranho`, que diz "pode ser uso fora do Reveza". Enquanto algum computador ativo em H
+   (não revogado, já registrado, visto da hora antes de H até o fim de H+1) não deu notícia depois do fim de H+1, a
+   hora não é julgada (o uso dele pode chegar atrasado); o que parou antes de H não segura nada (revisão da 0.24.0:
+   antes, um computador parado por dias segurava todas as horas desse tempo, que nunca voltavam a ser julgadas, porque
+   a janela anda; o custo aceito: um computador que perdeu a nuvem antes de H e seguiu usando a conta pode gerar um
+   aviso a mais, que já diz "pode ser"); no máximo um aviso por conta a cada 24 h. A mediana, e não a soma das subidas, é o que
    deixa de fora a leitura falsa alternada. O **resumo da semana** (`resumo_semana()`, só do serviço) vai na ação
    `resumo` do cron da meia-noite UTC às segundas, só aos canais que marcaram `resumo_semana`, depois do resumo do dia;
    a falha dele não desfaz o do dia, e a função nem é chamada quando nenhum canal o marcou. Leva o custo dos últimos 7

@@ -120,6 +120,28 @@ test("N5: computador ativo sem notícia depois de H+1 segura o julgamento; revog
   assert.equal((await avisos(b)).length, 1);
 });
 
+test("N5b: notebook fechado desde antes de H-1 (há 3 dias) não segura; o que deu notícia dentro da janela e sumiu, segura", async () => {
+  // revisão da 0.24.0: um notebook fechado por dias desligava o aviso de todas as contas (a hora pulada não volta)
+  const { b, pc } = await cenario();
+  const conta = await b.conta(pc, "fora@exemplo.com", 20);
+  await leituras(b, conta, SUBIDA);
+  const fechado = await b.computador("fechado");
+  await b.sql("update public.computadores set visto_em = now() - interval '3 days' where id = $1", [fechado.pc]);
+  const h = await horaH(b);
+  await b.sql("update public.computadores set visto_em = $2 where id = $1", [fechado.pc, new Date(h.getTime() - 61 * 60_000).toISOString()]);
+  await b.sql("select public.vigiar()");
+  assert.equal((await avisos(b)).length, 1, "fechado antes de H-1: não tem uso da janela a mandar");
+
+  const c2 = await cenario();
+  const conta2 = await c2.b.conta(c2.pc, "fora@exemplo.com", 20);
+  await leituras(c2.b, conta2, SUBIDA);
+  const sumiu = await c2.b.computador("sumiu");
+  const h2 = await horaH(c2.b);
+  await c2.b.sql("update public.computadores set visto_em = $2 where id = $1", [sumiu.pc, new Date(h2.getTime() - 30 * 60_000).toISOString()]);
+  await c2.b.sql("select public.vigiar()");
+  assert.deepEqual(await avisos(c2.b), [], "deu notícia em H-1 e sumiu: o uso dele de H-1 ainda pode chegar");
+});
+
 test("N6: um aviso por conta a cada 24 h", async () => {
   const { b, pc } = await cenario();
   const conta = await b.conta(pc, "fora@exemplo.com", 20);

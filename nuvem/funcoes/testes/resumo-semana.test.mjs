@@ -78,6 +78,24 @@ test("E2c: o resumo da semana que falha não desfaz o do dia, e a falha aparece 
   assert.deepEqual(r.enviadas, [["1", "Reveza AI · resumo do dia"]]);
 });
 
+test("E3d: todo motivo de alerta que as migrações emitem tem texto no resumo, nos dois idiomas (nunca o identificador cru)", async () => {
+  // revisão da 0.24.0: `trilha_sem_conta` (e outros) saíam crus no resumo da semana
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const pasta = new URL("../../migracoes/", import.meta.url);
+  const motivos = new Set();
+  for (const f of readdirSync(pasta).filter((n) => n.endsWith(".sql"))) {
+    const sql = readFileSync(new URL(f, pasta), "utf8");
+    for (const m of sql.matchAll(/rvz_evento\('alerta',[\s\S]{0,700}?'motivo', '([a-z_]+)'/g)) motivos.add(m[1]);
+  }
+  assert.ok(motivos.has("trilha_sem_conta") && motivos.has("uso_estranho") && motivos.size >= 8, [...motivos].join(" "));
+  for (const motivo of motivos) {
+    for (const idioma of ["pt-BR", "en"]) {
+      const t = alertas.textoResumoSemana({ usd: 0, usd_antes: 0, trocas: 0, projetos: [], avisos: { [motivo]: 1 } }, idioma);
+      assert.doesNotMatch(t, new RegExp(`\\b${motivo}\\b`), `${motivo} em ${idioma}`);
+    }
+  }
+});
+
 test("E3: o texto do resumo da semana em pt e em en, com projeto sem nome e motivo desconhecido", async () => {
   const pt = alertas.textoResumoSemana(SEMANA, "pt-BR");
   assert.equal(pt, [

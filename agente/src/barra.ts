@@ -143,6 +143,11 @@ const pastaBarra = (o: OpcoesBarra) => path.join(o.base, "barra");
 const pastaApp = (o: OpcoesBarra) => path.join(pastaBarra(o), "RevezaBarra.app");
 const binario = (o: OpcoesBarra) => path.join(pastaApp(o), "Contents", "MacOS", "RevezaBarra");
 const arquivoVersao = (o: OpcoesBarra) => path.join(pastaBarra(o), "versao");
+/** O formato do retrato que o app montado lê (BARRA_FORMATO na hora do ligar): só a mudança dele pede ligar de novo. */
+const arquivoFormato = (o: Pick<OpcoesBarra, "base">) => path.join(o.base, "barra", "formato");
+/** A primeira compilação com AppKit monta o cache de módulos do SDK e passa fácil dos 20 s de fábrica do executor. */
+const PRAZO_COMPILAR_MS = 300_000;
+const PRAZO_ACHAR_MS = 60_000;
 export const plistDaBarra = (home: string) => path.join(home, "Library", "LaunchAgents", `${BARRA_ROTULO}.plist`);
 
 function xml(s: string): string {
@@ -220,7 +225,7 @@ async function descarregar(o: OpcoesBarra): Promise<void> {
 export async function ligarBarra(o: OpcoesBarra): Promise<ResultadoBarra> {
   if (o.sistema !== "macos" && o.sistema !== "darwin") return soMac();
   if (!fs.existsSync(o.fonte)) return { ok: false, texto: t(`o fonte da barra não está em ${o.fonte}`, `the menu bar source is not at ${o.fonte}`) };
-  const onde = await o.exec.rodar(["xcrun", "--find", "swiftc"]);
+  const onde = await o.exec.rodar(["xcrun", "--find", "swiftc"], { timeoutMs: PRAZO_ACHAR_MS });
   const swiftc = onde.codigo === 0 ? onde.saida.trim().split("\n")[0] : "";
   if (!swiftc) {
     return {
@@ -237,9 +242,15 @@ export async function ligarBarra(o: OpcoesBarra): Promise<ResultadoBarra> {
     const novo = path.join(tmp, "RevezaBarra.app");
     const bin = path.join(novo, "Contents", "MacOS", "RevezaBarra");
     fs.mkdirSync(path.dirname(bin), { recursive: true });
-    const r = await o.exec.rodar([swiftc, "-O", "-o", bin, o.fonte, "-framework", "AppKit"]);
+    const r = await o.exec.rodar([swiftc, "-O", "-o", bin, o.fonte, "-framework", "AppKit"], { timeoutMs: PRAZO_COMPILAR_MS });
     if (r.codigo !== 0 || !fs.existsSync(bin)) {
-      const erro = (r.erro || r.saida).trim().split("\n").slice(-5).join("\n");
+      // o compilador morto pelo prazo sai sem mensagem: dizer o provável motivo, em vez de um erro vazio
+      const erro =
+        (r.erro || r.saida).trim().split("\n").slice(-5).join("\n") ||
+        t(
+          `o compilador parou sem mensagem (código ${r.codigo}); se passou de ${PRAZO_COMPILAR_MS / 60_000} min, rode reveza barra ligar de novo`,
+          `the compiler stopped with no message (code ${r.codigo}); if it took over ${PRAZO_COMPILAR_MS / 60_000} min, run reveza barra ligar again`,
+        );
       return { ok: false, texto: t(`a barra não compilou (a de antes, se havia, ficou):\n${erro}`, `the menu bar did not compile (the previous one, if any, stays):\n${erro}`) };
     }
     fs.chmodSync(bin, 0o755);
@@ -248,6 +259,7 @@ export async function ligarBarra(o: OpcoesBarra): Promise<ResultadoBarra> {
     fs.rmSync(pastaApp(o), { recursive: true, force: true });
     fs.renameSync(novo, pastaApp(o));
     fs.writeFileSync(arquivoVersao(o), o.versao);
+    fs.writeFileSync(arquivoFormato(o), String(BARRA_FORMATO));
     const pl = plistDaBarra(o.home);
     fs.mkdirSync(path.dirname(pl), { recursive: true });
     fs.writeFileSync(pl, plistLaunchd(o), { mode: 0o644 });
@@ -279,6 +291,7 @@ export async function desligarBarra(o: OpcoesBarra): Promise<ResultadoBarra> {
   fs.rmSync(plistDaBarra(o.home), { force: true });
   fs.rmSync(pastaApp(o), { recursive: true, force: true });
   fs.rmSync(arquivoVersao(o), { force: true });
+  fs.rmSync(arquivoFormato(o), { force: true });
   return { ok: true, texto: t("barra desligada", "menu bar off") };
 }
 
@@ -293,10 +306,20 @@ export function estadoDaBarra(o: Pick<OpcoesBarra, "home" | "base">): { ligada: 
   return { ligada, versao };
 }
 
-/** Para o doctor: a barra ligada foi montada por outra versão do agente (o app novo só chega ligando de novo). */
+/**
+ * Para o doctor: a barra ligada foi montada para outro formato do retrato (o app novo só chega ligando de novo). Outra
+ * versão do agente com o mesmo formato não avisa: o app de antes lê igual, e a versão nova chega sozinha a cada lançamento.
+ */
 export function avisoDaVersaoDaBarra(o: Pick<OpcoesBarra, "home" | "base" | "versao">): string | null {
   const e = estadoDaBarra(o);
-  if (!e.ligada || e.versao === o.versao) return null;
+  if (!e.ligada) return null;
+  let formato: string | null = null;
+  try {
+    formato = fs.readFileSync(arquivoFormato(o), "utf8").trim();
+  } catch {
+    formato = null;
+  }
+  if (formato === String(BARRA_FORMATO)) return null;
   return t(
     `a barra do Mac é da ${e.versao ?? "versão anterior"} e o agente é da ${o.versao}: rode reveza barra ligar para trazer a nova`,
     `the menu bar is from ${e.versao ?? "the previous version"} and the agent is ${o.versao}: run reveza barra ligar to get the new one`,

@@ -243,7 +243,16 @@ describe("reveza barra (só macOS)", () => {
 
   test("ligar: compila, monta o app sem ícone no Dock, grava o plist e carrega; o app lê o retrato", async () => {
     const { o, exec } = preparar();
+    // revisão da 0.24.0: a primeira compilação com AppKit passa dos 20 s de fábrica do executor (que mata o processo)
+    const prazos = new Map<string, number | undefined>();
+    const rodar = exec.rodar.bind(exec);
+    exec.rodar = async (argv: string[], op: Parameters<typeof rodar>[1] = {}) => {
+      prazos.set(path.basename(argv[0] ?? ""), (op as { timeoutMs?: number }).timeoutMs);
+      return rodar(argv, op);
+    };
     const r = await ligarBarra(o);
+    assert.ok((prazos.get("swiftc") ?? 0) >= 300_000, `prazo do swiftc: ${prazos.get("swiftc")}`);
+    assert.ok((prazos.get("xcrun") ?? 0) >= 60_000, `prazo do xcrun: ${prazos.get("xcrun")}`);
     assert.equal(r.ok, true, r.texto);
     const app = path.join(o.base, "barra", "RevezaBarra.app");
     const bin = path.join(app, "Contents", "MacOS", "RevezaBarra");
@@ -278,12 +287,17 @@ describe("reveza barra (só macOS)", () => {
     assert.equal(fs.readFileSync(bin, "utf8"), "o de antes");
     assert.equal(exec.chamadas.some((c) => c.argv[0] === "launchctl"), false);
     // a pasta temporária da compilação não sobra
-    assert.deepEqual(fs.readdirSync(path.join(o.base, "barra")).sort(), ["RevezaBarra.app", "versao"]);
+    assert.deepEqual(fs.readdirSync(path.join(o.base, "barra")).sort(), ["RevezaBarra.app", "formato", "versao"]);
     // o compilador que sai com erro deixando o binário pela metade também não troca nada
     cfg.sobra = true;
     assert.equal((await ligarBarra(o)).ok, false);
     assert.equal(fs.readFileSync(bin, "utf8"), "o de antes");
     assert.equal(exec.chamadas.some((c) => c.argv[0] === "launchctl"), false);
+    // o compilador morto pelo prazo sai sem mensagem: o texto diz o provável motivo, em vez de um erro vazio
+    exec.responder = (argv) => (argv[0]?.endsWith("swiftc") ? { codigo: 1, saida: "", erro: "" } : { codigo: 0, saida: "/usr/bin/swiftc\n", erro: "" });
+    const morto = await ligarBarra(o);
+    assert.equal(morto.ok, false);
+    assert.match(morto.texto, /sem mensagem.*5 min/);
   });
 
   test("B11: ligar de novo descarrega o de antes antes de carregar o novo", async () => {
@@ -307,6 +321,7 @@ describe("reveza barra (só macOS)", () => {
     assert.equal(r.ok, true);
     assert.equal(fs.existsSync(plistDe(o.home)), false);
     assert.equal(fs.existsSync(path.join(o.base, "barra", "RevezaBarra.app")), false);
+    assert.deepEqual(fs.readdirSync(path.join(o.base, "barra")), [], "nem a versão nem o formato sobram");
     assert.equal(estadoDaBarra(o).ligada, false);
     assert.ok(exec.chamadas.some((c) => c.argv[1] === "bootout"));
     // o retrato (dado do agente) fica
@@ -328,11 +343,16 @@ describe("reveza barra (só macOS)", () => {
     assert.equal(exec.chamadas.filter((c) => c.argv[1] === "bootstrap").length, 5);
   });
 
-  test("B13: barra ligada de outra versão: aviso para ligar de novo; mesma versão ou desligada: nada", async () => {
+  test("B13: barra ligada para outro formato do retrato: aviso para ligar de novo; outra versão do agente com o mesmo formato, mesma versão ou desligada: nada", async () => {
+    // revisão da 0.24.0: avisar a cada versão nova (que chega sozinha) era ruído no doctor; o app só fica velho quando o formato muda
     const { o } = preparar();
     assert.equal(avisoDaVersaoDaBarra(o), null);
     await ligarBarra(o);
     assert.equal(avisoDaVersaoDaBarra(o), null);
+    assert.equal(avisoDaVersaoDaBarra({ ...o, versao: "0.25.0" }), null, "o mesmo formato: o app de antes lê igual");
+    fs.writeFileSync(path.join(o.base, "barra", "formato"), String(BARRA_FORMATO - 1));
     assert.match(avisoDaVersaoDaBarra({ ...o, versao: "0.25.0" }) ?? "", /reveza barra ligar/);
+    fs.rmSync(path.join(o.base, "barra", "formato"));
+    assert.match(avisoDaVersaoDaBarra(o) ?? "", /reveza barra ligar/, "sem o formato gravado (montada por uma versão sem ele): liga de novo");
   });
 });

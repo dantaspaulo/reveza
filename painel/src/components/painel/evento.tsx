@@ -96,6 +96,10 @@ export function textoEvento(e: Evento, estado: Pick<Instantaneo, "contas" | "com
     const chave = d.etapa === "observando" ? "evento.etapaComecou" : "evento.etapaAprovada"
     return { titulo: t(chave, { para: versao(d.para), computador: vars.computador, minutos }), detalhe: null }
   }
+  // o primeiro parado há mais de 6 h cedeu o lugar ao próximo que pedir a vez (revisão da 0.24.0)
+  if (d.etapa === "cedida") {
+    return { titulo: t("evento.etapaCedida", { para: versao(d.para), computador: vars.computador }), detalhe: null }
+  }
   if (typeof d.atualizacao === "string" && ["pedida", "concluida", "falhou", "precisa_nuvem"].includes(d.atualizacao)) {
     const v = { computador: vars.computador, de: versao(d.de), para: versao(d.para) }
     const chave =

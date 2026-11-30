@@ -10,9 +10,10 @@
 -- da janela de 5 h em H passou 10 pontos ou mais da mediana em H-1, sem nenhuma resposta do Reveza nessa conta em H-1,
 -- H e H+1. Leitura limpa é a da 0053: não destoa 5 pontos dos dois vizinhos; a leitura velha alternando com a
 -- verdadeira (0 e 100 se revezando) não move a mediana. Cada hora precisa de 3 leituras limpas ou mais.
--- O uso de um computador que ainda não deu notícia pode chegar depois: enquanto algum computador ativo (não revogado,
--- visto nos últimos 7 dias, já registrado) não deu notícia depois do fim de H+1, a hora não é julgada. Um aviso por
--- conta a cada 24 h. Medido em 30/11/2026 numa instalação real: 5 avisos em 28 dias, 4 contas.
+-- O uso de um computador que ainda não deu notícia pode chegar depois: enquanto algum computador (não revogado, já
+-- registrado) que deu notícia dentro da janela (de H-1 em diante) não deu notícia depois do fim de H+1, a hora não é
+-- julgada. O que parou antes de H-1 não tem uso da janela a mandar: um notebook fechado por dias não desliga o aviso
+-- das outras contas (revisão da 0.24.0). Um aviso por conta a cada 24 h. Medido em 30/11/2026 numa instalação real: 5 avisos em 28 dias, 4 contas.
 --
 -- Resumo da semana (item 10): custo dos últimos 7 dias e dos 7 anteriores, trocas, os 5 projetos que mais custaram e
 -- os avisos da semana por motivo. Só o serviço lê (a Edge Function de alertas, às segundas, para os canais que marcaram
@@ -34,7 +35,7 @@ declare
   n int := 0;
 begin
   if exists (select 1 from public.computadores
-              where not revogado and sistema <> 'pendente' and visto_em > now() - interval '7 days'
+              where not revogado and sistema <> 'pendente' and visto_em >= v_h - interval '1 hour'
                 and visto_em < v_h + interval '2 hours') then
     return 0;
   end if;

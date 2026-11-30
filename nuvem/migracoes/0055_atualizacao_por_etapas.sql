@@ -12,6 +12,9 @@
 -- motivo e pede de novo em 5 min). Problema no primeiro (troca que não firmou, ou de volta numa versão anterior): a vez
 -- para para todos, como quando um volta para a anterior, e sai o alerta `atualizacao_falhou` (parte `etapa`). O Retomar
 -- do painel recomeça a observação do zero. O primeiro revogado não segura ninguém: o próximo que voltar vira o primeiro.
+-- O primeiro parado há mais de 6 h (desligado, a tampa fechada por dias) também não: quem pedir a vez ganha e vira o
+-- primeiro quando voltar na versão nova, com um aviso no painel (revisão da 0.24.0; antes ele segurava os outros sem
+-- prazo e sem aviso, o mesmo tipo de parada calada que a 0.22.2 corrigiu).
 
 alter table public.config drop constraint if exists config_chave_check;
 alter table public.config add constraint config_chave_check check (chave in ('auto', 'modo', 'aviso', 'troca',
@@ -175,6 +178,7 @@ declare
   v_pub jsonb;
   v_e jsonb;
   v_pio record;
+  v_pri record;
 begin
   if coalesce(p_de, '') !~ '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$' or coalesce(p_para, '') !~ '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$' then
     raise exception 'versão inválida';
@@ -229,6 +233,7 @@ begin
       select id, versao into v_pio from public.computadores
        where not revogado and sistema <> 'pendente' and id <> v_pc
          and public.rvz_versao_num(versao) >= public.rvz_versao_num(p_para)
+         and visto_em > now() - interval '6 hours' -- parado não começa etapa (não daria notícia para contar o tempo)
        order by public.rvz_versao_num(versao) desc, visto_em desc
        limit 1;
       if found then
@@ -238,10 +243,21 @@ begin
     end if;
     if v_e is not null and public.rvz_versao_num(p_para) <= public.rvz_versao_num(v_e ->> 'para') then
       if v_e ->> 'estado' = 'observando' then
-        if exists (select 1 from public.computadores where id = (v_e ->> 'computador')::uuid and not revogado) then
+        select id, nome, visto_em into v_pri from public.computadores
+         where id = (v_e ->> 'computador')::uuid and not revogado;
+        if found and v_pri.visto_em > now() - interval '6 hours' then
           return jsonb_build_object('pode', false, 'motivo', 'observando');
         end if;
-        delete from public.config where chave = 'atualizacao_etapa'; -- revogado não segura ninguém
+        if found then
+          -- parado há mais de 6 h: quem pede agora ganha a vez e vira o primeiro quando voltar na versão nova
+          perform public.rvz_evento('info',
+            format('A %s esperava %s, que não dá notícia desde %s: o próximo computador que pedir a vez vira o primeiro.',
+                   v_e ->> 'para', coalesce(v_pri.nome, 'um computador'),
+                   coalesce(to_char(v_pri.visto_em at time zone coalesce(public.rvz_cfg('fuso', '"America/Sao_Paulo"') #>> '{}', 'UTC'),
+                                    'DD/MM HH24:MI'), '?')),
+            jsonb_build_object('etapa', 'cedida', 'computador', v_pri.id, 'para', v_e ->> 'para'));
+        end if;
+        delete from public.config where chave = 'atualizacao_etapa'; -- revogado ou parado não segura ninguém
       elsif v_e ->> 'estado' = 'falhou' then
         if (v_e ->> 'parou_vez')::boolean is not true then
           -- a falha chegou com outro no meio da vez, que ela não cortou; a dele acabou (senão a resposta lá em cima
@@ -372,6 +388,13 @@ begin
   -- e o resultado dele (inclusive a volta para a anterior) não acharia a vez para parar os outros.
   if p_chave = 'atualizar_sozinho' then
     delete from public.config where chave = 'atualizacao_vez' and valor ->> 'estado' is distinct from 'em_andamento';
+    -- a etapa que falhou com outro no meio da vez: se a vez dele parou por outro motivo (45 min, volta para a anterior)
+    -- e acabou de ser destravada aqui, o Retomar vale já (revisão da 0.24.0: sem isto, a pergunta seguinte parava a vez
+    -- de novo, sem aviso, e pedia um segundo Retomar)
+    if not exists (select 1 from public.config where chave = 'atualizacao_vez') then
+      update public.config set valor = valor || jsonb_build_object('parou_vez', true), mudado_em = now()
+       where chave = 'atualizacao_etapa' and valor ->> 'estado' = 'falhou' and (valor ->> 'parou_vez')::boolean is not true;
+    end if;
   end if;
   perform public.rvz_auditar('config', p_chave, jsonb_build_object('valor', p_valor));
   return jsonb_build_object('ok', true);

@@ -528,6 +528,26 @@ describe("conserto do mod: o mesmo caminho do instalador", () => {
     assert.match(f.texto, /sem rede.*--atualizar/);
   });
 
+  test("nome tomado pelo marketplace do GitHub (0.24.0): usa o que existe, atualiza e põe a porta, sem remover nada", async () => {
+    const exec = new ExecutorFalso();
+    const tomado = { codigo: 1, saida: "", erro: "Marketplace 'reveza' is already added from a different source (name_taken)" };
+    exec.responder = (argv) => (argv[2] === "install" && argv[3] === "reveza" ? tomado : { codigo: 0, saida: "", erro: "" });
+    const r = await instalarMod({ exec, assistente: "a", app: "/app", porta: 7789, env: {} });
+    assert.equal(r.ok, true);
+    assert.deepEqual(exec.chamadas.slice(1).map((c) => c.argv.slice(1).join(" ")), [
+      "plugin marketplace update reveza",
+      "plugin install reveza@reveza --scope user --config porta=7789 --json -y",
+      "plugin update reveza@reveza",
+    ]);
+    assert.ok(!exec.chamadas.some((c) => /remove|uninstall/.test(c.argv.join(" "))));
+    // o install pelo nome que existe também falha: não diz que deu certo
+    exec.chamadas.length = 0;
+    exec.responder = (argv) => (argv[2] === "install" ? (argv[3] === "reveza" ? tomado : { codigo: 1, saida: "", erro: "Plugin not found" }) : { codigo: 0, saida: "", erro: "" });
+    const f = await instalarMod({ exec, assistente: "a", app: "/app", porta: 7788, env: {} });
+    assert.equal(f.ok, false);
+    assert.match(f.texto, /not found/);
+  });
+
   test("a pasta do programa é a de cima do agente instalado, e só quando ela tem o mod", () => {
     tmp = pastaTemporaria();
     const app = path.join(tmp.dir, "app");
