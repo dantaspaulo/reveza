@@ -39,6 +39,23 @@ export default secao({
         pico: "Dia mais intenso: {dia}, com {valor} e {respostas} respostas.",
         horario: "Horário de pico: {dia}, às {hora}h.",
       },
+      gastoAToa: {
+        titulo: "Possível gasto à toa",
+        descricao:
+          "Sinais nos números das sessões do período. São pistas, não certeza: confira cada uma. Nada aqui muda o que o Reveza faz.",
+        resumo: "{valor} para conferir, {pct} do custo das sessões do período.",
+        nada: "Nenhum sinal de gasto à toa nas sessões do período.",
+        rotinasTitulo: "Rotinas que rodam muitas vezes",
+        rotina: "{n} sessões em {dias} dias ({porDia} por dia, uns {min} min cada), {valor} no total.",
+        rotinaDica:
+          "Se a maioria das rodadas não traz novidade, espaçar a rotina ou chamá-la só quando houver o que fazer economiza.",
+        sessoesTitulo: "Sessões para conferir",
+        rele: "Relê {k} mil tokens por resposta",
+        releDica: "Conversa longa: cada resposta relê tudo. Abrir conversa nova ao fechar cada tarefa costuma baixar o custo.",
+        fora: "{x} vezes o normal do projeto",
+        foraDica: "Bem acima do normal do projeto: confira se a sessão andou em círculos ou ficou aberta à toa.",
+        mais: "E mais {n}.",
+      },
       cartao: {
         botao: "Compartilhar",
         titulo: "Cartão para os stories",
@@ -170,6 +187,23 @@ export default secao({
         projeto: "The {projeto} project accounted for {pct} of the cost.",
         pico: "Busiest day: {dia}, with {valor} and {respostas} responses.",
         horario: "Peak time: {dia} at {hora}h.",
+      },
+      gastoAToa: {
+        titulo: "Possible wasted spend",
+        descricao:
+          "Signs in the numbers of the period's sessions. They are hints, not certainty: check each one. Nothing here changes what Reveza does.",
+        resumo: "{valor} to check, {pct} of the cost of the period's sessions.",
+        nada: "No sign of wasted spend in the period's sessions.",
+        rotinasTitulo: "Routines that run many times",
+        rotina: "{n} sessions over {dias} days ({porDia} per day, about {min} min each), {valor} in total.",
+        rotinaDica:
+          "If most runs bring nothing new, spacing the routine out or calling it only when there is work to do saves money.",
+        sessoesTitulo: "Sessions to check",
+        rele: "Re-reads {k}k tokens per response",
+        releDica: "Long conversation: every response re-reads everything. Starting a new one after each task usually lowers the cost.",
+        fora: "{x} times the project's usual",
+        foraDica: "Far above the project's usual: check whether the session went in circles or stayed open for nothing.",
+        mais: "And {n} more.",
       },
       cartao: {
         botao: "Share",

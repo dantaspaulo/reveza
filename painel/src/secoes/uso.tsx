@@ -31,6 +31,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } f
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { GastoAToa } from "@/secoes/gasto-a-toa"
 import { UsoPorEmpresa } from "@/secoes/uso-empresas"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -208,6 +209,8 @@ export default function Uso() {
         diasPeriodo={Number(periodo)}
         cotacao={cotacao}
       />
+
+      <GastoAToa estado={estado} sessoes={sessoes.dados} agora={agora} cotacao={cotacao} />
 
       <GraficoPorDia estado={estado} uso={uso.dados} dias={dias} metrica={metrica} formatar={formatar} />
 
