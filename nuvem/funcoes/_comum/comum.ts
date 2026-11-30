@@ -82,6 +82,7 @@ export interface Ambiente {
   anon: string;
   servico: string;
   fetch?: typeof fetch;
+  agora?: () => Date; // só nos testes (o dia da semana do resumo); no ar, o relógio
 }
 
 // Quem chama (token do usuário conferido no Auth) e se fez a verificação em duas etapas.

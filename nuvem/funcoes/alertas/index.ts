@@ -220,6 +220,24 @@ export function textoResumo(r: any, idioma: unknown = "pt-BR"): string {
   return x.resumo(usd, r.trocas ?? 0, r.agentes ?? 0, contas);
 }
 
+/** O resumo da semana (0054, `resumo_semana()`): custo, trocas, os projetos que mais custaram e os avisos por motivo. */
+export function textoResumoSemana(r: any, idioma: unknown = "pt-BR"): string {
+  const x = textos(idioma);
+  const dinheiro = (v: unknown) => Number(Number(v ?? 0) || 0).toLocaleString(x.local, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const linhas = [x.semana(dinheiro(r.usd), dinheiro(r.usd_antes), Number(r.trocas ?? 0) || 0)];
+  const projetos = Array.isArray(r.projetos) ? r.projetos : [];
+  if (projetos.length) {
+    linhas.push(x.projetosTitulo, ...projetos.map((p: any) => `- ${String(p?.projeto ?? "").trim() || x.semProjeto}: US$ ${dinheiro(p?.usd)}`));
+  }
+  const avisos = Object.entries(r.avisos && typeof r.avisos === "object" ? r.avisos : {})
+    .map(([motivo, n]) => `${Object.hasOwn(x.motivos, motivo) ? x.motivos[motivo] : motivo} ${Number(n) || 0}`);
+  linhas.push(avisos.length ? `${x.avisosTitulo} ${avisos.join(", ")}.` : x.semAvisos, x.vejaUso);
+  return linhas.join("\n");
+}
+
+// Segunda-feira em UTC: o cron da meia-noite UTC manda o resumo da semana que acabou.
+const ehSegunda = (d: Date) => d.getUTCDay() === 1;
+
 // O idioma da instalação, para as ações que não leem alertas pendentes (consulta sem marcar nada como enviado).
 async function idiomaDaInstalacao(amb: Ambiente): Promise<string> {
   const p = await rpc(amb, "alertas_pendentes", { p_limite: 0 }).catch(() => null);
@@ -243,6 +261,18 @@ export async function tratar(req: Request, amb: Ambiente, segredoCron: string): 
     let envios = 0;
     for (const c of p.canais as Canal[]) {
       if (c.eventos.includes("resumo_dia") && (await tentar(() => enviarCanal(amb, c, textos(idioma).tituloResumo, textoResumo(r, idioma), amb.fetch ?? fetch)))) envios++;
+    }
+    // O da semana, às segundas, só aos canais que marcaram; uma falha nele não desfaz o resumo do dia já enviado.
+    const daSemana = ehSegunda(amb.agora?.() ?? new Date()) ? (p.canais as Canal[]).filter((c) => c.eventos.includes("resumo_semana")) : [];
+    if (daSemana.length) {
+      try {
+        const s = await rpc(amb, "resumo_semana", {});
+        for (const c of daSemana) {
+          if (await tentar(() => enviarCanal(amb, c, textos(idioma).tituloSemana, textoResumoSemana(s, idioma), amb.fetch ?? fetch))) envios++;
+        }
+      } catch (e) {
+        return resposta({ ok: false, envios, erro: `resumo da semana: ${e instanceof Error ? e.message : String(e)}` }, 500);
+      }
     }
     return resposta({ ok: true, envios });
   }

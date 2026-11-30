@@ -80,6 +80,14 @@ function emIngles(e: EventoTexto): string | null {
       const m = /^(.+) precisa entrar de novo\.$/s.exec(texto);
       return m ? `${m[1]} needs to sign in again.` : "An account needs to sign in again.";
     }
+    case "uso_estranho": {
+      const fora = "It may be use outside Reveza (website, app or another computer without it).";
+      const ok = (v: unknown) => typeof v === "string" && v !== "";
+      if (!ok(d.email) || typeof d.pontos !== "number" || !ok(d.de_txt) || !ok(d.ate_txt)) {
+        return `An account's usage went up with no reply through Reveza. ${fora}`;
+      }
+      return `Account ${d.email} went up ${d.pontos} points in the 5-hour window between ${dataEmIngles(d.de_txt)} and ${dataEmIngles(d.ate_txt)} with no reply through Reveza. ${fora}`;
+    }
     case "troca_falhou": {
       const completa = /^No computador (.+?), a troca para (.+?) não firmou: a conta em uso continua (.+)\. Confira no painel\.$/s.exec(texto);
       if (completa) {
@@ -143,5 +151,24 @@ export function textos(idioma: unknown) {
       ? `Today: US$ ${usd} equivalent cost, ${trocas} ${trocas === 1 ? "switch" : "switches"}, ${agentes} ${agentes === 1 ? "agent" : "agents"}.\n${contas}`
       : `Hoje: US$ ${usd} equivalentes, ${trocas} troca(s), ${agentes} agente(s).\n${contas}`,
     local: en ? "en-US" : "pt-BR",
+    // o resumo da semana (0054): às segundas, aos canais que marcaram `resumo_semana`
+    tituloSemana: en ? "Reveza AI · Weekly summary" : "Reveza AI · resumo da semana",
+    semana: (usd: string, antes: string, trocas: number) => en
+      ? `Last 7 days: US$ ${usd} equivalent cost (the 7 days before: US$ ${antes}), ${trocas} ${trocas === 1 ? "switch" : "switches"}.`
+      : `Últimos 7 dias: US$ ${usd} equivalentes (os 7 dias antes: US$ ${antes}), ${trocas} troca(s).`,
+    projetosTitulo: en ? "Projects that cost the most:" : "Projetos que mais custaram:",
+    semProjeto: en ? "(no project)" : "(sem projeto)",
+    avisosTitulo: en ? "Alerts this week:" : "Avisos da semana:",
+    semAvisos: en ? "No alerts this week." : "Nenhum aviso na semana.",
+    motivos: (en
+      ? { sem_livre: "no free account", folga_acabando: "running low", precisa_login: "account needs to sign in",
+          computador_parado: "computer stopped checking in", troca_falhou: "switch that didn't take",
+          atualizacao_falhou: "failed update", uso_estranho: "unusual use", login_vence: "sign-in expiring" }
+      : { sem_livre: "falta de conta livre", folga_acabando: "folga acabando", precisa_login: "conta sem login",
+          computador_parado: "computador parado", troca_falhou: "troca que não firmou",
+          atualizacao_falhou: "atualização que falhou", uso_estranho: "uso estranho", login_vence: "login vencendo" }) as Record<string, string>,
+    vejaUso: en
+      ? "Possible wasted spend (frequent routines, conversations that re-read too much) is on the Usage screen of the panel."
+      : "O possível gasto à toa (rotina que roda muitas vezes, conversa que relê demais) está na tela Uso do painel.",
   };
 }

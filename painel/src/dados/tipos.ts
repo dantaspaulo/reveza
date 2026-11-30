@@ -313,6 +313,8 @@ export type EventoAlerta =
   | "atualizacao_falhou"
   | "troca_falhou"
   | "folga_acabando"
+  | "uso_estranho"
+  | "resumo_semana"
 
 export interface Alerta {
   id: string

@@ -65,9 +65,11 @@ export const EVENTOS: EventoAlerta[] = [
   "troca_falhou",
   "precisa_login",
   "computador_parado",
+  "uso_estranho",
   "limite",
   "login_vence",
   "resumo_dia",
+  "resumo_semana",
   "troca",
   "atualizacao_falhou",
 ]

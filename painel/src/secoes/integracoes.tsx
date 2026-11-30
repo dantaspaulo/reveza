@@ -52,6 +52,7 @@ const EVENTOS_WEBHOOK = [
   "troca_falhou",
   "precisa_login",
   "computador_parado",
+  "uso_estranho",
   "atualizacao_falhou",
 ] as const
 

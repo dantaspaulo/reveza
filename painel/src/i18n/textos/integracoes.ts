@@ -58,6 +58,7 @@ export default secao({
           troca_falhou: "troca que não firmou",
           atualizacao_falhou: "atualização parou",
           folga_acabando: "folga acabando",
+          uso_estranho: "uso estranho",
         },
         testado: "Teste enviado para {url}",
         dialogo: {
@@ -149,6 +150,7 @@ export default secao({
           troca_falhou: "switch that didn't take",
           atualizacao_falhou: "update stopped",
           folga_acabando: "running low",
+          uso_estranho: "unusual use",
         },
         testado: "Test sent to {url}",
         dialogo: {

@@ -18,6 +18,8 @@ export default secao({
         atualizacao_falhou: "Atualização sozinha parou",
         troca_falhou: "Troca de conta que não firmou",
         folga_acabando: "Folga acabando",
+        uso_estranho: "Uso estranho de uma conta",
+        resumo_semana: "Resumo da semana",
       },
       eventosDica: {
         sem_livre: "Todas as contas no limite, pausadas ou em uso.",
@@ -30,6 +32,8 @@ export default secao({
         atualizacao_falhou: "A atualização da nuvem, a publicação das funções e do painel, ou a de um computador parou; os passos seguintes esperam.",
         troca_falhou: "O computador tentou trocar de conta e não conseguiu: segue na conta de antes. No máximo um aviso por computador por hora.",
         folga_acabando: "Só uma conta (ou nenhuma) ainda tem folga: diz qual libera primeiro e quando. Chega antes de faltar conta, no máximo a cada 6 horas.",
+        uso_estranho: "O uso de uma conta subiu 10 pontos ou mais numa hora sem nenhuma resposta pelo Reveza: pode ser uso fora dele (site, aplicativo, outro computador). No máximo um aviso por conta por dia.",
+        resumo_semana: "Às segundas: custo da semana comparado com a anterior, trocas, os projetos que mais custaram e os avisos da semana.",
       },
       vazio: {
         titulo: "Nenhum alerta ainda",
@@ -97,6 +101,8 @@ export default secao({
         atualizacao_falhou: "Automatic update stopped",
         troca_falhou: "Account switch that didn't take",
         folga_acabando: "Running low",
+        uso_estranho: "Unusual use of an account",
+        resumo_semana: "Weekly summary",
       },
       eventosDica: {
         sem_livre: "All accounts at the limit, paused or in use.",
@@ -109,6 +115,8 @@ export default secao({
         atualizacao_falhou: "The cloud update, the publishing of the functions and the panel, or the update of a computer stopped; the next steps wait.",
         troca_falhou: "The computer tried to switch accounts and couldn't: it stays on the previous one. At most one alert per computer per hour.",
         folga_acabando: "Only one account (or none) still has room: says which one frees up first and when. Arrives before you run out, at most every 6 hours.",
+        uso_estranho: "An account's usage went up 10 points or more in an hour with no reply through Reveza: it may be use outside it (website, app, another computer). At most one alert per account per day.",
+        resumo_semana: "On Mondays: the week's cost compared with the one before, switches, the projects that cost the most and the week's alerts.",
       },
       vazio: {
         titulo: "No alerts yet",

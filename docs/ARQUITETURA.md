@@ -999,6 +999,24 @@ Menu lateral, nada empilhado numa tela só:
    das contas quando a troca não firma depois de 3 tentativas, ou quando a conta que a nuvem atribuiu não entra há 5
    minutos e 3 buscas; um gatilho da nuvem (migração 0023) lê só os ids e escreve o alerta com o nome do computador e
    os e-mails das tabelas dela, no máximo um por computador por hora.
+   O **uso estranho** (0.24.0, migração 0054, `rvz_vigiar_uso_estranho`, um passo à parte do `vigiar`) só avisa: olha
+   a hora H que terminou há mais de 1 h (a hora cheia de agora menos 2 h) e, por conta que não está saindo, compara a
+   mediana das leituras limpas da janela de 5 h (como na 0053: não destoa 5 pontos dos dois vizinhos) em H e em H-1,
+   com 3 ou mais de cada lado. Subiu 10 pontos ou mais sem nenhuma resposta do Reveza nessa conta em H-1, H e H+1
+   (`uso_tokens`): alerta `uso_estranho`, que diz "pode ser uso fora do Reveza". Enquanto algum computador ativo (não
+   revogado, visto nos últimos 7 dias, já registrado) não deu notícia depois do fim de H+1, a hora não é julgada (o uso
+   dele pode chegar atrasado); no máximo um aviso por conta a cada 24 h. A mediana, e não a soma das subidas, é o que
+   deixa de fora a leitura falsa alternada. O **resumo da semana** (`resumo_semana()`, só do serviço) vai na ação
+   `resumo` do cron da meia-noite UTC às segundas, só aos canais que marcaram `resumo_semana`, depois do resumo do dia;
+   a falha dele não desfaz o do dia, e a função nem é chamada quando nenhum canal o marcou. Leva o custo dos últimos 7
+   dias e dos 7 anteriores, as trocas, os 5 projetos que mais custaram e os avisos por motivo. Canal e webhook antigos
+   não ganham os dois eventos sozinhos. A lista da tela Alertas é a mesma da restrição `alertas_eventos_check` da
+   migração mais nova (teste N9b).
+   O **possível gasto à toa** (0.24.0, só painel, `lib/gasto-a-toa.ts` e `secoes/gasto-a-toa.tsx`, na tela Uso)
+   aponta, sem afirmar desperdício: rotina que roda muitas vezes (mesma pasta, 20 ou mais sessões em 3 ou mais dias, 4
+   ou mais por dia, mediana até 15 min, US$ 5 ou mais), conversa que relê demais (50 ou mais respostas, 300 mil tokens
+   por resposta, US$ 5 ou mais) e sessão 5 vezes acima da mediana do próprio projeto (projeto com 5 ou mais sessões,
+   US$ 20 ou mais). A saída por resposta não separa nada (medido em 30/11/2026) e ficou de fora.
 8. **Integrações**: chaves de API, webhooks de saída, exemplos prontos (n8n, curl, script).
 9. **Time**: membros, papéis, convites, auditoria.
 10. **Minha conta**: senha, verificação em duas etapas, sessões abertas, idioma.

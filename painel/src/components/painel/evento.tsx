@@ -176,6 +176,12 @@ export function textoEvento(e: Evento, estado: Pick<Instantaneo, "contas" | "com
           typeof d.proxima_email === "string" && d.proxima_email && typeof d.libera_em === "string"
             ? t("evento.folgaProxima", { conta: d.proxima_email, quando: fmtDataHora(d.libera_em, new Date(e.em), idioma) })
             : null
+      } else if (d.motivo === "uso_estranho") {
+        titulo = t("evento.usoEstranho", {
+          conta: typeof d.email === "string" && d.email ? d.email : vars.conta,
+          pontos: typeof d.pontos === "number" && Number.isFinite(d.pontos) ? d.pontos : "?",
+        })
+        detalhe = t("evento.usoEstranhoDetalhe")
       } else if (d.motivo === "sem_livre") titulo = t("evento.semLivre", vars)
       else if (d.motivo === "teste") titulo = t("evento.teste", { canal: canal(d.canal) })
       else titulo = t("evento.alertaEnviado", { canal: canal(d.canal) })
