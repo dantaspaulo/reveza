@@ -7,6 +7,48 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.24.0 · 30/11/2026
+
+Oito melhorias numa versão: três avisos novos no painel (gasto à toa, uso estranho e resumo da semana), a atualização
+sozinha em etapas, um treino diário da troca de conta, a conta à vista na barra do Mac e numa ilha flutuante, e a
+instalação conversando com o Claude Code. Nada muda o que o Reveza decide: os avisos só apontam e a barra só lê.
+
+### O que muda
+
+- **Possível gasto à toa (painel, Uso).** Um cartão aponta, nas sessões do período, a rotina que roda muitas vezes
+  (20 ou mais sessões curtas em 3 dias ou mais), a conversa que relê demais (50 ou mais respostas com 300 mil tokens
+  ou mais cada, em média) e a sessão muito acima do normal do próprio projeto (5 vezes a mediana). Mostra o número e
+  diz "confira": nunca afirma desperdício como fato e não faz consulta nova.
+- **Uso estranho (alerta).** A nuvem avisa quando uma conta sobe 10 pontos ou mais na janela de 5 h sem nenhuma
+  resposta pelo Reveza (uso pelo site, pelo aplicativo ou por um computador sem ele). Pela mediana das leituras limpas,
+  julgando a hora só depois de todos os computadores darem notícia; um aviso por conta a cada 24 h. Evento novo
+  `uso_estranho` em Alertas e Integrações (canal e webhook antigos não ganham sozinhos: marque no painel).
+- **Resumo da semana.** Às segundas, para os canais que marcarem `resumo_semana`: custo dos últimos 7 dias contra os 7
+  anteriores, trocas, os 5 projetos que mais gastaram e os avisos por motivo. Se falhar, o resumo do dia sai igual.
+- **Atualização sozinha em etapas.** Com versão nova, o primeiro computador que chega nela roda sozinho por um tempo
+  antes dos outros (60 min de fábrica, contando só quando ele dá notícia; em Computadores, "Antes dos outros", de 15 min
+  a 24 h, ou "Não esperar"). Se nele uma troca de conta não firmar ou ele voltar para a versão anterior, a atualização
+  sozinha para e sai o alerta dizendo qual computador e por quê; o Retomar recomeça a observação. O instalador também
+  volta para a versão anterior quando o agente novo não fala com a nuvem em 2 min e o de antes falava. O Atualizar do
+  painel segue indo direto.
+- **Treino da troca.** Uma vez por dia, num momento calmo, o agente confere que a troca andaria agora: a chave do cofre
+  deste computador é a da instalação (só lendo a impressão, sem pegar conta) e o lugar dos logins (o Chaveiro no macOS,
+  arquivo nos outros) grava, lê e apaga um login de mentira com nome próprio. Nunca toca o login em uso nem o de outra
+  conta e não gasta franquia. O resultado aparece no `reveza doctor` e em Saúde; o `reveza doctor` (sem `--so-ver`)
+  treina na hora.
+- **A conta à vista no Mac (`reveza barra ligar`).** Um ícone na barra do Mac com a % de 5 h da conta em uso e, no
+  menu, as contas e os agentes do OpenBot com a conta de cada um (a do projeto da pasta dele, quando há). Uma ilha
+  flutuante na lateral direita, por cima de tudo e em todas as mesas, abre e fecha com um clique (dá para esconder pelo
+  menu). A barra só lê um retrato que o agente grava (sem login, token nem chave) e diz "agente parado" quando ele para
+  de atualizar. Desligada de fábrica; precisa das ferramentas de linha de comando da Apple (`xcode-select --install`).
+  `reveza barra desligar` tira; desinstalar o Reveza tira junto. Só no macOS.
+- **Instalar conversando.** O plugin do Reveza traz a habilidade `reveza-instalar`: no Claude Code, peça "instala o
+  Reveza" e ele confere o computador, pergunta o jeito, instala o jeito sem segredo e confere no fim. O passo que pede
+  token ou código de acesso fica sempre no seu terminal, nunca no chat.
+- **Atualizar.** A nuvem ganha duas migrações (0054, avisos e resumo; 0055, etapas), aplicadas pela atualização da
+  nuvem; o cartão, os eventos, a opção "Antes dos outros" e o resumo chegam com a atualização completa (funções e
+  painel); o treino, o retrato da barra e a conferência nova do instalador chegam ao atualizar cada computador.
+
 ## 0.23.1 · 30/11/2026
 
 Conselheiro de contas: pelas últimas 4 semanas de uso, quantas contas de cada plano a instalação precisa, quais parecem

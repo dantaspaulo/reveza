@@ -112,6 +112,19 @@ teste, o CHANGELOG ou a release.
   `search_path` fixo: diff nela confere que computador e quem não é membro seguem com listas vazias e que
   `contas_removidas` sai só com as datas. O teste de contrato (`painel/scripts/conselho-contrato.test.mjs`) roda a 0053
   e o painel juntos: mudança de um lado roda ele.
+- **avisos que só apontam** (0.24.0): `painel/src/lib/gasto-a-toa.ts`, o uso estranho e o resumo da semana (0054)
+  nunca mudam o que o Reveza decide nem afirmam desperdício como fato; o resumo da semana que falha não desfaz o do dia.
+- **atualização por etapas** (0.24.0): a 0055 e `agente_vez_de_atualizar`. O primeiro computador na versão nova segura
+  os outros só pelo tempo dando notícia; falha dele para a vez (`parou_vez`) uma vez só, e o Retomar recomeça a
+  observação. O `conferirSubiu` do instalador só volta à anterior pelo agente novo sem nuvem quando o de antes falava.
+- **treino de troca** (0.24.0): `agente/src/treino.ts` nunca toca o login em uso nem o de outra conta, nunca pede posse
+  e nunca renova token; o login de mentira tem nome próprio e nunca aparece no que o treino diz.
+- **barra do Mac** (0.24.0): `agente/src/barra.ts` só lê; o retrato (`barra.json`, 0600) leva só nome, situação e % e
+  nunca token, chave ou login; o `reveza barra ligar` compila numa pasta temporária e só troca o app de antes com a
+  compilação boa. O app (`agente/barra/RevezaBarra.swift`) não fala com a rede.
+- **instalar conversando** (0.24.0): `mod/skills/reveza-instalar/SKILL.md` é texto para modelo: segredo nunca pelo
+  chat, nunca `--desinstalar`, doctor só com `--so-ver`; `instalador/testes/habilidade.test.mjs` confere comandos e
+  opções. O `instalarMod` com o marketplace do GitHub já adicionado usa o que existe, sem tirar nada.
 
 ## Sempre precisa de gente (risco alto)
 - login e permissão, migração da nuvem, CI, instalador e o lançador das trilhas.

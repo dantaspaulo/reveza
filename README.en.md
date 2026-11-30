@@ -101,6 +101,10 @@ switching does not apply there yet: `reveza doctor` and the dashboard's Health p
 
 ## 📥 Install
 
+**Install by chatting:** in Claude Code, `/plugin marketplace add dantaspaulo/reveza` and
+`/plugin install reveza@reveza`; then ask "install Reveza". The skill checks the computer, asks which way and installs;
+the step that needs a token or code it hands to you to run in your own terminal (secrets never go through the chat).
+
 The installer's first step asks for your language: Portuguese (Brazil) or English (United States). `--idioma en`
 skips the question and goes straight to English (with `--sim` there is no question and it stays in Portuguese, unless
 you pass `--idioma en`):
@@ -202,6 +206,7 @@ reveza resumo 300k       # how many tokens before the conversation is summarized
 reveza criticas          # critical sessions: on/off, trigger and marked ones (criticas marcar <session>)
 reveza aproveitar        # use first the account about to renew: aproveitar ligar [hours], aproveitar desligar
 reveza doctor            # diagnostics
+reveza barra ligar       # on a Mac: menu bar icon and floating island with the account in use and each OpenBot agent's
 reveza contas conectar b@example.com   # connects an account from the terminal
 ```
 

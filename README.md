@@ -112,6 +112,10 @@ As etapas contam de 1 até o total do seu caminho. Na hora de cada token, a pág
 nenhum (a não ser que você ligue a [atualização completa](#-atualizar), que os guarda cifrados). A troca automática já vem ligada, antes do limite (avisa em 90%, troca em 95%): muda no painel, em **Troca
 automática**. Quem importa de outro gestor (`--importar`) fica com a configuração de lá.
 
+**Instalar conversando:** no Claude Code, `/plugin marketplace add dantaspaulo/reveza` e
+`/plugin install reveza@reveza`; depois peça "instala o Reveza". A habilidade confere o computador, pergunta o jeito e
+instala; o passo que pede token ou código ela entrega para você rodar no seu terminal (segredo nunca passa pelo chat).
+
 O instalador começa pelo idioma (português ou inglês); `--idioma pt|en` pula a pergunta. Com `--sim` não há pergunta e
 fica em português, salvo `--idioma en`.
 
@@ -198,6 +202,7 @@ reveza resumo 300k       # perto de quantos tokens a conversa é resumida (de f�
 reveza criticas          # sessões críticas: ligadas, gatilho e as marcadas (criticas marcar <sessão>)
 reveza aproveitar        # usar primeiro a conta que vai renovar: aproveitar ligar [horas], aproveitar desligar
 reveza doctor            # diagnóstico
+reveza barra ligar       # no Mac: ícone na barra e ilha flutuante com a conta em uso e a de cada agente do OpenBot
 reveza contas conectar b@exemplo.com   # conecta uma conta pelo terminal
 ```
 

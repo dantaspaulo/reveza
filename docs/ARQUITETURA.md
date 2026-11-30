@@ -74,6 +74,17 @@ Regras herdadas do roteador (provadas em 10 e 11/10, com teste):
   novo (a identidade pendente não chega a computador ativo sem receber `K` pelo pedido).
 - Perdeu todos os computadores: o cofre não se recupera (é o preço de a nuvem não conseguir ler). As contas se
   conectam de novo pelo login oficial.
+- **Treino de troca** (0.24.0, `agente/src/treino.ts`): antes de precisar, prova que a troca anda neste computador.
+  Uma vez por dia, num momento calmo (o mesmo portão da atualização: sem atualização pendente, nenhuma troca em
+  andamento, nenhuma sessão na fila, a conta em uso abaixo do limite), na busca com a nuvem: (a) a impressão de `K` daqui é a da instalação (`cofreImpressao`, que só lê; a nuvem sem resposta vira "não
+  conferida", não falha; sem `K`, a parte não entra); (b) o lugar dos logins (Keychain ou `.credentials.json`) grava,
+  lê de volta igual e apaga um login de mentira, numa entrada só do treino (`~/.reveza/treino-de-incendio`; o
+  `reveza doctor` usa `-terminal`). Nunca toca a entrada principal nem a de uma conta, nunca renova login, nunca lê o
+  cofre (ler pede a posse e atrapalharia uma troca de verdade). Em modo sombra (b) não grava (a troca também não). O
+  resultado (ok, aviso se o de mentira não saiu, falha com o que fazer) fica no estado do agente e vai como a
+  conferência `treino` do `doctor`, que a Saúde do painel já mostra sem mudança; `reveza doctor --so-ver` só lê o
+  último, e `reveza doctor` faz um agora. Ficou de fora: avisar de conta parada sem leitura há 24 h (alarme falso em
+  computador que não usa aquela conta; a que precisa de login já tem aviso).
 
 ## 5. Posse das contas (uma conta, um computador de cada vez)
 
@@ -775,6 +786,25 @@ a dele, pelo instalador da própria versão nova, num processo separado, com a c
 - **A ordem** (0.3.0): com a atualização completa ligada (7e), a vez de se atualizar sozinho (`agente_vez_de_atualizar`)
   espera as funções e o painel da versão da nuvem irem ao ar (`motivo: publicacao`), e para se a publicação parou
   (`publicacao_falhou`). Enquanto um computador publica, ele mesmo não se atualiza (a publicação é um processo dele).
+- **Por etapas** (0.24.0, migração 0055): a versão nova roda bem num computador antes de chegar aos outros. O primeiro
+  que chega nela (pela vez ou pelo Atualizar do painel) abre a etapa (`config.atualizacao_etapa`: `para`,
+  `computador`, `desde`, `presente_s`, `estado` observando, aprovada ou falhou); enquanto ela observa, a vez responde
+  `motivo: observando` aos outros. O passo `rvz_vigiar_etapa` da vigia (de 2 em 2 min, sob a trava 778802) soma só o
+  tempo em que o primeiro deu notícia (visto há menos de 3 min; no máximo 3 min por conta, então computador desligado
+  ou dormindo não aprova nada) e aprova com `config.atualizacao_observar_min` minutos (60 de fábrica; 0 desliga, ou de
+  15 a 1440, pelo painel em Computadores, Atualizar, "Antes dos outros"). Falha a etapa: uma troca de conta que não
+  firmou nele depois de chegar (o evento `erro` com `motivo: troca_falhou`; o alerta "computador parado" não conta,
+  porque computador desligado não é defeito da versão) ou ele voltar para uma versão anterior. A falha para a vez
+  (`estado: falhou`), sai um alerta `atualizacao_falhou` com `parte: etapa`, e o Retomar do painel recomeça a
+  observação do zero (ou, se o primeiro saiu da versão, o próximo vira o primeiro). A vez de outro computador no meio
+  da atualização não se corta: a falha para a vez quando ela acabar (`parou_vez`). Primeiro revogado não segura
+  ninguém; versão mais nova no meio abre outra etapa. O agente não muda: os de antes leem `observando` como motivo
+  desconhecido e perguntam de novo em 5 min.
+- **Conferir que subiu** (instalador, `instalador/lib/subiu.mjs`): o agente novo responde na ponte local com a versão
+  nova em 30 s e, desde a 0.24.0, se o de antes falava com a nuvem (`status --json` lido antes de trocar o programa:
+  `nuvem.ligada` e `nuvem.online`), fala com ela em até 2 min. Senão o instalador volta para a anterior (a cópia do
+  estado e o `<app>.anterior`), e o agente conta `falhou` com a mensagem do instalador. Quem estava sem rede já antes
+  não volta por isso.
 - **O assistente de código** (0.8.0, `agente/src/assistente.ts`, migração 0027): a escolha da instalação
   `config.assistente_atualizar` é `padrao` (sem a linha: o Reveza não mexe), `sozinho` (o agente roda `claude update` de
   6 em 6 horas, num momento calmo e fora de uma atualização ou publicação do Reveza) ou `manual` (o agente escreve
@@ -853,6 +883,36 @@ para copiar: ligar a atualização completa (primeiro: vale para as próximas) o
 instalação. Com o painel atrás da instalação (`painelAtras`: a versão da nuvem com o painel por publicar, ou a dos
 computadores), o rodapé do menu diz isso em toda tela e leva ao cartão (0.10.2: um usuário atualizou a nuvem pelo
 botão e procurou o que levasse o painel junto).
+
+## 7f. A conta à vista: barra do Mac e ilha (0.24.0)
+
+Itens 15 e 16 do plano da 0.21 em diante. Regra central: a barra só lê. Nunca troca conta, nunca fala com a nuvem,
+nunca vê login, token ou chave; desligada de fábrica; fora do macOS, nada muda (no terminal, a conta já aparece na linha
+de status do mod).
+
+- **Retrato (agente, `agente/src/barra.ts`):** no fim de cada ciclo, só no macOS e fora do modo sombra, o agente monta o
+  retrato com campos escolhidos um a um (nada da fonte passa inteiro): formato, hora, versão, a conta em uso (nome, % de
+  5 h, % da semana, quando a de 5 h renova; a janela que já renovou mostra 0), as contas (nome, situação, as mesmas %),
+  os agentes do OpenBot (nome, conta provável, projeto) e o último alerta ou limite da última hora (até 200
+  caracteres). Grava em `~/.reveza/barra.json` (0600, temporário e rename) só quando muda, e a cada 5 min sem mudança
+  (o sinal de vida). Falha de gravação: uma linha no registro e tenta no próximo ciclo.
+- **Conta de cada agente do OpenBot:** a da trilha do projeto da pasta dele (`Trilhas.contaDaPasta`, que só lê: não
+  cria trilha nem pede conta); projeto sem conta própria agora: "sem conta própria"; fora de projeto (ou sem nuvem): a
+  conta em uso. É a conta provável de uma conversa nova; a de uma conversa aberta pode ser outra até a troca chegar a
+  ela.
+- **App (`agente/barra/RevezaBarra.swift`, AppKit, sem dependência):** ícone na barra com a % de 5 h da conta em uso;
+  menu com a conta em uso, as contas, os agentes e o alerta; ilha à direita da tela, flutuante, por cima de tudo e em
+  todas as mesas, fechada (ícone e %) ou aberta (as linhas), com um clique; "Mostrar a ilha" no menu (guardado nas
+  preferências do app). Lê o arquivo a cada 5 s e só redesenha quando muda. Arquivo mais velho que 12 min: "agente
+  parado"; formato mais novo que o app conhece: "rode reveza barra ligar"; ausente ou estragado: "sem dados".
+  `--retrato <png>` desenha a ilha aberta e fechada em PNG e sai (conferência sem janela).
+- **Comando (`reveza barra ligar | desligar | estado`):** ligar compila o app com o `swiftc` das ferramentas da Apple
+  (`xcrun --find swiftc`; sem elas, diz `xcode-select --install` e não cria nada) numa pasta temporária; só com a
+  compilação boa descarrega o de antes, troca o `.app` em `~/.reveza/barra/` (LSUIElement, sem ícone no Dock), grava
+  `~/Library/LaunchAgents/ai.reveza.barra.plist` (RunAtLoad, volta se cair, sessão gráfica) e carrega. Desligar
+  descarrega e tira o plist e o `.app` (o retrato fica: é do agente). `reveza servico remover` (e o `--desinstalar`)
+  desliga a barra junto. O `doctor` avisa quando a barra ligada é de outra versão do agente: o app novo só chega
+  ligando de novo (a atualização não recompila sozinha).
 
 ## 8. Autenticação e acesso
 
@@ -1063,6 +1123,22 @@ em que o token do Supabase é opcional, essa página não abre. Falhar ao abrir 
 `~/.reveza/instalacao.json` (campo `idioma`); `--idioma pt|en` pula a pergunta. O agente lê esse campo a cada execução, e
 o mod lê pelo caminho absoluto: os dois falam o idioma escolhido na instalação. No painel o idioma é de cada pessoa:
 fica no navegador (localStorage) e na conta dela (`membros.idioma`), e não muda o de ninguém.
+
+**Instalação por conversa (0.24.0, item 19):** a habilidade `reveza-instalar` mora no plugin do mod
+(`mod/skills/reveza-instalar/SKILL.md`): chega a quem já usa o Reveza e a quem só adicionou o marketplace do
+repositório no Claude Code (`/plugin marketplace add dantaspaulo/reveza` e `/plugin install reveza@reveza`). Ela confere
+o computador (só lê), pergunta o jeito, roda sozinha só o que não tem segredo (`--sem-nuvem --sim`), entrega o comando
+dos jeitos com token ou código para a pessoa rodar no terminal dela (segredo nunca passa pelo chat), confere com
+`status` e `doctor --so-ver` (o doctor sem `--so-ver` conserta e mexe em conta) e oferece a barra no macOS perguntando
+antes. `instalador/testes/habilidade.test.mjs` confere que cada opção e cada comando citados existem.
+
+O marketplace do GitHub e o da pasta do programa têm o mesmo nome (`reveza`), e o Claude Code recusa a segunda origem
+(`name_taken`, visto com o claude 2.1.332 numa configuração temporária em 30/11/2026). Quem adicionou o do GitHub antes
+de instalar fica com ele: o `instalarMod` atualiza esse marketplace e instala ou atualiza o `reveza@reveza` dele com a
+porta, sem tirar nada (`instalador/testes/mod.test.mjs`). Nesse caso o mod segue a ponta do GitHub, e não a pasta do
+programa. Com o da pasta do programa, o plugin é lido no lugar: a versão nova do mod (e a habilidade) vale na próxima
+sessão depois de atualizar o programa. A habilidade custa poucas dezenas de tokens fixos por sessão (a descrição) e o
+resto só quando é usada.
 
 ## 11. Segurança do painel publicado
 
