@@ -527,6 +527,33 @@ de menos importância esperar antes. Quem decide é o agente de cada computador;
   `painel_prioridade` não confere a revisão (dois administradores ao mesmo tempo: vale a última); o `/reveza` e o
   `/api/estado` ainda não mostram a espera pela prioridade.
 
+## 6j. Segundo assistente: o agy (0.25.0)
+
+Regra central: quem não usa o agy não sente nada, e o lado do Claude nunca escolhe, lê nem acha pelo e-mail uma conta
+do agy. O guia de uso e o que foi provado estão em `docs/AGY.md`.
+
+- **Uma lista só:** `estado.contas` (agente) e `public.contas` (nuvem) guardam as contas dos dois; `provedor` ausente
+  ou `claude` é do Claude. A ativa, a próxima e os relógios do agy são campos próprios (`ativaAgy`, `proximaAgy`,
+  `trocadaEmAgy`, `proximoRodizioAgyEm`). Separar as listas mudaria o formato do estado e todos os caminhos do agy;
+  ficou a lista comum com a vista por provedor dos dois lados.
+- **Agente:** `vistaDoProvedor(estado, p)` dá a cada lado só as contas dele (sem conta do agy, a do Claude é o próprio
+  estado, como antes). Cada provedor tem o seu Trocador, a sua posse e o seu cofre. A busca manda à nuvem
+  `p_provedores` (`['claude','agy']` só com o programa do agy no computador); sem o agy, nada dele é aplicado aqui.
+  `registrarConta` só manda `p_provedor` para conta do agy (o computador que atualiza antes da nuvem segue registrando
+  as do Claude).
+- **Nuvem (0056 a 0060):** `contas.provedor` e `atribuicao.provedor` (chave da atribuição: computador e provedor),
+  `computadores.provedores` (padrão `{claude}`). O decidir roda um passe por provedor; o do agy só atribui a quem
+  declarou `agy`, e a atribuição dele sai do computador que deixou de declarar. O `sem_livre` do agy tem trava e texto
+  próprios; o conselheiro (0059), as trilhas, a sombra, a folga, o uso estranho (0060) contam só as do Claude.
+  `api_estado`: `conta` é a do Claude, `conta_agy` é nova e cada conta traz `provedor`.
+- **Painel:** Conectar escolhe o assistente; o aviso de conta livre fora dos projetos e a lista de contas que um projeto
+  marca ignoram as do agy (a já marcada fica, para desmarcar).
+- **Guardas estruturais:** `agente/test/provedor-lacos.test.ts` (todo laço sobre `estado.contas` filtra o provedor ou
+  diz num `// provedor: <motivo>` por que vale para os dois) e `nuvem/testes/provedor-funcoes.test.mjs` (toda função
+  que lê `contas` ou `atribuicao` olha o provedor ou está na lista com o motivo).
+- **Limites conhecidos:** o login do agy pelo painel foi testado com um agy simulado; Mac e Windows dependem de o agy
+  guardar o login em arquivo; as trilhas de projeto são só do Claude.
+
 ## 7. Nuvem: tabelas (todas com RLS ligado)
 
 | Tabela | Quem lê | Quem escreve |

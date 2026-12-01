@@ -125,6 +125,11 @@ teste, o CHANGELOG ou a release.
 - **instalar conversando** (0.24.0): `mod/skills/reveza-instalar/SKILL.md` é texto para modelo: segredo nunca pelo
   chat, nunca `--desinstalar`, doctor só com `--so-ver`; `instalador/testes/habilidade.test.mjs` confere comandos e
   opções. O `instalarMod` com o marketplace do GitHub já adicionado usa o que existe, sem tirar nada.
+- **dois assistentes numa lista só** (0.25.0, agy): todo caminho do Claude que anda por `estado.contas` ou lê
+  `public.contas`/`public.atribuicao` filtra o provedor (`provedorDe`, `vistaDoProvedor`, `c.provedor = 'claude'`) ou
+  diz por que vale para os dois; as guardas `agente/test/provedor-lacos.test.ts` e
+  `nuvem/testes/provedor-funcoes.test.mjs` recusam o laço ou a função nova sem isso. Chamada nova à nuvem com parâmetro
+  novo: o computador que atualiza antes da nuvem não pode deixar de registrar as contas do Claude.
 
 ## Sempre precisa de gente (risco alto)
 - login e permissão, migração da nuvem, CI, instalador e o lançador das trilhas.

@@ -7,6 +7,48 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.25.0 · 01/12/2026
+
+Segundo assistente: além do Claude Code, o Reveza troca e renova as contas do **agy** (o Antigravity CLI, do Google),
+com as mesmas ideias de sempre. Contribuição de @xdouglasrj (PR 8), revisada e adaptada a esta versão. Quem não usa o
+agy não sente nada: conta sem provedor é do Claude, como sempre foi, e as trocas do Claude não mudam. O guia completo,
+com o que foi provado e o que não foi, está em `docs/AGY.md`.
+
+### O que muda
+
+- **O agy como segundo provedor (agente).** Credencial em arquivo (`~/.gemini/antigravity-cli`), uso pelo `/usage` do
+  próprio agy (janelas de 5 horas e da semana), troca e renovação pelo mesmo motor do Claude, cofre e posse por
+  provedor, e o cadastro pela pasta de tokens (`reveza agy importar`). Linux e servidor são o caminho provado; Mac e
+  Windows dependem de o agy guardar o login em arquivo.
+- **Conectar conta do agy pelo painel.** Em Contas, Conectar, conta nova escolhe o assistente; Entrar de novo usa o
+  da conta. O login pelo painel foi testado com um agy simulado, não com o programa de verdade.
+- **Conta do agy só em computador que tem o agy.** O computador diz à nuvem quais assistentes roda
+  (`computadores.provedores`); só quem declarou o agy recebe conta dele. Computador sem o agy, ou com agente antigo,
+  não recebe nem segura conta do agy.
+- **Avisos por assistente.** O "sem conta livre" do agy tem texto e trava de 1 h próprios (antes um calava o outro), e
+  o conselheiro de contas olha só as do Claude.
+
+### Correções da revisão (antes de sair)
+
+- O lado do Claude não pega mais conta do agy: decidir e escolher a próxima sem nuvem, o laço do aviso, o Corrigir
+  contas, o Corrigir da credencial sem nuvem, o `reveza doctor`, `reveza trocar <email>`, o reconhecimento da conta
+  pelo perfil (dos dois lados), a importação do roteador antigo e a folga usada pelas críticas e pela prioridade.
+  Uma guarda nova exige que todo laço sobre a lista de contas filtre o assistente ou diga por que vale para os dois.
+- O computador que atualiza antes da nuvem segue registrando as contas do Claude (o provedor só vai para conta do agy).
+- `reveza status` com o agente parado mostra a do agy em uso como em uso.
+- Na nuvem (0060): a trilha do projeto e o ensaio em sombra escolhem só contas do Claude; o aviso "folga acabando" e o
+  alerta de uso estranho contam só as do Claude; e o estado pela API (`/api/estado`) não cai mais com um computador que
+  tem uma conta de cada assistente: `conta` segue a do Claude, `conta_agy` é nova e cada conta traz o `provedor`. Uma
+  guarda nova exige que toda função que lê as contas ou a atribuição olhe o assistente ou diga por que vale para os dois.
+- No painel: o aviso de conta livre para o trabalho fora dos projetos não conta a do agy, e o projeto não oferece conta
+  do agy para marcar (a já marcada fica, para dar para desmarcar).
+
+### Para quem já usa
+
+- Migrações 0056 a 0060 (as do PR, renumeradas depois das da 0.23.1 e da 0.24.0; a 0059 do conselheiro por provedor;
+  a 0060 com o assistente nas trilhas, nos avisos e no estado pela API). Quem instalou o PR antes recebe as três de novo pelo nome novo, sem efeito: a 0056 é idempotente e a 0057
+  e a 0058 são reaplicáveis.
+
 ## 0.24.0 · 30/11/2026
 
 Oito melhorias numa versão: três avisos novos no painel (gasto à toa, uso estranho e resumo da semana), a atualização

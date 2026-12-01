@@ -81,12 +81,12 @@ uma instalação sem nuvem, com os mesmos limiares da configuração.
 A v2 decidia pelo agy dentro do agente porque a nuvem só conhecia o Claude: a atribuição era uma por
 computador, e o painel não tinha onde mostrar as contas do agy. A v3 leva o provedor à nuvem:
 
-1. **Banco (migração 0053).** `contas.provedor` ('claude' por padrão, 'agy' o outro) entra na unicidade —
+1. **Banco (migração 0056).** `contas.provedor` ('claude' por padrão, 'agy' o outro) entra na unicidade:
    (e-mail, provedor, organização): o mesmo e-mail existe nos dois provedores sem colidir nem sobrescrever
    o cofre um do outro. `atribuicao` ganha `provedor` e a chave vira (computador_id, provedor): um
    computador tem uma conta de cada provedor ao mesmo tempo. Cofre, posse, janelas e eventos não mudam:
    pendem da conta, e a conta já diz o provedor.
-2. **Decisão (migração 0054).** `decidir()` roda um passe por provedor (`rvz_decidir_passe`): candidatas,
+2. **Decisão (migração 0057).** `decidir()` roda um passe por provedor (`rvz_decidir_passe`): candidatas,
    socorro, escolha, conta do meio e cessão filtram pelo provedor, e os limiares são os globais de sempre.
    O que é conceito do Claude continua só dele dentro do passe do agy: a conta preferida do computador (a
    do agy se resolve pela prioridade das contas), a principal segura e as trilhas. `agente_limite` decide
@@ -137,7 +137,7 @@ Na v3, "Conectar conta" continuava só do Claude: a conta do agy nascia pelo ter
 importar`). A v4 fecha esse buraco reusando o fluxo de login do painel de ponta a ponta — as peças novas são
 só as do provedor:
 
-1. **Nuvem (migração 0055).** A fila `comandos` ganha quatro ações — `conectar_agy`, `entrar_de_novo_agy`,
+1. **Nuvem (migração 0058).** A fila `comandos` ganha quatro ações: `conectar_agy`, `entrar_de_novo_agy`,
    `codigo_login_agy`, `cancelar_login_agy` — e o `painel_comando` as valida como as do Claude (e-mail para
    abrir, `login_id` para código/cancelar). São ações novas, e não um campo "provedor" na ação de sempre,
    porque um agente sem a v4 tem de recusar o que não sabe fazer: ele nem aceita a ação na reserva.
@@ -171,7 +171,7 @@ só as do provedor:
    google.com e antigravity.google), não há janela anônima para mostrar, e a conta que prova o sucesso é a
    do provedor do pedido (o mesmo e-mail no outro provedor não prova nada). A demonstração simula o fluxo:
    `conectar_agy` cria a conta no provedor do agy e responde com o endereço do Google.
-6. **O que falta.** A implantação: migração 0055 na nuvem, painel novo, e o agente novo em cada computador
+6. **O que falta.** A implantação: migração 0058 na nuvem, painel novo, e o agente novo em cada computador
    que for abrir login do agy — um computador com o agente oficial (sem a v4) recebe o comando novo da fila
    e o recusa como ação desconhecida, sem efeito colateral.
 
