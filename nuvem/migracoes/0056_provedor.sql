@@ -1,5 +1,5 @@
--- Reveza AI · 0053 · o provedor da conta: Claude ou agy.
--- reaplicável: não (mexe em tabela). As funções por provedor vêm na 0054.
+-- Reveza AI · 0056 · o provedor da conta: Claude ou agy.
+-- reaplicável: não (mexe em tabela). As funções por provedor vêm na 0057.
 --
 -- Até aqui toda conta era do Claude Code, e a nuvem nem precisava dizer isso. O agy (o assistente do Google, que o
 -- agente já reveza localmente desde a v2 dele) entra como segundo provedor: a conta ganha a coluna `provedor`, e
@@ -26,3 +26,9 @@ alter table public.atribuicao add column if not exists provedor text not null de
 -- o mesmo nome deixa esta migração rodar de novo sem estragar nada se ela parar no meio.
 alter table public.atribuicao drop constraint if exists atribuicao_pkey;
 alter table public.atribuicao add primary key (computador_id, provedor);
+
+-- 3. (0.25.0, na revisão da junção) O que cada computador roda. Conta do agy só vai para computador que tem o agy:
+--    sem isto, o passe do agy dava conta do agy a todo computador ligado, inclusive ao que nem tem o agy (e ao agente
+--    de antes desta versão), que segurava a posse dela e a tirava de quem usa. O agente novo diz na busca
+--    (agente_ola, p_provedores); o de antes não diz, e o computador fica só com o Claude, como sempre foi.
+alter table public.computadores add column if not exists provedores text[] not null default '{claude}';

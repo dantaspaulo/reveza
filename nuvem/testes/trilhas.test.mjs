@@ -149,6 +149,24 @@ test("transbordo nenhum fica na da empresa mesmo cheia; escolhidas usa só a lis
   assert.equal(await trilha(b, pc, x), e, "a da lista, não a menos usada de fora dela");
 });
 
+test("0.25.0: a trilha (sessões do Claude) não pega conta do agy, nem marcada no projeto nem no transbordo", async () => {
+  const { b, admin, pc } = await cenario();
+  const x = await empresa(b, admin, "Alfa", { separar: true, transbordo: "qualquer" });
+  const a = await b.conta(pc, "a@exemplo.com", 100);
+  const g = await b.conta(pc, "g@exemplo.com", 1);
+  const h = await b.conta(pc, "h@exemplo.com", 2);
+  const e = await b.conta(pc, "e@exemplo.com", 40);
+  const c = await b.conta(pc, "c@exemplo.com", 5);
+  await b.sql("update public.contas set provedor = 'agy' where id = any($1::uuid[])", [[g, h]]);
+  await marcar(b, admin, a, [x]);
+  await marcar(b, admin, g, [x]);
+  await usar(b, pc, c);
+  await pedir(b, pc, [x]);
+  assert.equal(await trilha(b, pc, x), e, "a do Claude no transbordo, não a do agy (g marcada, h livre)");
+  const sombra = (await b.sql("select conta_id from public.rvz_candidatas_sombra($1, $2, null, true)", [pc.pc, x])).map((l) => l.conta_id);
+  assert.ok(!sombra.includes(g) && !sombra.includes(h), "o ensaio em sombra também não");
+});
+
 test("a mesma conta nunca fica numa trilha e numa principal, nem em duas trilhas; sem conta, um alerta por hora", async () => {
   const { b, admin, pc } = await cenario();
   const x = await empresa(b, admin, "Alfa", { separar: true });

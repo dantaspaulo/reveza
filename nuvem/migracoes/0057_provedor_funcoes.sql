@@ -1,5 +1,5 @@
--- Reveza AI · 0054 · as funções por provedor: a nuvem decide pelo Claude e pelo agy, sem um tocar no outro.
--- reaplicável: sim (só funções; a coluna e a chave são da 0053).
+-- Reveza AI · 0057 · as funções por provedor: a nuvem decide pelo Claude e pelo agy, sem um tocar no outro.
+-- reaplicável: sim (só funções; a coluna e a chave são da 0056).
 --
 -- O desenho: cada função que escolhia conta ganha o provedor da vez, com 'claude' de fábrica — quem chama como
 -- chamava (a preferida do painel, a remoção de conta, as trilhas) segue falando do Claude sem saber. A decidir
@@ -8,7 +8,7 @@
 -- globais da configuração, os mesmos para os dois. A preferida de um computador (computadores.conta_preferida)
 -- continua sendo a do Claude: a do agy se resolve pela prioridade das contas dele, sem coluna nova.
 --
--- Correções que a chave nova (0053) pede em funções fora da decisão, anotadas aqui porque sem elas duas linhas
+-- Correções que a chave nova (0056) pede em funções fora da decisão, anotadas aqui porque sem elas duas linhas
 -- de atribuição por computador quebrariam o que lia "a" linha do computador:
 -- - agente_sem_modelo e agente_segurar_principal (só do Claude) leem e gravam a linha do provedor 'claude';
 -- - rvz_rodar_sombra lia a conta principal por uma subconsulta escalar: com duas linhas ela estouraria;
@@ -135,7 +135,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
 $$;
 
 -- ------------------------------------------------------------------------------------------------ atribuir
--- O corpo da 0039, mais: a linha gravada é a do provedor da conta (a chave nova da 0053), e a conta que sai é a
+-- O corpo da 0039, mais: a linha gravada é a do provedor da conta (a chave nova da 0056), e a conta que sai é a
 -- dessa linha. Atribuir a conta do agy nunca toca a linha do Claude do mesmo computador, e vice-versa.
 create or replace function public.rvz_atribuir(p_pc uuid, p_conta uuid, p_motivo text) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
@@ -365,10 +365,18 @@ begin
                       then public.rvz_ceder_parada(p_pc, v_atual, v_quando, p_limite, p_provedor) else false end;
       if v_cedeu then
         v_trocas := v_trocas + 2;
+      -- 0.25.0: a espera de 1 h entre alertas é por provedor (a falta do agy não cala a do Claude), e o do agy diz o
+      -- provedor (o conselheiro de contas conta só as faltas do Claude). O do Claude segue igual ao de sempre.
       elsif v_cedeu is not null and not exists (select 1 from public.eventos where tipo = 'alerta' and dados ->> 'motivo' = 'sem_livre'
+                     and coalesce(dados ->> 'provedor', 'claude') = p_provedor
                      and em > now() - interval '1 hour') then
-        perform public.rvz_evento('alerta', 'Nenhuma conta livre para trocar.',
-                                  jsonb_build_object('motivo', 'sem_livre', 'computador', p_pc));
+        if p_provedor = 'claude' then
+          perform public.rvz_evento('alerta', 'Nenhuma conta livre para trocar.',
+                                    jsonb_build_object('motivo', 'sem_livre', 'computador', p_pc));
+        else
+          perform public.rvz_evento('alerta', 'Nenhuma conta livre do AGY para trocar.',
+                                    jsonb_build_object('motivo', 'sem_livre', 'computador', p_pc, 'provedor', p_provedor));
+        end if;
       end if;
     elsif p_limite or v_cheia or v_esperou then
       perform public.rvz_atribuir(p_pc, v_cand,
@@ -440,11 +448,17 @@ declare
   v_trocas int := 0;
 begin
   if p_pc is null then perform public.rvz_soltar_trilhas_paradas(); end if;
-  for pc in select c.id from public.computadores c
+  for pc in select c.id, c.provedores from public.computadores c
              where not c.revogado and c.visto_em > now() - interval '2 minutes' and (p_pc is null or c.id = p_pc)
              order by c.id
              for update loop
     foreach v_prov in array array['claude', 'agy'] loop
+      -- 0.25.0: o passe de um provedor que o computador não roda não dá conta; a que ele tinha sai (a posse de uso
+      -- vence sozinha: a busca só renova a das atribuídas), e fica livre para quem roda. O Claude roda sempre.
+      if v_prov <> 'claude' and not (v_prov = any(pc.provedores)) then
+        delete from public.atribuicao where computador_id = pc.id and provedor = v_prov;
+        continue;
+      end if;
       v_trocas := v_trocas + public.rvz_decidir_passe(pc.id, v_prov, p_limite_prov is not null and v_prov = p_limite_prov);
     end loop;
   end loop;
@@ -517,6 +531,10 @@ begin
   perform public.rvz_exigir_admin();
   if not exists (select 1 from public.computadores where id = p_computador and not revogado) then
     raise exception 'computador desconhecido';
+  end if;
+  -- 0.25.0: conta do agy só em computador que roda o agy (o passe tiraria dela na volta seguinte)
+  if v_prov <> 'claude' and not exists (select 1 from public.computadores where id = p_computador and v_prov = any(provedores)) then
+    return jsonb_build_object('ok', false, 'erro', 'este computador não tem o AGY');
   end if;
   if exists (select 1 from public.contas where id = p_conta and (pausada or precisa_login)) then
     return jsonb_build_object('ok', false, 'erro', 'conta pausada ou sem login');
@@ -747,8 +765,12 @@ end $$;
 -- devolve as duas atribuições — `atribuicao` segue sendo a do Claude, e a do agy vai em `atribuicao_agy`
 -- (agente de antes da v3 nem vê o campo novo; nuvem de antes da v3 não o manda, e o agente segue no ciclo local
 -- do agy). A adoção da conta que já estava no computador é a do Claude, como era: a do agy nasce pela decisão.
+-- 0.25.0: `p_provedores`, o que o computador roda (o agente novo manda; o de antes não, e nada muda). O Claude fica
+-- sempre; o agy só entra se vier; o que não se conhece não entra. A assinatura muda: a de 4 sai antes (sem isso as
+-- duas ficariam e a chamada de 4 nomes não saberia qual).
+drop function if exists public.agente_ola(text, jsonb, text, text);
 create or replace function public.agente_ola(p_versao text, p_diagnostico jsonb default null, p_conta_local text default null,
-                                             p_organizacao_id text default null)
+                                             p_organizacao_id text default null, p_provedores text[] default null)
 returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -761,7 +783,10 @@ declare
   v_org text := nullif(left(coalesce(p_organizacao_id, ''), 80), '');
 begin
   update public.computadores
-     set visto_em = now(), versao = left(p_versao, 40), diagnostico = coalesce(p_diagnostico, diagnostico)
+     set visto_em = now(), versao = left(p_versao, 40), diagnostico = coalesce(p_diagnostico, diagnostico),
+         provedores = case when p_provedores is null then provedores
+                           when 'agy' = any(p_provedores) then array['claude', 'agy']
+                           else array['claude'] end
    where id = v_pc;
   -- Renova só a posse de uso das contas atribuídas (a do Claude e a do agy); a de uma conta que saiu vence sozinha.
   update public.posse set expira_em = now() + interval '2 minutes'

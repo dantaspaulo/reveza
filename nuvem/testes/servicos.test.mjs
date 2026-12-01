@@ -64,3 +64,23 @@ test("API: leitura para membro, troca e config só para admin", async () => {
   const desconhecido = await b.usuario(null);
   await assert.rejects(b.rpc("servico", "api_estado", { p_user: desconhecido }), /sem acesso/);
 });
+
+test("API (0.25.0): o computador com uma conta de cada provedor não derruba o estado", async () => {
+  const b = await banco();
+  const pc = await b.computador();
+  const a = await b.conta(pc, "a@exemplo.com", 10);
+  const g = await b.conta(pc, "g@exemplo.com", 10);
+  await b.sql("update public.contas set provedor = 'agy' where id = $1", [g]);
+  for (const [provedor, conta] of [["claude", a], ["agy", g]]) {
+    await b.sql(
+      `insert into public.atribuicao (computador_id, provedor, conta_id, motivo, decidido_em) values ($1, $2, $3, 'teste', now())
+       on conflict (computador_id, provedor) do update set conta_id = excluded.conta_id`,
+      [pc.pc, provedor, conta],
+    );
+  }
+  const est = await b.rpc("servico", "api_estado", { p_user: await b.usuario("leitura") });
+  const eu = est.computadores.find((c) => c.id === pc.pc);
+  assert.equal(eu.conta, "a@exemplo.com", "a conta do computador continua a do Claude, como antes");
+  assert.equal(eu.conta_agy, "g@exemplo.com");
+  assert.deepEqual(est.contas.map((c) => [c.email, c.provedor]), [["a@exemplo.com", "claude"], ["g@exemplo.com", "agy"]]);
+});

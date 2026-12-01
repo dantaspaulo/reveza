@@ -172,6 +172,19 @@ test("folga acabando: não avisa com duas contas com folga, com uma só em ativi
   assert.match(ev.texto, /^Folga acabando: só um@exemplo\.com pode ter folga \(está sem leitura agora\)\./);
 });
 
+test("folga acabando (0.25.0): a folga é das contas do Claude; a do agy com folga não esconde a falta", async () => {
+  const { b } = await cenario();
+  const pc = await b.computador("mini");
+  await b.conta(pc, "um@exemplo.com", 20);
+  await b.conta(pc, "cheia@exemplo.com", 99);
+  const agy = await b.conta(pc, "agy@exemplo.com", 10);
+  await b.sql("update public.contas set provedor = 'agy' where id = $1", [agy]);
+  assert.equal(await vigiarFolga(b), 1, "sobra uma do Claude com folga; a do agy não conta");
+  const [ev] = await b.sql("select texto, dados from public.eventos where dados ->> 'motivo' = 'folga_acabando'");
+  assert.doesNotMatch(ev.texto, /agy@exemplo\.com/);
+  assert.equal(ev.dados.com_folga, 1);
+});
+
 test("o painel aceita a folga acabando num canal, e quem já avisava falta de conta livre ganha ela só na primeira vez", async () => {
   const b = await banco();
   const admin = { id: await b.usuario("admin"), aal: "aal2" };

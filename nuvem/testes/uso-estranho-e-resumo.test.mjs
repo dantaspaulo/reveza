@@ -55,6 +55,15 @@ test("N1: a conta sobe 15 pontos sem resposta do Reveza: um aviso com e-mail e p
   assert.match(a[0].texto, /Pode ser uso fora do Reveza/);
 });
 
+test("N10 (0.25.0): a conta do agy não gera aviso (as respostas dele não passam pelo Reveza)", async () => {
+  const { b, pc } = await cenario();
+  const conta = await b.conta(pc, "fora@exemplo.com", 20);
+  await b.sql("update public.contas set provedor = 'agy' where id = $1", [conta]);
+  await leituras(b, conta, SUBIDA);
+  await b.sql("select public.vigiar()");
+  assert.equal((await avisos(b)).length, 0);
+});
+
 test("N2: com resposta do Reveza na hora, na anterior ou na seguinte, nada", async () => {
   for (const horas of [-1, 0, 1]) {
     const { b, pc } = await cenario();

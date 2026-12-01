@@ -1,4 +1,4 @@
--- Reveza AI · 0055 · conectar conta do agy pelo painel: as ações do login dele na fila de comandos.
+-- Reveza AI · 0058 · conectar conta do agy pelo painel: as ações do login dele na fila de comandos.
 -- reaplicável: sim (restrição recriada e função com create or replace).
 --
 -- Até aqui a tela de conectar era só do Claude: o login do agy nascia no terminal (rodar o agy uma vez) e a

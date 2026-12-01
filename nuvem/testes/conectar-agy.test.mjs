@@ -1,5 +1,5 @@
-// Conectar conta do agy pelo painel (0055): as ações do login dele entram na mesma fila de comandos das do
-// Claude, com as mesmas validações — e a migração roda sobre um banco que parou na 0054, com comandos de
+// Conectar conta do agy pelo painel (0058): as ações do login dele entram na mesma fila de comandos das do
+// Claude, com as mesmas validações, e a migração roda sobre um banco que parou na 0057, com comandos de
 // verdade já na fila.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -61,8 +61,8 @@ test("as validações das ações do agy são as mesmas das do Claude", async ()
   );
 });
 
-test("a 0055 sobre um banco na 0054: a fila existente fica e as ações novas entram", async () => {
-  const b = await banco({ ate: "0054" });
+test("a 0058 sobre um banco na 0057: a fila existente fica e as ações novas entram", async () => {
+  const b = await banco({ ate: "0057" });
   const admin = { id: await b.usuario("admin", "admin@exemplo.com"), aal: "aal2" };
   const pc = await b.computador();
 
@@ -74,7 +74,7 @@ test("a 0055 sobre um banco na 0054: a fila existente fica e as ações novas en
     b.rpc(admin, "painel_comando", { p_computador: pc.pc, p_acao: "conectar_agy", p_corpo: { email: "nova@exemplo.com" } }),
   );
 
-  await b.migrarDe("0055");
+  await b.migrarDe("0058");
 
   const [cmd] = await b.sql("select acao, estado from public.comandos where id = $1", [antes.id]);
   assert.equal(cmd.acao, "conectar", "o comando que já estava na fila não mudou");
