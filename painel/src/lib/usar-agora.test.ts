@@ -55,6 +55,33 @@ describe("usar agora", () => {
     expect(bloqueioDaConta(conta("v", { pausada: true, janelas: semana.janelas }), agora)).toEqual({ motivo: "pausada" })
   })
 
+  it("a ocupação é dentro do provedor (v3): a atribuição do agy não ocupa a conta do Claude, nem o contrário", () => {
+    const pcAgy = (id: string, contaId: string | null, extra: Partial<Computador> = {}): Computador =>
+      ({
+        id,
+        nome: `PC ${id}`,
+        sistema: "macos",
+        revogado: false,
+        atribuicao: null,
+        atribuicaoAgy: contaId ? { contaId, motivo: "limiar", decididoEm: "2026-11-06T12:00:00.000Z" } : null,
+        ...extra,
+      }) as Computador
+    const agy = conta("g1", { provedor: "agy" })
+    const claude = conta("x")
+    // o mesmo computador com a conta do agy em uso e outra do Claude: cada uma olha a sua atribuição
+    const a = pcAgy("a", "g1", { atribuicao: { contaId: "x", motivo: "limiar", decididoEm: "2026-11-06T12:00:00.000Z" } })
+    const b = pcAgy("b", null)
+    const estado = { computadores: [a, b] }
+    expect(bloqueioUsar(agy, a, estado)).toEqual({ motivo: "jaUsa" })
+    expect(bloqueioUsar(agy, b, estado)).toEqual({ motivo: "ocupada", computador: "PC a" })
+    expect(bloqueioUsar(claude, a, estado)).toEqual({ motivo: "jaUsa" })
+    expect(bloqueioUsar(claude, b, estado)).toEqual({ motivo: "ocupada", computador: "PC a" })
+    // sem a atribuição do agy em ninguém, a conta do agy entra — a do Claude em uso não a segura
+    const soClaude = { computadores: [pc("a", "x"), pc("b", null)] }
+    expect(bloqueioUsar(agy, soClaude.computadores[0]!, soClaude)).toBe(null)
+    expect(podeUsarEmAlgum(agy, soClaude)).toBe(true)
+  })
+
   it("o botão aparece quando há algum computador em que a conta entra agora", () => {
     const so = { computadores: [pc("a", "x")] }
     expect(podeUsarEmAlgum(conta("x"), so), "o único computador já usa a conta").toBe(false)

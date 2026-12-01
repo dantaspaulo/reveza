@@ -3,7 +3,7 @@
 // regras da nuvem (painel_trocar_agora): pausada, sem login, esgotada, em uso em outro computador. Esgotada desde a
 // 0.16.0 (Paulo, 09/11/2026: "Contas esgotadas não podem ser usadas, o botão de usar agora nem deve ficar ativo").
 
-import { cheia } from "@/dados/derivados"
+import { atribuicaoDe, cheia, provedorDaConta } from "@/dados/derivados"
 import type { Computador, Conta, Instantaneo } from "@/dados/tipos"
 
 export type BloqueioUsar =
@@ -39,9 +39,11 @@ export function bloqueioUsar(
 ): BloqueioUsar | null {
   const daConta = bloqueioDaConta(conta, agora)
   if (daConta) return daConta
-  if (pc.atribuicao?.contaId === conta.id) return { motivo: "jaUsa" }
+  // a ocupação é dentro do provedor da conta (v3): a atribuição do outro provedor no mesmo computador não é ela
+  const provedor = provedorDaConta(conta)
+  if (atribuicaoDe(pc, provedor)?.contaId === conta.id) return { motivo: "jaUsa" }
   // como a nuvem: qualquer outro computador com a conta (o revogado perde a dele ao ser revogado)
-  const outro = estado.computadores.find((q) => q.id !== pc.id && q.atribuicao?.contaId === conta.id)
+  const outro = estado.computadores.find((q) => q.id !== pc.id && atribuicaoDe(q, provedor)?.contaId === conta.id)
   return outro ? { motivo: "ocupada", computador: outro.nome } : null
 }
 

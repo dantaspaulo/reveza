@@ -15,7 +15,7 @@ async function cenario({ auto = true, modo = "limiar" } = {}) {
 async function usar(b, pc, conta, motivo = "teste") {
   await b.sql(`insert into public.atribuicao (computador_id, conta_id, motivo, decidido_em)
                values ($1, $2, $3, now() - interval '1 hour')
-               on conflict (computador_id) do update set conta_id = excluded.conta_id, motivo = excluded.motivo,
+               on conflict (computador_id, provedor) do update set conta_id = excluded.conta_id, motivo = excluded.motivo,
                                                          decidido_em = excluded.decidido_em`, [pc.pc, conta, motivo]);
 }
 

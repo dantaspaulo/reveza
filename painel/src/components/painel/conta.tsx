@@ -12,7 +12,7 @@ import {
 } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
-import { janela, pctJanela, resetDe, type EstadoConta } from "@/dados/derivados"
+import { janela, pctJanela, provedorDaConta, resetDe, type EstadoConta } from "@/dados/derivados"
 import type { Conta } from "@/dados/tipos"
 import { useT } from "@/i18n"
 import { corConta } from "@/lib/cores"
@@ -51,6 +51,20 @@ export function NomeConta({
         ) : null}
       </span>
     </span>
+  )
+}
+
+/**
+ * O selo do assistente dono da conta (v3): o mesmo e-mail pode existir no Claude e no AGY, e o selo é o que diz
+ * qual das duas é esta linha. Só aparece onde a tela mistura os dois provedores.
+ */
+export function SeloProvedor({ conta, className }: { conta: Pick<Conta, "provedor">; className?: string }) {
+  const { t } = useT()
+  const provedor = provedorDaConta(conta)
+  return (
+    <Badge variant="outline" className={cn("h-4.5 px-1.5 text-[11px] font-semibold tracking-wide", className)}>
+      {t(`contas.provedor.${provedor}`)}
+    </Badge>
   )
 }
 

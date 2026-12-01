@@ -61,6 +61,10 @@ function receitas(b, ctx) {
       "insert into public.uso_janelas (conta_id, tipo, pct, fonte) values ($1, $2, 10, 'api') on conflict do nothing", [ctx.c, v]),
     "uso_janelas.fonte": async (v) => b.sql(
       "insert into public.uso_janelas (conta_id, tipo, pct, fonte) values ($1, 'seven_day', 10, $2)", [await conta(), v]),
+    "contas.provedor": (v) => b.sql("insert into public.contas (email, provedor) values ($1, $2)",
+      [`${Math.random().toString(36).slice(2, 10)}@exemplo.com`, v]),
+    "atribuicao.provedor": async (v) => b.sql(
+      "insert into public.atribuicao (computador_id, conta_id, motivo, provedor) values ($1, $2, 'teste', $3)", [ctx.A.pc, await conta(), v]),
     "empresas.transbordo": (v) => b.sql("insert into public.empresas (nome, transbordo) values ($1, $1)", [v]),
     "empresas.modo": (v) => b.sql("insert into public.empresas (nome, modo) values ($1, $2)", [`modo ${v}`, v]),
     "empresas.prioridade": (v) => b.sql("insert into public.empresas (nome, prioridade) values ($1, $2)", [`prioridade ${v}`, v]),

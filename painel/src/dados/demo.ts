@@ -7,7 +7,7 @@ import { codigoDeAcesso } from "@/lib/ligacao"
 import { proximaCorLivre } from "@/lib/cores"
 import { versao as versaoDoInstalador } from "@/lib/instalador"
 import { localizarDemo } from "./demo-idioma"
-import { cheia, compararVersao, FORMATO_MODELO, normalizarModelo } from "./derivados"
+import { cheia, compararVersao, FORMATO_MODELO, normalizarModelo, provedorDaConta } from "./derivados"
 import { rotuloDestino } from "./rotulos"
 import type { CicloConta, RespostaConselho } from "@/lib/conselho"
 import {
@@ -46,6 +46,7 @@ import type {
   Papel,
   PontoHistorico,
   PrioridadeProjeto,
+  Provedor,
   RegistroAuditoria,
   RegraPasta,
   SessaoAberta,
@@ -85,9 +86,12 @@ export const PRECOS: Record<string, [number, number, number, number]> = {
 interface ModeloConta {
   id: string
   email: string
-  organizacao: string
-  plano: string
+  /** A conta do agy não tem organização nem plano (é a conta Google dela): null nos dois. */
+  organizacao: string | null
+  plano: string | null
   nivel: string | null
+  /** Sem o campo, é do Claude; "agy" é a conta do Antigravity do mesmo (ou de outro) e-mail. */
+  provedor?: Provedor
   cor: number
   prioridade: number
   reserva?: boolean
@@ -179,6 +183,37 @@ const MODELO_CONTAS: ModeloConta[] = [
     reset5Min: 0,
     reset7Min: 5 * 1440 + 90,
     conectadaDias: 12,
+  },
+  // v3: a conta do agy com o MESMO e-mail da conta-trabalho do Claude — as duas convivem, cada uma no seu provedor
+  {
+    id: "conta-agy-trabalho",
+    email: "trabalho@exemplo.com",
+    organizacao: null,
+    plano: null,
+    nivel: null,
+    provedor: "agy",
+    cor: 5,
+    prioridade: 15,
+    p5: 31,
+    p7: 47,
+    reset5Min: 170,
+    reset7Min: 2 * 1440 + 600,
+    conectadaDias: 9,
+  },
+  {
+    id: "conta-agy-livre",
+    email: "antigravity@exemplo.com",
+    organizacao: null,
+    plano: null,
+    nivel: null,
+    provedor: "agy",
+    cor: 6,
+    prioridade: 60,
+    p5: 5,
+    p7: 22,
+    reset5Min: 0,
+    reset7Min: 4 * 1440 + 300,
+    conectadaDias: 5,
   },
 ]
 
@@ -398,10 +433,13 @@ export function gerarDemo(agora: Date, semente = 7, versao = versaoDemo()): Dado
         ? { computadorId: "pc-notebook", motivo: "uso" as const, expiraEm: iso(t0 + 2 * MIN) }
         : m.id === "conta-pessoal"
           ? { computadorId: "pc-desktop", motivo: "uso" as const, expiraEm: iso(t0 + 2 * MIN) }
-          : null
+          : m.id === "conta-agy-trabalho"
+            ? { computadorId: "pc-desktop", motivo: "uso" as const, expiraEm: iso(t0 + 2 * MIN) }
+            : null
     return {
       id: m.id,
       email: m.email,
+      provedor: m.provedor ?? "claude",
       organizacao: m.organizacao,
       plano: m.plano,
       nivel: m.nivel,
@@ -463,6 +501,8 @@ export function gerarDemo(agora: Date, semente = 7, versao = versaoDemo()): Dado
   }
   for (const m of MODELO_CONTAS) {
     if (m.p7 === null) continue
+    // o histórico da demonstração nasce do uso em tokens, que é só do Claude: a conta do agy fica sem pontos
+    if (m.provedor === "agy") continue
     const reset7 = t0 + m.reset7Min * MIN
     const inicio7 = reset7 - 7 * DIA
     const total7 = acumulado(m.id, inicio7, t0)
@@ -543,6 +583,7 @@ export function gerarDemo(agora: Date, semente = 7, versao = versaoDemo()): Dado
       criadoEm: iso(t0 - 41 * DIA),
       diagnostico: diagnostico(versao, 180, false, "2.1.301"),
       atribuicao: { contaId: "conta-trabalho", motivo: "limite", decididoEm: iso(t0 - 2 * H - 4 * MIN) },
+      atribuicaoAgy: null,
       contaPreferidaId: "conta-trabalho",
       nomeDoPainel: false,
       enxugar: true,
@@ -557,6 +598,8 @@ export function gerarDemo(agora: Date, semente = 7, versao = versaoDemo()): Dado
       criadoEm: iso(t0 - 12 * DIA),
       diagnostico: diagnostico(anterior ?? versao, 420, anterior !== null, "2.1.293"),
       atribuicao: { contaId: "conta-pessoal", motivo: "rodizio", decididoEm: iso(t0 - 6 * H - 11 * MIN) },
+      // o Desktop roda os dois assistentes: a conta do agy dele é a do mesmo e-mail da conta-trabalho do Claude
+      atribuicaoAgy: { contaId: "conta-agy-trabalho", motivo: "limiar", decididoEm: iso(t0 - 3 * H - 40 * MIN) },
       contaPreferidaId: null,
       nomeDoPainel: false,
       enxugar: false,
@@ -922,6 +965,16 @@ export class FonteDemo implements Fonte {
     return c
   }
 
+  /** A atribuição do provedor da conta neste computador (v3): cada provedor tem a sua, e uma não mexe na outra. */
+  private atribuicaoDo(pc: Computador, conta: Conta) {
+    return provedorDaConta(conta) === "agy" ? (pc.atribuicaoAgy ?? null) : pc.atribuicao
+  }
+
+  private porAtribuicaoDo(pc: Computador, conta: Conta, atribuicao: Computador["atribuicao"]) {
+    if (provedorDaConta(conta) === "agy") pc.atribuicaoAgy = atribuicao
+    else pc.atribuicao = atribuicao
+  }
+
   async carregar(): Promise<Instantaneo> {
     this.purgarSaindo()
     const copia = this.l(structuredClone(this.d))
@@ -1208,14 +1261,15 @@ export class FonteDemo implements Fonte {
       if (destino.precisaLogin) throw new ErroPainel("conta_precisa_login")
       // como na nuvem: conta pausada não entra à mão (o decidir a tiraria de uso em seguida)
       if (destino.pausada) throw new ErroPainel("conta_pausada")
-      const de = pc.atribuicao?.contaId ?? null
+      // como na nuvem (0054): a troca é na atribuição do provedor da conta; a do outro provedor nem é lida
+      const de = this.atribuicaoDo(pc, destino)?.contaId ?? null
       if (de) {
         const antiga = this.d.contas.find((c) => c.id === de)
         if (antiga) antiga.posse = null
       }
       const agora = this.agora()
       destino.posse = { computadorId, motivo: "uso", expiraEm: new Date(agora.getTime() + 2 * MIN).toISOString() }
-      pc.atribuicao = { contaId, motivo: "manual", decididoEm: agora.toISOString() }
+      this.porAtribuicaoDo(pc, destino, { contaId, motivo: "manual", decididoEm: agora.toISOString() })
       this.evento("troca", "troca", { computador: computadorId, de, para: contaId, motivo: "manual" })
       this.auditar("trocar", `${pc.nome} → ${destino.email}`)
     })
@@ -1226,16 +1280,18 @@ export class FonteDemo implements Fonte {
       const c = this.conta(id)
       if (c.saiEm) return
       const agora = this.agora()
-      const pc = this.d.computadores.find((q) => !q.revogado && q.atribuicao?.contaId === id)
+      const pc = this.d.computadores.find((q) => !q.revogado && this.atribuicaoDo(q, c)?.contaId === id)
       if (pc) {
-        // como na nuvem (0031): o computador que estava nela vai antes para a com mais folga; sem outra, a conta fica
+        // como na nuvem (0031): o computador que estava nela vai antes para a com mais folga; sem outra, a conta fica.
+        // A substituta é do mesmo provedor: a atribuição que abre é a dele (v3)
         const livres = this.d.contas.filter(
           (x) =>
             x.id !== id &&
+            provedorDaConta(x) === provedorDaConta(c) &&
             !x.pausada &&
             !x.precisaLogin &&
             !(x.posse && x.posse.computadorId !== pc.id) &&
-            !this.d.computadores.some((q) => q.id !== pc.id && q.atribuicao?.contaId === x.id) &&
+            !this.d.computadores.some((q) => q.id !== pc.id && this.atribuicaoDo(q, x)?.contaId === x.id) &&
             (cheia(x, agora) ?? 0) < 100
         )
         const outra = livres.sort((a, b) => Number(a.reserva) - Number(b.reserva) || (cheia(a, agora) ?? 0) - (cheia(b, agora) ?? 0))[0]
@@ -1243,7 +1299,7 @@ export class FonteDemo implements Fonte {
         const motivo = "a conta em uso foi removida"
         c.posse = null
         outra.posse = { computadorId: pc.id, motivo: "uso", expiraEm: new Date(agora.getTime() + 2 * MIN).toISOString() }
-        pc.atribuicao = { contaId: outra.id, motivo, decididoEm: agora.toISOString() }
+        this.porAtribuicaoDo(pc, outra, { contaId: outra.id, motivo, decididoEm: agora.toISOString() })
         this.evento("troca", "troca", { computador: pc.id, de: id, para: outra.id, motivo })
       }
       // como na nuvem (0032): pausada, ela sai de vez depois do prazo; até lá dá para desfazer
@@ -1272,7 +1328,7 @@ export class FonteDemo implements Fonte {
   private purgarSaindo() {
     const agora = this.agora().getTime()
     for (const c of this.d.contas.filter((x) => x.saiEm && new Date(x.saiEm).getTime() <= agora)) {
-      if (this.d.computadores.some((q) => !q.revogado && q.atribuicao?.contaId === c.id)) continue
+      if (this.d.computadores.some((q) => !q.revogado && this.atribuicaoDo(q, c)?.contaId === c.id)) continue
       for (const q of this.d.computadores) if (q.contaPreferidaId === c.id) q.contaPreferidaId = null
       this.d.contas = this.d.contas.filter((x) => x.id !== c.id)
       this.pausadaAntes.delete(c.id)
@@ -1430,13 +1486,17 @@ export class FonteDemo implements Fonte {
           this.emitir()
         }, 4000)
       }
-      if (acao === "entrar_de_novo" || acao === "conectar") {
+      if (acao === "entrar_de_novo" || acao === "conectar" || acao === "entrar_de_novo_agy" || acao === "conectar_agy") {
+        // v4: o login do agy simulado — a conta que nasce/prova é a do provedor da ação (o mesmo e-mail
+        // existe nos dois), e a resposta traz o endereço do login do Google, sem janela anônima
+        const agy = acao.endsWith("_agy")
         const email = String(corpo.email ?? "").toLowerCase()
-        let c = this.d.contas.find((x) => x.email === email)
-        if (!c && acao === "conectar" && email) {
+        let c = this.d.contas.find((x) => x.email === email && provedorDaConta(x) === (agy ? "agy" : "claude"))
+        if (!c && (acao === "conectar" || acao === "conectar_agy") && email) {
           c = {
             id: idAleatorio("conta"),
             email,
+            provedor: agy ? "agy" : "claude",
             organizacao: null,
             plano: "pro",
             nivel: null,
@@ -1471,6 +1531,14 @@ export class FonteDemo implements Fonte {
           c.lidoEm = this.agora().toISOString()
           c.fonte = "api"
           this.evento("conexao", "login", { conta: c.id, computador: computadorId })
+        }
+        cmd.resposta = {
+          ok: true,
+          login_id: `login-demo-${cmd.id}`,
+          url: agy
+            ? "https://accounts.google.com/o/oauth2/auth?client_id=demo&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback"
+            : "https://claude.ai/oauth/authorize?code=true&client_id=demo",
+          ...(agy ? {} : { janela: { navegador: "Chrome", aberto: true, privado: true } }),
         }
       }
       cmd.resposta ??= { ok: true }
@@ -1795,6 +1863,7 @@ export class FonteDemo implements Fonte {
       pc.contaPreferidaId = null
       for (const c of this.d.contas) if (c.posse?.computadorId === id) c.posse = null
       pc.atribuicao = null
+      pc.atribuicaoAgy = null
       this.evento("info", "computador revogado", { computador: id, motivo: "revogado" })
       this.auditar("revogar_computador", pc.nome)
     })

@@ -36,7 +36,7 @@ import { UsoPorEmpresa } from "@/secoes/uso-empresas"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useAgora, useConsulta, useDados, useEstado } from "@/dados/contexto"
-import { cheia, p5, p7 } from "@/dados/derivados"
+import { cheia, p5, p7, provedorDaConta } from "@/dados/derivados"
 import type { Instantaneo, LinhaUso, SessaoUso } from "@/dados/tipos"
 import { useT } from "@/i18n"
 import { COR_OUTRAS, corConta, juntasPorWorkspace, seriesPorConta } from "@/lib/cores"
@@ -197,6 +197,13 @@ export default function Uso() {
           </ToggleGroup>
         </div>
       </div>
+
+      {estado.contas.some((c) => provedorDaConta(c) === "agy") ? (
+        <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+          <InfoIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
+          <span>{t("uso.soClaude")}</span>
+        </p>
+      ) : null}
 
       <Numeros uso={uso.dados} sessoes={sessoes.dados} dias={dias.length} de={intervalo.de} cotacao={cotacao} />
 
@@ -824,7 +831,9 @@ function PrevisaoEsgotar({
           <Skeleton className="h-48 w-full" />
         ) : (
           <ul className="divide-y">
-            {estado.contas.map((c) => {
+            {estado.contas
+              .filter((c) => provedorDaConta(c) === "claude")
+              .map((c) => {
               const prev = previsoes.get(c.id)
               const v = cheia(c, agora)
               const esgotada = v !== null && v >= 100

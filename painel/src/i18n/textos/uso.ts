@@ -5,6 +5,8 @@ export default secao({
     uso: {
       descricao:
         "Custo equivalente, tokens, sessões e agentes, por conta, modelo, projeto e computador. Vem das transcrições de cada computador, agregado por hora.",
+      soClaude:
+        "Estes números são só das contas do assistente: eles vêm das transcrições dele em cada computador. As contas do AGY não entram aqui — o consumo delas (as janelas de 5 horas e da semana) está na tela Contas.",
       periodo: "Período",
       dias: "{n} dias",
       metrica: "Medida",
@@ -154,6 +156,8 @@ export default secao({
     uso: {
       descricao:
         "Equivalent cost, tokens, sessions and agents, by account, model, project and computer. It comes from each computer's transcripts, aggregated by hour.",
+      soClaude:
+        "These numbers cover the assistant's accounts only: they come from its transcripts on each computer. AGY accounts are not included here — their usage (the 5-hour and weekly windows) is on the Accounts screen.",
       periodo: "Period",
       dias: "{n} days",
       metrica: "Measure",

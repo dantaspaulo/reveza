@@ -44,7 +44,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { useAcao, useAgora, useDados, useEstado, usePermissao } from "@/dados/contexto"
-import { compararVersao, estadoComputador, estadoConta, p5, p7, versaoMaisNova } from "@/dados/derivados"
+import { compararVersao, estadoComputador, estadoConta, p5, p7, provedorDaConta, versaoMaisNova } from "@/dados/derivados"
 import type { Computador, EstadoLigacao, FaseLigacao, Instantaneo } from "@/dados/tipos"
 import { useDialogo } from "@/hooks/use-dialogo"
 import { useT } from "@/i18n"
@@ -342,7 +342,9 @@ function ContaPreferida({ pc, estado }: { pc: Computador; estado: Instantaneo })
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={SEM_PREFERIDA}>{t("computadores.preferida.nenhuma")}</SelectItem>
-          {estado.contas.map((c) => {
+          {estado.contas
+            .filter((c) => provedorDaConta(c) === "claude")
+            .map((c) => {
             const outro = dono(c.id)
             return (
               <SelectItem key={c.id} value={c.id} disabled={!!outro}>
@@ -464,7 +466,8 @@ function DialogoTrocar({ pc, aberto, aoFechar }: { pc: Computador; aberto: boole
   const acao = useAcao()
   const [escolha, setEscolha] = React.useState("")
   const [enviando, setEnviando] = React.useState(false)
-  const opcoes = estado.contas.filter((c) => c.id !== pc.atribuicao?.contaId)
+  // esta troca é a da conta do Claude do computador; a do agy se troca pela tela Contas ("Usar agora" dela)
+  const opcoes = estado.contas.filter((c) => provedorDaConta(c) === "claude" && c.id !== pc.atribuicao?.contaId)
   const ocupada = (id: string) =>
     estado.computadores.some((x) => x.id !== pc.id && !x.revogado && x.atribuicao?.contaId === id)
   return (

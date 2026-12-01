@@ -4,6 +4,7 @@
 import * as fs from "node:fs";
 import { gravarJson, lerJson, clonar } from "./util/arquivos.js";
 import type { Janela, Perfil } from "./anthropic.js";
+import { PROVEDOR_PADRAO, type Provedor } from "./credenciais/blob.js";
 import type { EmpresaSeparada, RegraEmpresa } from "./nuvem/tipos.js";
 
 export type Fonte = "sessao" | "api" | null;
@@ -20,6 +21,11 @@ export interface ContaLocal {
   tier: string | null;
   /** ~/.reveza/contas/<id>: o CLAUDE_CONFIG_DIR da conta. */
   pasta: string;
+  /**
+   * Qual assistente usa esta conta ("claude" ou "agy"). Campo novo: conta gravada sem ele é do Claude — ler sempre
+   * por `provedorDe`, nunca direto, para o estado antigo seguir valendo sem migração.
+   */
+  provedor?: Provedor;
   pausada: boolean;
   precisaLogin: boolean;
   conectadaEm: number;
@@ -123,6 +129,19 @@ export interface EstadoLocal {
   proxima: string | null;
   versao: number;
   trocadaEm: number;
+  /**
+   * A conta em uso do agy (v2): o segundo provedor tem a ativa dele, separada da do Claude (o campo `ativa` de
+   * sempre). Estado de antes da v2 não tem estes campos: valem null/0, e a do Claude segue em `ativa`/`versao`/
+   * `trocadaEm`/`proxima`, sem migração. Só o Trocador do agy lê e grava daqui (pelos acessores dele).
+   */
+  ativaAgy?: string | null;
+  proximaAgy?: string | null;
+  versaoAgy?: number;
+  trocadaEmAgy?: number;
+  /** O próximo rodízio do agy (o do Claude segue em `proximoRodizioEm`). */
+  proximoRodizioAgyEm?: number | null;
+  /** Linha do tempo de qual conta do agy estava em uso: [desde, id] (a do Claude segue em `linhaContas`). */
+  linhaAgy?: [number, string][];
   contas: Record<string, ContaLocal>;
   eventos: Evento[];
   fila: ItemFila[];
@@ -132,7 +151,13 @@ export interface EstadoLocal {
   historico: Record<string, PontoHistorico[]>;
   /** Linha do tempo de qual conta estava em uso: [desde, id]. É ela que diz de quem foi cada resposta. */
   linhaContas: [number, string][];
-  nuvem: { computadorId: string | null; atribuicaoVersao: number; atribuicaoConta: string | null };
+  nuvem: {
+    computadorId: string | null;
+    atribuicaoVersao: number;
+    atribuicaoConta: string | null;
+    /** A atribuição do agy vinda da nuvem (v3, 0054). Estado de antes não tem: vale null, e o ciclo do agy decide local. */
+    atribuicaoContaAgy?: string | null;
+  };
   /** O autoCompactWindow que o agente deixou no settings.json do Claude Code (null: nada dele lá). */
   resumoEscrito?: number | null;
   /** O "model" que o agente deixou no settings.json (null: nada dele lá). */
@@ -248,7 +273,7 @@ export function estadoInicial(): EstadoLocal {
     proximoRodizioEm: null,
     historico: {},
     linhaContas: [],
-    nuvem: { computadorId: null, atribuicaoVersao: 0, atribuicaoConta: null },
+    nuvem: { computadorId: null, atribuicaoVersao: 0, atribuicaoConta: null, atribuicaoContaAgy: null },
   };
 }
 
@@ -325,7 +350,12 @@ export function salvarEstado(caminho: string, estado: EstadoLocal): void {
   gravarJson(caminho, estado);
 }
 
-export function novaConta(id: string, perfil: Perfil, pasta: string, agora: number): ContaLocal {
+/** O provedor de uma conta, com a leitura retrocompatível: sem o campo (estado de antes do agy), é o Claude. */
+export function provedorDe(c: Pick<ContaLocal, "provedor"> | null | undefined): Provedor {
+  return c?.provedor === "agy" ? "agy" : PROVEDOR_PADRAO;
+}
+
+export function novaConta(id: string, perfil: Perfil, pasta: string, agora: number, provedor: Provedor = PROVEDOR_PADRAO): ContaLocal {
   return {
     id,
     contaId: null,
@@ -336,6 +366,8 @@ export function novaConta(id: string, perfil: Perfil, pasta: string, agora: numb
     plano: null,
     tier: perfil.tier,
     pasta,
+    // só o agy grava o campo: a conta do Claude fica exatamente como sempre ficou no estado
+    ...(provedor === "agy" ? { provedor } : {}),
     pausada: false,
     precisaLogin: false,
     conectadaEm: agora,

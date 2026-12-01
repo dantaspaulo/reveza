@@ -461,6 +461,8 @@ function paraConta(l: Linha, janelas: Linha[], posse: Linha | undefined, validad
   return {
     id: String(l.id),
     email: String(l.email),
+    // a coluna provedor (0053) só existe depois de a nuvem se atualizar; sem ela, a conta é do Claude
+    provedor: l.provedor === "agy" ? "agy" : "claude",
     organizacao: texto(l.organizacao),
     plano: texto(l.plano),
     nivel: texto(l.nivel),
@@ -592,7 +594,8 @@ export class FonteSupabase implements Fonte {
           .select("*")
           .order("criado_em")
       ),
-      sel(sb.from("atribuicao").select("computador_id,conta_id,motivo,decidido_em")),
+      // "*": a coluna provedor (0053) só existe depois de a nuvem se atualizar; nuvem antiga não derruba a tela
+      sel(sb.from("atribuicao").select("*")),
       sel(sb.from("config").select("chave,valor")),
       sel(sb.from("eventos").select("id,em,tipo,texto,dados").order("em", { ascending: false }).limit(100)),
       sel(sb.from("membros").select("user_id,papel,nome,criado_em").in("papel", ["admin", "leitura"])),
@@ -671,7 +674,15 @@ export class FonteSupabase implements Fonte {
         )
       ),
       computadores: computadores.map((c): Computador => {
-        const a = atribs.find((x) => x.computador_id === c.id)
+        // desde a v3 há uma linha de atribuição por provedor: a do Claude é a de sempre (linha sem provedor, numa
+        // nuvem de antes da 0053, é a do Claude) e a do agy vive ao lado, sem tocar nela
+        const daLinha = (x: (typeof atribs)[number]): Computador["atribuicao"] => ({
+          contaId: texto(x.conta_id),
+          motivo: String(x.motivo),
+          decididoEm: String(x.decidido_em),
+        })
+        const a = atribs.find((x) => x.computador_id === c.id && x.provedor !== "agy")
+        const aAgy = atribs.find((x) => x.computador_id === c.id && x.provedor === "agy")
         return {
           id: String(c.id),
           nome: String(c.nome),
@@ -681,9 +692,8 @@ export class FonteSupabase implements Fonte {
           revogado: Boolean(c.revogado),
           criadoEm: String(c.criado_em),
           diagnostico: paraDiagnostico(c.diagnostico, String(c.versao)),
-          atribuicao: a
-            ? { contaId: texto(a.conta_id), motivo: String(a.motivo), decididoEm: String(a.decidido_em) }
-            : null,
+          atribuicao: a ? daLinha(a) : null,
+          atribuicaoAgy: aAgy ? daLinha(aAgy) : null,
           contaPreferidaId: texto(c.conta_preferida),
           enxugar: c.enxugar === true,
           nomeDoPainel: c.nome_do_painel === true,

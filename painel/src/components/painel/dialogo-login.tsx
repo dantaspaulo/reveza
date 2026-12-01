@@ -2,6 +2,11 @@
 // (comando "conectar" ou "entrar_de_novo" com o e-mail), numa janela anônima do navegador dele, e termina sozinho quando
 // a pessoa entra na conta. O endereço que o painel mostra é para outro aparelho: lá a página dá um código, que vai por
 // "codigo_login".
+//
+// Desde a v4 vale para os dois provedores: o do assistente (as ações de sempre) e o do AGY (ações com _agy, 0055).
+// O fluxo é o mesmo na tela — endereço, código, estados — mas o endereço do agy é o do login do Google, o
+// computador não abre janela anônima para ele (quem abre o navegador é o próprio agy, quando há um) e a conta
+// que confirma o sucesso é a do provedor escolhido: o mesmo e-mail existe nos dois, e um não prova o outro.
 
 import * as React from "react"
 import { CheckCircle2Icon, ExternalLinkIcon, Loader2Icon, XCircleIcon } from "lucide-react"
@@ -20,10 +25,11 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { BotaoCopiar } from "@/components/painel/copiar"
 import { useAcao, useAgora, useDados, useEstado } from "@/dados/contexto"
-import { estadoComputador } from "@/dados/derivados"
-import type { Comando, Conta } from "@/dados/tipos"
+import { estadoComputador, provedorDaConta } from "@/dados/derivados"
+import type { AcaoComando, Comando, Conta, Provedor } from "@/dados/tipos"
 import { useT } from "@/i18n"
 
 /** Os domínios do login oficial. O Claude Code 2.1.29x passou a abrir o login em claude.com (antes, claude.ai): sem ele
@@ -32,11 +38,23 @@ const DOMINIOS_DO_LOGIN = ["claude.ai", "claude.com", "anthropic.com"]
 
 /** Só abre endereço do login oficial: quem manda a resposta é um computador, e o painel não abre link qualquer. */
 export function urlDeLogin(v: unknown): string | null {
+  return urlDeLoginNosDominios(v, DOMINIOS_DO_LOGIN)
+}
+
+/** Os domínios do login do agy: a autorização é a do Google (accounts.google.com) e a página do código é a do
+ * próprio Antigravity (antigravity.google/oauth-callback). */
+const DOMINIOS_DO_LOGIN_AGY = ["google.com", "antigravity.google"]
+
+export function urlDeLoginAgy(v: unknown): string | null {
+  return urlDeLoginNosDominios(v, DOMINIOS_DO_LOGIN_AGY)
+}
+
+function urlDeLoginNosDominios(v: unknown, dominios: string[]): string | null {
   if (typeof v !== "string") return null
   try {
     const u = new URL(v)
     const host = u.hostname.toLowerCase()
-    const oficial = DOMINIOS_DO_LOGIN.some((d) => host === d || host.endsWith(`.${d}`))
+    const oficial = dominios.some((d) => host === d || host.endsWith(`.${d}`))
     return u.protocol === "https:" && !u.username && !u.password && !u.port && oficial ? u.toString() : null
   } catch {
     return null
@@ -133,6 +151,10 @@ export function DialogoLogin({
   const [cmdId, setCmdId] = React.useState<number | null>(null)
   const [codigo, setCodigo] = React.useState("")
   const [enviando, setEnviando] = React.useState(false)
+  // Conta nova: a pessoa escolhe o provedor. Entrar de novo: o provedor é o da conta, sem escolha.
+  const [provedorSel, setProvedorSel] = React.useState<Provedor>("claude")
+  const provedor: Provedor = conta ? provedorDaConta(conta) : provedorSel
+  const agy = provedor === "agy"
   const cmd = useComando(cmdId)
   // o último código mandado: a resposta do login aparece embaixo do campo (antes, só um "enviado" que sumia)
   const [cmdCodigoId, setCmdCodigoId] = React.useState<number | null>(null)
@@ -140,21 +162,27 @@ export function DialogoLogin({
   const [doEmail, setDoEmail] = React.useState(false)
   // A resposta do "conectar" traz o login aberto no computador: o id (para mandar o código) e o endereço oficial.
   const loginId = typeof cmd?.resposta?.login_id === "string" ? cmd.resposta.login_id : null
-  const url = urlDeLogin(cmd?.resposta?.url)
-  const janela = janelaDoLogin(cmd?.resposta?.janela)
+  const url = agy ? urlDeLoginAgy(cmd?.resposta?.url) : urlDeLogin(cmd?.resposta?.url)
+  const janela = agy ? null : janelaDoLogin(cmd?.resposta?.janela)
   const nomePc = estado.computadores.find((c) => c.id === pc)?.nome ?? ""
   // Conectada de verdade: a conta nova apareceu, ou a que pedia login deixou de pedir (comparando com o pedido).
+  // A conta que prova é a do provedor do pedido: o mesmo e-mail no outro provedor não prova nada.
   const [antes, setAntes] = React.useState<{ existia: boolean; precisava: boolean } | null>(null)
-  const alvo = estado.contas.find((c) => c.email === email.trim().toLowerCase())
+  const alvo = estado.contas.find((c) => c.email === email.trim().toLowerCase() && provedorDaConta(c) === provedor)
   const conectada = !!cmdId && !!antes && !!alvo && !alvo.precisaLogin && (antes.existia ? antes.precisava : true)
 
   const pedir = async () => {
-    const atual = estado.contas.find((c) => c.email === email.trim().toLowerCase())
+    const atual = estado.contas.find((c) => c.email === email.trim().toLowerCase() && provedorDaConta(c) === provedor)
     setAntes({ existia: !!atual, precisava: !!atual?.precisaLogin })
     setEnviando(true)
-    const [ok, c] = await acao(() =>
-      fonte.comando(pc, conta ? "entrar_de_novo" : "conectar", { email: email.trim().toLowerCase() })
-    )
+    const acaoConectar: AcaoComando = conta
+      ? agy
+        ? "entrar_de_novo_agy"
+        : "entrar_de_novo"
+      : agy
+        ? "conectar_agy"
+        : "conectar"
+    const [ok, c] = await acao(() => fonte.comando(pc, acaoConectar, { email: email.trim().toLowerCase() }))
     setEnviando(false)
     if (ok) setCmdId(c.id)
   }
@@ -167,7 +195,7 @@ export function DialogoLogin({
           <DialogTitle>
             {conta ? t("contas.login.tituloEntrar", { conta: conta.email }) : t("contas.login.tituloConectar")}
           </DialogTitle>
-          <DialogDescription>{t("contas.login.descricao")}</DialogDescription>
+          <DialogDescription>{agy ? t("contas.login.descricaoAgy") : t("contas.login.descricao")}</DialogDescription>
         </DialogHeader>
         {!cmdId ? (
           <form
@@ -178,6 +206,22 @@ export function DialogoLogin({
             }}
           >
             <FieldGroup>
+              {!conta ? (
+                <Field>
+                  <FieldLabel>{t("contas.login.provedor")}</FieldLabel>
+                  <ToggleGroup
+                    type="single"
+                    variant="outline"
+                    size="sm"
+                    value={provedorSel}
+                    onValueChange={(v) => v && setProvedorSel(v as Provedor)}
+                    className="self-start"
+                  >
+                    <ToggleGroupItem value="claude">{t("contas.provedor.claude")}</ToggleGroupItem>
+                    <ToggleGroupItem value="agy">{t("contas.provedor.agy")}</ToggleGroupItem>
+                  </ToggleGroup>
+                </Field>
+              ) : null}
               <Field>
                 <FieldLabel htmlFor="login-email">{t("contas.login.email")}</FieldLabel>
                 <Input
@@ -249,23 +293,28 @@ export function DialogoLogin({
               </div>
             ) : null}
             {estadoCmd === "feito" && !url && !conectada ? (
-              <p className="text-sm text-muted-foreground">{t("contas.login.semEndereco", { email: email.trim().toLowerCase() })}</p>
+              <p className="text-sm text-muted-foreground">
+                {t(agy ? "contas.login.semEnderecoAgy" : "contas.login.semEndereco", { email: email.trim().toLowerCase() })}
+              </p>
             ) : null}
             {estadoCmd === "feito" && !conectada ? (
-              <p className="text-xs text-muted-foreground">{t("contas.login.terminal", { email: email.trim().toLowerCase() })}</p>
+              <p className="text-xs text-muted-foreground">
+                {t(agy ? "contas.login.terminalAgy" : "contas.login.terminal", { email: email.trim().toLowerCase() })}
+              </p>
             ) : null}
             {estadoCmd === "feito" && loginId && !conectada ? (
               <form
                 className="flex flex-col gap-2"
                 onSubmit={async (e) => {
                   e.preventDefault()
-                  // o do e-mail nem sai daqui: diz onde ele vai (o computador antigo o mandaria ao login, que só esperaria)
-                  if (pareceCodigoDoEmail(codigo)) {
+                  // o do e-mail nem sai daqui: diz onde ele vai (o computador antigo o mandaria ao login, que só esperaria).
+                  // Só no login do assistente: o do AGY é o do Google, que não manda código numérico por e-mail.
+                  if (!agy && pareceCodigoDoEmail(codigo)) {
                     setDoEmail(true)
                     return
                   }
                   const [ok, c] = await acao(
-                    () => fonte.comando(pc, "codigo_login", { login_id: loginId, codigo: codigo.trim() }),
+                    () => fonte.comando(pc, agy ? "codigo_login_agy" : "codigo_login", { login_id: loginId, codigo: codigo.trim() }),
                     t("contas.login.codigoEnviado")
                   )
                   if (ok) {
@@ -274,7 +323,7 @@ export function DialogoLogin({
                   }
                 }}
               >
-                <FieldLabel htmlFor="login-codigo">{t("contas.login.codigo")}</FieldLabel>
+                <FieldLabel htmlFor="login-codigo">{t(agy ? "contas.login.codigoAgy" : "contas.login.codigo")}</FieldLabel>
                 <div className="flex gap-2">
                   <Input
                     id="login-codigo"
@@ -331,7 +380,7 @@ export function DialogoLogin({
               <Button
                 variant="outline"
                 onClick={async () => {
-                  if (loginId) await acao(() => fonte.comando(pc, "cancelar_login", { login_id: loginId }))
+                  if (loginId) await acao(() => fonte.comando(pc, agy ? "cancelar_login_agy" : "cancelar_login", { login_id: loginId }))
                   aoFechar()
                 }}
               >

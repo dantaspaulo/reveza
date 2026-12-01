@@ -12,10 +12,17 @@
 // `<email>|registro` e, assim que a nuvem responde, regrava com `conta_id|versao` (posse curta + devolver).
 
 import * as path from "node:path";
-import { aadConta, aadRegistro, cifrarLogin, decifrarLogin } from "./cofre/cifra.js";
-import { comLogin, expiraEm, hashToken, oauth, type Blob } from "./credenciais/blob.js";
+import { aadConta, aadRegistro, cifrarLoginDe, decifrarLoginDe } from "./cofre/cifra.js";
+import {
+  comLoginDe,
+  expiraEmDe,
+  hashTokenDe,
+  oauthDe,
+  type Blob,
+  type Provedor,
+} from "./credenciais/blob.js";
 import type { Credenciais } from "./credenciais/tipos.js";
-import type { ContaLocal, EstadoLocal } from "./estado.js";
+import { provedorDe, type ContaLocal, type EstadoLocal } from "./estado.js";
 import type { CofreNuvem, MotivoPosse, Nuvem } from "./nuvem/tipos.js";
 import type { Trocador } from "./troca.js";
 import type { Log } from "./util/log.js";
@@ -46,13 +53,20 @@ export function abrirCofre(chave: Buffer, contaId: string, email: string | null,
  * Como `abrirCofre`, dizendo se abriu pela gravação de registro. Essa gravação não leva a versão no dado associado:
  * quem grava no banco poderia repor uma antiga com versão nova, então ela nunca substitui uma cópia local mais nova.
  */
-export function abrirCofreComOrigem(chave: Buffer, contaId: string, email: string | null, cofre: CofreNuvem): { login: Blob; registro: boolean } | null {
+export function abrirCofreComOrigem(
+  chave: Buffer,
+  contaId: string,
+  email: string | null,
+  cofre: CofreNuvem,
+): { login: Blob; registro: boolean; provedor: Provedor } | null {
   try {
-    return { login: decifrarLogin(chave, aadConta(contaId, cofre.versao), cofre.cifrado, cofre.nonce), registro: false };
+    const { login, provedor } = decifrarLoginDe(chave, aadConta(contaId, cofre.versao), cofre.cifrado, cofre.nonce);
+    return { login, registro: false, provedor };
   } catch {
     if (!email) return null;
     try {
-      return { login: decifrarLogin(chave, aadRegistro(email), cofre.cifrado, cofre.nonce), registro: true };
+      const { login, provedor } = decifrarLoginDe(chave, aadRegistro(email), cofre.cifrado, cofre.nonce);
+      return { login, registro: true, provedor };
     } catch {
       return null;
     }
@@ -111,6 +125,11 @@ export class PosseCofre {
 
   conta(id: string): ContaLocal | undefined {
     return this.estado().contas[id];
+  }
+
+  /** O provedor da conta (v2): é ele que diz a forma do login dela no cofre e na pasta (Claude ou agy). */
+  private prov(c: ContaLocal): Provedor {
+    return provedorDe(c);
   }
 
   /** A conta saiu deste computador (removida pelo painel): nada dela fica para devolver ou soltar. */
@@ -247,8 +266,9 @@ export class PosseCofre {
   async sincronizar(id: string, cofre: CofreNuvem | null, principalSemConta = false): Promise<boolean> {
     const c = this.conta(id);
     if (!c || !cofre) return false;
+    const prov = this.prov(c);
     this.versaoServidor.set(id, cofre.versao);
-    if (id === this.estado().ativa && !principalSemConta) return false;
+    if (id === this.trocador.ativaAtual && !principalSemConta) return false;
     // na trilha de uma empresa (0.18.0) o login vivo é o da trilha, como o da principal
     if (this.trocador.trilhaDe(id)) return false;
     const local = await this.cred.ler(c.pasta);
@@ -259,17 +279,22 @@ export class PosseCofre {
       this.abrir(c, cofre); // registra o erro de chave
       return false;
     }
+    if (aberto.provedor !== prov) {
+      // o carimbo dentro do cifrado diz outro assistente: este login não é desta conta (não vai para a pasta dela)
+      this.trocador.evento("erro", `O login de ${c.email} no cofre é de outro provedor (${aberto.provedor}); não uso.`, { conta: c.id });
+      return false;
+    }
     const login = aberto.login;
-    if (aberto.registro && local && expiraEm(local) >= expiraEm(login)) return false;
-    if (local && oauth(local).refreshToken && expiraEm(local) > expiraEm(login)) {
+    if (aberto.registro && local && expiraEmDe(local, prov) >= expiraEmDe(login, prov)) return false;
+    if (local && oauthDe(local, prov).refreshToken && expiraEmDe(local, prov) > expiraEmDe(login, prov)) {
       // A cópia local foi emitida depois da do cofre (login feito aqui, renovação daqui, ou importada): fica a local,
       // e ela sobe na devolução seguinte.
       return true;
     }
-    await this.cred.gravar(c.pasta, comLogin(local, login));
+    await this.cred.gravar(c.pasta, comLoginDe(local, login, prov));
     c.versaoCofre = cofre.versao;
     c.precisaLogin = false;
-    c.tokenExpiraEm = expiraEm(login) || null;
+    c.tokenExpiraEm = expiraEmDe(login, prov) || null;
     return false;
   }
 
@@ -290,13 +315,14 @@ export class PosseCofre {
     const c = this.conta(id);
     const k = this.chave();
     if (!c?.contaId || !k || !this.posses.has(id) || this.recusarEscrita()) return false;
+    const prov = this.prov(c);
     // o login vivo: o da principal, o da trilha em que a conta está, ou o da pasta dela
     const blob = await this.cred.ler(this.trocador.entradaDe(id));
-    if (!oauth(blob).refreshToken) return false;
+    if (!oauthDe(blob, prov).refreshToken) return false;
     const anterior = this.versaoServidor.get(id) ?? c.versaoCofre ?? 0;
     const nova = anterior + 1;
-    const { cifrado, nonce } = cifrarLogin(k, aadConta(c.contaId, nova), blob!);
-    const exp = expiraEm(blob);
+    const { cifrado, nonce } = cifrarLoginDe(k, aadConta(c.contaId, nova), blob!, prov);
+    const exp = expiraEmDe(blob, prov);
     const r = await this.nuvem.devolverCofre(c.contaId, cifrado, nonce, anterior, exp ? epochParaIso(exp) : null);
     if (!r.ok) {
       const semPosse = /sem posse/.test(r.erro ?? "");
@@ -360,12 +386,13 @@ export class PosseCofre {
       if (opcoes.sincronizar !== false) subir = await this.sincronizar(id, r.cofre);
     }
     const c = this.conta(id)!;
-    const antes = hashToken(await this.cred.ler(c.pasta));
+    const prov = this.prov(c);
+    const antes = hashTokenDe(await this.cred.ler(c.pasta), prov);
     try {
       return await fn();
     } finally {
       if (!jaTinha) {
-        const depois = hashToken(await this.cred.ler(c.pasta));
+        const depois = hashTokenDe(await this.cred.ler(c.pasta), prov);
         let pode = true;
         // a cópia daqui é mais nova que a do cofre: sobe já, mesmo sem mudar agora
         if (opcoes.devolverSempre || subir || antes !== depois) pode = await this.devolver(id).catch(() => false);
@@ -400,13 +427,13 @@ export class PosseCofre {
     const final = existente ?? this.trocador.registrar(perfil, pasta, login, id);
     const c = this.conta(final)!;
     if (existente) {
-      await this.cred.gravar(c.pasta, comLogin(await this.cred.ler(c.pasta), (await this.cred.ler(pasta)) ?? login));
+      await this.cred.gravar(c.pasta, comLoginDe(await this.cred.ler(c.pasta), (await this.cred.ler(pasta)) ?? login, this.trocador.provedor));
       await this.cred.apagar(pasta);
     }
     c.contaId = contaId;
     c.versaoCofre = cofre.versao;
     this.versaoServidor.set(final, cofre.versao);
-    if (!existente) {
+    if (!existente && this.trocador.provedor !== "agy") {
       await this.cj
         .gravarConta(path.join(pasta, ".claude.json"), {
           accountUuid: perfil.accountUuid,
@@ -421,17 +448,23 @@ export class PosseCofre {
     return final;
   }
 
-  /** Conta conectada aqui entra na nuvem (registro com `<email>|registro`) e é regravada com `conta_id|versao`. */
+  /**
+   * Conta conectada aqui entra na nuvem (registro com `<email>|registro`) e é regravada com `conta_id|versao`.
+   * Desde a v3 a conta do agy também entra: o registro da nuvem (0054) recebe o provedor e a identidade dela é
+   * (e-mail, provedor) — organização, plano e uuid são do Claude e vão vazios para ela. A cifra é a de sempre,
+   * com o carimbo do provedor dentro do login cifrado.
+   */
   async registrarNaNuvem(id: string): Promise<boolean> {
     const c = this.conta(id);
     const k = this.chave();
     if (!c || !k || this.recusarEscrita()) return false;
-    const ativa = id === this.estado().ativa;
+    const prov = this.prov(c);
+    const ativa = id === this.trocador.ativaAtual;
     const blob = await this.cred.ler(this.trocador.entradaDe(id));
-    if (!oauth(blob).refreshToken) return false;
-    const { cifrado, nonce } = cifrarLogin(k, aadRegistro(c.email), blob!);
-    const exp = expiraEm(blob);
-    const r = await this.nuvem.registrarConta(c.email, c.org, c.plano, nivelDoTier(c.tier), cifrado, nonce, exp ? epochParaIso(exp) : null, c.orgUuid, c.accountUuid);
+    if (!oauthDe(blob, prov).refreshToken) return false;
+    const { cifrado, nonce } = cifrarLoginDe(k, aadRegistro(c.email), blob!, prov);
+    const exp = expiraEmDe(blob, prov);
+    const r = await this.nuvem.registrarConta(c.email, c.org, c.plano, nivelDoTier(c.tier), cifrado, nonce, exp ? epochParaIso(exp) : null, c.orgUuid, c.accountUuid, prov);
     if (!r.ok || !r.conta_id) {
       // conta em uso em outro computador é rotina na conferência de identidade: não é erro deste computador
       if (r.erro !== "conta com outro computador agora; tente de novo em instantes") {
@@ -471,7 +504,7 @@ export class PosseCofre {
     for (const [id, desde] of [...this.soltarDepois]) {
       // a que voltou a ser a ativa (ou foi para uma trilha) sai da lista já, sem esperar a hora da próxima tentativa
       const c = this.conta(id);
-      if (id === this.estado().ativa || this.trocador.trilhaDe(id) || !c?.contaId) {
+      if (id === this.trocador.ativaAtual || this.trocador.trilhaDe(id) || !c?.contaId) {
         this.tirarDaSaida(id);
         continue;
       }
@@ -496,7 +529,7 @@ export class PosseCofre {
     if (copia === undefined) return; // a leitura falhou: tenta na próxima busca, sem mexer no cofre
     // a posse curta pode ter começado durante a leitura (e trazido o login do cofre): a cópia lida já não vale
     if (this.emCom.has(id)) return;
-    if (!oauth(copia).refreshToken) {
+    if (!oauthDe(copia, this.prov(c)).refreshToken) {
       // A cópia daqui não tem login renovável (a renovação foi recusada e o assistente esvaziou o login): não há o que
       // devolver. Antes, a devolução saía calada a cada busca e a conta ficava na lista para sempre, segurando a
       // atualização deste computador (27/11/2026). O cofre segue com a cópia dele.
@@ -547,7 +580,7 @@ export class PosseCofre {
 
   /** As sessões renovaram a conta em uso: sobe a cópia nova ao cofre (no máximo uma vez por minuto). */
   async subirAtivaSePreciso(): Promise<void> {
-    const ativa = this.estado().ativa;
+    const ativa = this.trocador.ativaAtual;
     if (!this.subirAtiva || !ativa || this.posses.get(ativa) !== "uso") return;
     if (this.relogio.agora() - this.ultimaSubidaAtiva < 60) return;
     this.subirAtiva = false;

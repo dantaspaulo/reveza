@@ -3,7 +3,8 @@
 
 import { janelaDaConta } from "./anthropic.js";
 import { ESPERA_ENTRE_TROCAS_S, LEITURA_VALIDA_S } from "./config.js";
-import type { ContaLocal, EstadoLocal } from "./estado.js";
+import type { Provedor } from "./credenciais/blob.js";
+import { provedorDe, type ContaLocal, type EstadoLocal } from "./estado.js";
 
 export type Acao =
   | ["trocar", string]
@@ -12,6 +13,36 @@ export type Acao =
   | ["aviso", string | null]
   | ["sem_livre", null]
   | ["nada", null];
+
+/**
+ * A vista de um provedor sobre o estado (v2): a decisão local acima lê `ativa`, `contas`, `trocadaEm` e
+ * `proximoRodizioEm` — para o agy, ela roda sobre esta cópia rasa, com a ativa dele (`ativaAgy`), só as contas
+ * dele e os relógios dele. A configuração é a MESMA (os limiares da troca automática valem para os dois
+ * provedores). Para o Claude, a vista é o próprio estado. Quem decide sobre a vista devolve os relógios com
+ * `aplicarVistaDoProvedor` (a troca em si quem faz é o Trocador do provedor, sobre o estado de verdade).
+ */
+export function vistaDoProvedor(estado: EstadoLocal, provedor: Provedor): EstadoLocal {
+  if (provedor === "claude") return estado;
+  const contas: Record<string, ContaLocal> = {};
+  for (const [id, c] of Object.entries(estado.contas)) if (provedorDe(c) === provedor) contas[id] = c;
+  return {
+    ...estado,
+    contas,
+    ativa: estado.ativaAgy ?? null,
+    proxima: estado.proximaAgy ?? null,
+    trocadaEm: estado.trocadaEmAgy ?? 0,
+    proximoRodizioEm: estado.proximoRodizioAgyEm ?? null,
+    // marcas do Claude (conta sem o modelo das sessões dele) não valem para as contas do agy
+    semModelo: {},
+  };
+}
+
+/** Devolve à vista os relógios que a decisão mexeu (rodízio reagendado), nos campos do provedor dela. */
+export function aplicarVistaDoProvedor(estado: EstadoLocal, vista: EstadoLocal, provedor: Provedor): void {
+  if (provedor === "claude") return;
+  estado.proximoRodizioAgyEm = vista.proximoRodizioEm;
+  estado.proximaAgy = vista.proxima;
+}
 
 /** O maior % entre as janelas que decidem. Janela cujo reset já passou conta como zerada. */
 export function pctEfetivo(conta: ContaLocal, t: number): number | null {

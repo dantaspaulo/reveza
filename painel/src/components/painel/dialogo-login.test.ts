@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { Comando } from "@/dados/tipos"
 
-import { janelaDoLogin, pareceCodigoDoEmail, respostaDoCodigo, urlDeLogin } from "./dialogo-login"
+import { janelaDoLogin, pareceCodigoDoEmail, respostaDoCodigo, urlDeLogin, urlDeLoginAgy } from "./dialogo-login"
 
 describe("urlDeLogin", () => {
   it("abre só o login oficial em https", () => {
@@ -31,6 +31,31 @@ describe("urlDeLogin", () => {
       null,
     ])
       expect(urlDeLogin(v)).toBeNull()
+  })
+})
+
+describe("urlDeLoginAgy (v4)", () => {
+  it("abre o endereço do login do Google e a página do código do Antigravity", () => {
+    const u = "https://accounts.google.com/o/oauth2/auth?client_id=x&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback"
+    expect(urlDeLoginAgy(u)).toBe(u)
+    expect(urlDeLoginAgy("https://antigravity.google/oauth-callback?code=4/0x")).not.toBeNull()
+  })
+  it("os domínios de um provedor não valem para o outro", () => {
+    expect(urlDeLoginAgy("https://claude.ai/oauth/authorize")).toBeNull()
+    expect(urlDeLogin("https://accounts.google.com/o/oauth2/auth")).toBeNull()
+  })
+  it("recusa o que um computador mal-intencionado mandaria", () => {
+    for (const v of [
+      "http://accounts.google.com/o/oauth2/auth",
+      "https://accounts.google.com.exemplo.com/",
+      "https://exemplogoogle.com/",
+      "https://user:senha@accounts.google.com/",
+      "https://accounts.google.com:8443/",
+      "javascript:alert(1)",
+      42,
+      null,
+    ])
+      expect(urlDeLoginAgy(v)).toBeNull()
   })
 })
 
