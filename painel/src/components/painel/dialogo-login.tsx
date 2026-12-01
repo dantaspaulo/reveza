@@ -3,7 +3,7 @@
 // a pessoa entra na conta. O endereço que o painel mostra é para outro aparelho: lá a página dá um código, que vai por
 // "codigo_login".
 //
-// Desde a v4 vale para os dois provedores: o do assistente (as ações de sempre) e o do AGY (ações com _agy, 0055).
+// Desde a v4 vale para os dois provedores: o do assistente (as ações de sempre) e o do AGY (ações com _agy, 0058).
 // O fluxo é o mesmo na tela — endereço, código, estados — mas o endereço do agy é o do login do Google, o
 // computador não abre janela anônima para ele (quem abre o navegador é o próprio agy, quando há um) e a conta
 // que confirma o sucesso é a do provedor escolhido: o mesmo e-mail existe nos dois, e um não prova o outro.
@@ -29,7 +29,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { BotaoCopiar } from "@/components/painel/copiar"
 import { useAcao, useAgora, useDados, useEstado } from "@/dados/contexto"
 import { estadoComputador, provedorDaConta } from "@/dados/derivados"
-import type { AcaoComando, Comando, Conta, Provedor } from "@/dados/tipos"
+import type { AcaoComando, Comando, Computador, Conta, Provedor } from "@/dados/tipos"
 import { useT } from "@/i18n"
 
 /** Os domínios do login oficial. O Claude Code 2.1.29x passou a abrir o login em claude.com (antes, claude.ai): sem ele
@@ -44,6 +44,11 @@ export function urlDeLogin(v: unknown): string | null {
 /** Os domínios do login do agy: a autorização é a do Google (accounts.google.com) e a página do código é a do
  * próprio Antigravity (antigravity.google/oauth-callback). */
 const DOMINIOS_DO_LOGIN_AGY = ["google.com", "antigravity.google"]
+
+/** Os computadores do login: no do AGY, só os que dizem rodar o agy (0.25.0; nuvem de antes não diz: nenhum). */
+export function computadoresDoLogin(ligados: Computador[], agy: boolean): Computador[] {
+  return agy ? ligados.filter((c) => c.provedores?.includes("agy")) : ligados
+}
 
 export function urlDeLoginAgy(v: unknown): string | null {
   return urlDeLoginNosDominios(v, DOMINIOS_DO_LOGIN_AGY)
@@ -155,6 +160,13 @@ export function DialogoLogin({
   const [provedorSel, setProvedorSel] = React.useState<Provedor>("claude")
   const provedor: Provedor = conta ? provedorDaConta(conta) : provedorSel
   const agy = provedor === "agy"
+  // 0.25.0: o login do agy só serve num computador que tem o agy (a nuvem só dá conta do agy a quem o roda)
+  const opcoes = computadoresDoLogin(ligados, agy)
+  const chaveOpcoes = opcoes.map((c) => c.id).join(",")
+  React.useEffect(() => {
+    if (!opcoes.some((c) => c.id === pc)) setPc(opcoes[0]?.id ?? "")
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chaveOpcoes])
   const cmd = useComando(cmdId)
   // o último código mandado: a resposta do login aparece embaixo do campo (antes, só um "enviado" que sumia)
   const [cmdCodigoId, setCmdCodigoId] = React.useState<number | null>(null)
@@ -236,13 +248,13 @@ export function DialogoLogin({
               </Field>
               <Field>
                 <FieldLabel htmlFor="login-pc">{t("contas.login.computador")}</FieldLabel>
-                {ligados.length ? (
+                {opcoes.length ? (
                   <Select value={pc} onValueChange={setPc}>
                     <SelectTrigger id="login-pc" className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {ligados.map((c) => (
+                      {opcoes.map((c) => (
                         <SelectItem key={c.id} value={c.id}>
                           {c.nome}
                         </SelectItem>
@@ -251,7 +263,7 @@ export function DialogoLogin({
                   </Select>
                 ) : (
                   <Alert>
-                    <AlertDescription>{t("contas.login.semComputador")}</AlertDescription>
+                    <AlertDescription>{t(agy ? "contas.login.semComputadorAgy" : "contas.login.semComputador")}</AlertDescription>
                   </Alert>
                 )}
               </Field>

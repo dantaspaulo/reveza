@@ -732,7 +732,9 @@ function useTextoBloqueio() {
           ? t("contas.usarAgora.esgotada")
           : b.motivo === "jaUsa"
             ? t("contas.usarAgora.jaUsa")
-            : t("contas.usarAgora.ocupada", { computador: b.computador })
+            : b.motivo === "semAgy"
+              ? t("contas.usarAgora.semAgy")
+              : t("contas.usarAgora.ocupada", { computador: b.computador })
 }
 
 /** O "Usar agora" à vista em cada conta: um clique abre a escolha do computador (com um só, já vem escolhido). */

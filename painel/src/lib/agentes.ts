@@ -4,7 +4,7 @@
 // tela de Projetos e sem React, para testar sozinho: a tela mostra o que a nuvem fará depois de salvar, porque o
 // classificador é o mesmo de lib/empresas, que segue rvz_classificar.
 
-import { cheia, type EstadoConta } from "@/dados/derivados"
+import { cheia, provedorDaConta, type EstadoConta } from "@/dados/derivados"
 import type { AgenteOpenBot, Conta, RegraPasta } from "@/dados/tipos"
 
 import { contasEmLigado, ligada, pastasEm, type PastaRascunho, type UnidadeRascunho } from "./cadastro"
@@ -371,7 +371,8 @@ export function avisoContas(
     }
   }
   const reservadas = contasEmLigado(lista)
-  const livres = contas.filter((c) => !c.saiEm && !reservadas.has(c.id))
+  // 0.25.0: as sessões fora dos projetos aqui são do Claude; a conta do agy não serve a elas
+  const livres = contas.filter((c) => provedorDaConta(c) === "claude" && !c.saiEm && !reservadas.has(c.id))
   if (!livres.length && (fora > 0 || condicoes.computadores.length > 0)) return { tipo: "nenhuma", fora, livres: 0 }
   if (!fora) return null
   const temAlternativa = (computador: string) => livres.some((c) => {

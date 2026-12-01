@@ -90,6 +90,7 @@ import { checarLigar, type AvisoLigar, type ContextoChecagem, type RecusaLigar }
 import { N_CORES } from "@/lib/cores"
 import { comDemo } from "@/lib/demo"
 import {
+  contasParaMarcar,
   criarRodaEm,
   empresasForaNoAntigo,
   nomeUnidade as rotuloUnidade,
@@ -1338,7 +1339,7 @@ function LinhaConta({ c, u, e, agora }: { c: Conta; u: UnidadeRascunho; e: Edica
 /** Computadores, contas e pasta: o mesmo bloco no projeto e no subprojeto (que segue os computadores do projeto). */
 function Campos({ u, e }: { u: UnidadeRascunho; e: Edicao }) {
   const { t } = useT()
-  const contas = e.contas.filter((c) => !c.saiEm || u.contas.includes(c.id))
+  const contas = contasParaMarcar(e.contas, u.contas)
   return (
     <>
       <RodaEm u={u} e={e} />

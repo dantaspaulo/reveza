@@ -1,4 +1,4 @@
-// O provedor das contas (v3, migração 0053): o mesmo e-mail no Claude e no agy, cada computador com uma atribuição
+// O provedor das contas (v3, migração 0056): o mesmo e-mail no Claude e no agy, cada computador com uma atribuição
 // de cada provedor, e a folga da visão geral contada só nas contas do Claude.
 import { describe, expect, it } from "vitest"
 

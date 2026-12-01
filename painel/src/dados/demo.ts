@@ -584,6 +584,7 @@ export function gerarDemo(agora: Date, semente = 7, versao = versaoDemo()): Dado
       diagnostico: diagnostico(versao, 180, false, "2.1.301"),
       atribuicao: { contaId: "conta-trabalho", motivo: "limite", decididoEm: iso(t0 - 2 * H - 4 * MIN) },
       atribuicaoAgy: null,
+      provedores: ["claude"],
       contaPreferidaId: "conta-trabalho",
       nomeDoPainel: false,
       enxugar: true,
@@ -600,6 +601,7 @@ export function gerarDemo(agora: Date, semente = 7, versao = versaoDemo()): Dado
       atribuicao: { contaId: "conta-pessoal", motivo: "rodizio", decididoEm: iso(t0 - 6 * H - 11 * MIN) },
       // o Desktop roda os dois assistentes: a conta do agy dele é a do mesmo e-mail da conta-trabalho do Claude
       atribuicaoAgy: { contaId: "conta-agy-trabalho", motivo: "limiar", decididoEm: iso(t0 - 3 * H - 40 * MIN) },
+      provedores: ["claude", "agy"],
       contaPreferidaId: null,
       nomeDoPainel: false,
       enxugar: false,
@@ -1261,7 +1263,7 @@ export class FonteDemo implements Fonte {
       if (destino.precisaLogin) throw new ErroPainel("conta_precisa_login")
       // como na nuvem: conta pausada não entra à mão (o decidir a tiraria de uso em seguida)
       if (destino.pausada) throw new ErroPainel("conta_pausada")
-      // como na nuvem (0054): a troca é na atribuição do provedor da conta; a do outro provedor nem é lida
+      // como na nuvem (0057): a troca é na atribuição do provedor da conta; a do outro provedor nem é lida
       const de = this.atribuicaoDo(pc, destino)?.contaId ?? null
       if (de) {
         const antiga = this.d.contas.find((c) => c.id === de)

@@ -12,6 +12,7 @@ export type BloqueioUsar =
   | { motivo: "esgotada" }
   | { motivo: "ocupada"; computador: string }
   | { motivo: "jaUsa" }
+  | { motivo: "semAgy" }
 
 /** Os computadores que podem receber uma conta: ligados ao painel, sem os revogados e os que ainda não entraram. */
 export function computadoresParaUsar(estado: Pick<Instantaneo, "computadores">): Computador[] {
@@ -41,6 +42,8 @@ export function bloqueioUsar(
   if (daConta) return daConta
   // a ocupação é dentro do provedor da conta (v3): a atribuição do outro provedor no mesmo computador não é ela
   const provedor = provedorDaConta(conta)
+  // 0.25.0: conta do agy só em computador que roda o agy (a nuvem recusa nos outros)
+  if (provedor === "agy" && !pc.provedores?.includes("agy")) return { motivo: "semAgy" }
   if (atribuicaoDe(pc, provedor)?.contaId === conta.id) return { motivo: "jaUsa" }
   // como a nuvem: qualquer outro computador com a conta (o revogado perde a dele ao ser revogado)
   const outro = estado.computadores.find((q) => q.id !== pc.id && atribuicaoDe(q, provedor)?.contaId === conta.id)

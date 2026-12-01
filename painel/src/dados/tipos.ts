@@ -3,7 +3,7 @@
 export type Idioma = "pt-BR" | "en"
 export type Papel = "admin" | "leitura"
 /**
- * O assistente dono da conta (v3, migração 0053): o Claude Code ou o agy (Antigravity). O mesmo e-mail pode existir
+ * O assistente dono da conta (v3, migração 0056): o Claude Code ou o agy (Antigravity). O mesmo e-mail pode existir
  * nos dois, como contas separadas; cada computador tem uma atribuição de cada provedor.
  */
 export type Provedor = "claude" | "agy"
@@ -49,7 +49,7 @@ export interface Conta {
   id: string
   email: string
   /**
-   * O provedor da conta (v3, 0053). Ausente ou null: "claude" — nuvem de antes da v3 não tem a coluna, e toda conta
+   * O provedor da conta (v3, 0056). Ausente ou null: "claude"; nuvem de antes da v3 não tem a coluna, e toda conta
    * dela é do Claude. Use `provedorDaConta` (derivados) em vez de ler o campo direto.
    */
   provedor?: Provedor | null
@@ -164,10 +164,15 @@ export interface Computador {
   /** A conta do Claude que a nuvem deu a este computador (null: a nuvem ainda não decidiu, ou ele está sem conta). */
   atribuicao: Atribuicao | null
   /**
-   * A conta do agy que a nuvem deu a este computador (v3, 0053): vive ao lado da do Claude, sem mexer nela.
+   * A conta do agy que a nuvem deu a este computador (v3, 0056): vive ao lado da do Claude, sem mexer nela.
    * Ausente: nuvem de antes da v3 (aí não há atribuição do agy para ler).
    */
   atribuicaoAgy?: Atribuicao | null
+  /**
+   * O que o computador roda (0.25.0, o agente diz na busca): "claude" sempre, "agy" se ele tem o agy. Só quem tem o
+   * agy recebe e conecta conta do agy. Ausente: nuvem de antes da 0.25.0.
+   */
+  provedores?: string[]
   /** A conta que este computador usa sempre que ela estiver livre. Uma conta é preferida de um computador só. */
   contaPreferidaId: string | null
   /** Saída enxuta: o mod do Reveza encurta a saída de comandos de leitura (git status, grep, find, ls) neste computador. */
@@ -445,7 +450,7 @@ export type AcaoComando =
   | "diagnostico"
   | "retomar_sessao"
   | "ligar"
-  // o login do agy pelo painel (v4, 0055): outro programa, outro endereço, ações próprias na mesma fila
+  // o login do agy pelo painel (v4, 0058): outro programa, outro endereço, ações próprias na mesma fila
   | "conectar_agy"
   | "entrar_de_novo_agy"
   | "cancelar_login_agy"

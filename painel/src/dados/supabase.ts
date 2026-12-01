@@ -251,6 +251,7 @@ const MENSAGENS: [RegExp, string][] = [
   [/outro computador já prefere/i, "preferida_de_outro"],
   [/sem login guardado/i, "conta_precisa_login"],
   [/conta pausada ou sem login/i, "conta_pausada"],
+  [/^este computador não tem o AGY$/i, "sem_agy"],
   [/^conta esgotada: espere a janela renovar$/i, "conta_esgotada"],
   [/^a conta é só de (empresas separadas ou está na trilha de uma empresa|projetos separados ou está na trilha de um projeto)$/i, "conta_reservada"],
   [/^uma sessão de (empresa ou projeto|projeto) está rodando na conta em uso: feche essa sessão antes de trocar$/i, "conta_segurada"],
@@ -461,7 +462,7 @@ function paraConta(l: Linha, janelas: Linha[], posse: Linha | undefined, validad
   return {
     id: String(l.id),
     email: String(l.email),
-    // a coluna provedor (0053) só existe depois de a nuvem se atualizar; sem ela, a conta é do Claude
+    // a coluna provedor (0056) só existe depois de a nuvem se atualizar; sem ela, a conta é do Claude
     provedor: l.provedor === "agy" ? "agy" : "claude",
     organizacao: texto(l.organizacao),
     plano: texto(l.plano),
@@ -594,7 +595,7 @@ export class FonteSupabase implements Fonte {
           .select("*")
           .order("criado_em")
       ),
-      // "*": a coluna provedor (0053) só existe depois de a nuvem se atualizar; nuvem antiga não derruba a tela
+      // "*": a coluna provedor (0056) só existe depois de a nuvem se atualizar; nuvem antiga não derruba a tela
       sel(sb.from("atribuicao").select("*")),
       sel(sb.from("config").select("chave,valor")),
       sel(sb.from("eventos").select("id,em,tipo,texto,dados").order("em", { ascending: false }).limit(100)),
@@ -675,7 +676,7 @@ export class FonteSupabase implements Fonte {
       ),
       computadores: computadores.map((c): Computador => {
         // desde a v3 há uma linha de atribuição por provedor: a do Claude é a de sempre (linha sem provedor, numa
-        // nuvem de antes da 0053, é a do Claude) e a do agy vive ao lado, sem tocar nela
+        // nuvem de antes da 0056, é a do Claude) e a do agy vive ao lado, sem tocar nela
         const daLinha = (x: (typeof atribs)[number]): Computador["atribuicao"] => ({
           contaId: texto(x.conta_id),
           motivo: String(x.motivo),
@@ -694,6 +695,7 @@ export class FonteSupabase implements Fonte {
           diagnostico: paraDiagnostico(c.diagnostico, String(c.versao)),
           atribuicao: a ? daLinha(a) : null,
           atribuicaoAgy: aAgy ? daLinha(aAgy) : null,
+          ...(Array.isArray(c.provedores) ? { provedores: c.provedores.map(String) } : {}),
           contaPreferidaId: texto(c.conta_preferida),
           enxugar: c.enxugar === true,
           nomeDoPainel: c.nome_do_painel === true,

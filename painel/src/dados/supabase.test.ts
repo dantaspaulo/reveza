@@ -40,6 +40,7 @@ describe("FonteSupabase (partes puras)", () => {
     expect(codigoDoErro("rodízio de 15 a 480 minutos")).toBe("rodizio_fora")
     expect(codigoDoErro("a conta está em uso em outro computador")).toBe("conta_ocupada")
     expect(codigoDoErro("conta sem login guardado")).toBe("conta_precisa_login")
+    expect(codigoDoErro("este computador não tem o AGY")).toBe("sem_agy")
     expect(codigoDoErro("o último administrador não pode deixar de ser administrador")).toBe("ultimo_admin")
     expect(codigoDoErro("qualquer coisa", "42501")).toBe("sem_permissao")
     expect(codigoDoErro("qualquer coisa")).toBe("falha")

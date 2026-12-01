@@ -374,6 +374,11 @@ describe("o aviso de conta livre", () => {
     })
   })
 
+  it("a conta do agy não é livre para as sessões do Claude fora dos projetos (0.25.0)", () => {
+    expect(aviso(ligadoComAna(["c1"]), [c("c1"), c("g", { provedor: "agy" })])).toEqual({ tipo: "nenhuma", fora: 1, livres: 0 })
+    expect(aviso(ligadoComAna(["c1"]), [c("c1"), c("g", { provedor: "agy" }), c("c2", { provedor: null })])).toBeNull()
+  })
+
   it("as livres estão esgotadas, pausadas ou sem login: avisa que estão sem folga", () => {
     const contas = [c("c1"), c("c2"), c("c3"), c("c4")]
     const mapa: Record<string, EstadoConta> = { c2: "esgotada", c3: "pausada", c4: "precisa_login" }

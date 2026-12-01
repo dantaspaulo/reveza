@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest"
 
-import type { AgenteOpenBot, DadosEmpresas, Empresa, LinhaUso, RegraPasta, SessaoUso } from "@/dados/tipos"
+import type { AgenteOpenBot, Conta, DadosEmpresas, Empresa, LinhaUso, RegraPasta, SessaoUso } from "@/dados/tipos"
 import {
   SEM_DONO,
   agenteDaPasta,
   contaPeloTexto,
+  contasParaMarcar,
   contasPorEmpresa,
   criarClassificador,
   criarRodaEm,
@@ -400,5 +401,18 @@ describe("projetos (0.19.0)", () => {
     expect([roda("todos", "pc2"), roda("antigo", "pc2")]).toEqual([true, true])
     // nuvem antiga, sem a lista: tudo roda em todos
     expect(criarRodaEm({ empresas: [antigo] })("antigo", "pc9")).toBe(true)
+  })
+})
+
+describe("as contas que o projeto pode marcar (0.25.0)", () => {
+  const c = (id: string, extra: Partial<Conta> = {}) => ({ id, email: `${id}@exemplo.com`, saiEm: null, ...extra }) as Conta
+  const contas = [c("a"), c("g", { provedor: "agy" }), c("s", { saiEm: "2026-12-01T00:00:00Z" }), c("h", { provedor: "agy" }), c("v", { provedor: null })]
+
+  it("só as do Claude que ficam: a trilha do projeto é das sessões do Claude", () => {
+    expect(contasParaMarcar(contas, []).map((x) => x.id)).toEqual(["a", "v"])
+  })
+
+  it("a já marcada continua na lista, para dar para desmarcar", () => {
+    expect(contasParaMarcar(contas, ["h", "s"]).map((x) => x.id)).toEqual(["a", "s", "h", "v"])
   })
 })

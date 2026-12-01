@@ -422,6 +422,15 @@ export function porPeriodoEmpresa(
   return { dados, grupos: lista }
 }
 
+/**
+ * As contas que um projeto pode marcar (0.25.0). A trilha do projeto é das sessões do Claude (rvz_candidatas_trilha,
+ * 0060): a conta do agy marcada num projeto não serve a ela e ainda sai do rodízio do agy (rvz_principal_pode). A que
+ * sai do Reveza também não entra. A já marcada continua na lista, para dar para desmarcar.
+ */
+export function contasParaMarcar<C extends Pick<Conta, "id" | "saiEm" | "provedor">>(contas: C[], marcadas: string[]): C[] {
+  return contas.filter((c) => marcadas.includes(c.id) || (!c.saiEm && c.provedor !== "agy"))
+}
+
 /** A conta para onde a troca foi, pelo texto do evento (agente de antes da 0.17.0): o último e-mail de conta citado. */
 export function contaPeloTexto(texto: string, contas: Pick<Conta, "id" | "email">[]): string | null {
   const t = texto.toLowerCase()

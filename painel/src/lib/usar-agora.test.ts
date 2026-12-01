@@ -64,6 +64,7 @@ describe("usar agora", () => {
         revogado: false,
         atribuicao: null,
         atribuicaoAgy: contaId ? { contaId, motivo: "limiar", decididoEm: "2026-11-06T12:00:00.000Z" } : null,
+        provedores: ["claude", "agy"],
         ...extra,
       }) as Computador
     const agy = conta("g1", { provedor: "agy" })
@@ -77,9 +78,24 @@ describe("usar agora", () => {
     expect(bloqueioUsar(claude, a, estado)).toEqual({ motivo: "jaUsa" })
     expect(bloqueioUsar(claude, b, estado)).toEqual({ motivo: "ocupada", computador: "PC a" })
     // sem a atribuição do agy em ninguém, a conta do agy entra — a do Claude em uso não a segura
-    const soClaude = { computadores: [pc("a", "x"), pc("b", null)] }
+    const soClaude = { computadores: [pc("a", "x", { provedores: ["claude", "agy"] }), pc("b", null, { provedores: ["claude", "agy"] })] }
     expect(bloqueioUsar(agy, soClaude.computadores[0]!, soClaude)).toBe(null)
     expect(podeUsarEmAlgum(agy, soClaude)).toBe(true)
+  })
+
+  it("0.25.0: conta do agy só em computador que diz rodar o agy (o de nuvem ou agente antigo não diz)", () => {
+    const agy = conta("g1", { provedor: "agy" })
+    const semDizer = pc("a", null)
+    const soClaude = pc("b", null, { provedores: ["claude"] })
+    const comAgy = pc("c", null, { provedores: ["claude", "agy"] })
+    const estado = { computadores: [semDizer, soClaude, comAgy] }
+    expect(bloqueioUsar(agy, semDizer, estado)).toEqual({ motivo: "semAgy" })
+    expect(bloqueioUsar(agy, soClaude, estado)).toEqual({ motivo: "semAgy" })
+    expect(bloqueioUsar(agy, comAgy, estado)).toBe(null)
+    // a conta do Claude não olha a lista
+    expect(bloqueioUsar(conta("x"), semDizer, estado)).toBe(null)
+    expect(podeUsarEmAlgum(agy, { computadores: [semDizer, soClaude] })).toBe(false)
+    expect(podeUsarEmAlgum(agy, estado)).toBe(true)
   })
 
   it("o botão aparece quando há algum computador em que a conta entra agora", () => {

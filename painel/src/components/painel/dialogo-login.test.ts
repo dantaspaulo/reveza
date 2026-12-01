@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 
-import type { Comando } from "@/dados/tipos"
+import type { Comando, Computador } from "@/dados/tipos"
 
-import { janelaDoLogin, pareceCodigoDoEmail, respostaDoCodigo, urlDeLogin, urlDeLoginAgy } from "./dialogo-login"
+import { computadoresDoLogin, janelaDoLogin, pareceCodigoDoEmail, respostaDoCodigo, urlDeLogin, urlDeLoginAgy } from "./dialogo-login"
 
 describe("urlDeLogin", () => {
   it("abre só o login oficial em https", () => {
@@ -119,5 +119,16 @@ describe("respostaDoCodigo", () => {
     const r = respostaDoCodigo(cmd("recusado", { erro: "x".repeat(900) }))
     expect(r?.texto?.length).toBe(300)
     expect(respostaDoCodigo(cmd("feito", { resposta: { html: "<b>" } }))).toEqual({ tipo: "ok", texto: null })
+  })
+})
+
+describe("computadoresDoLogin (0.25.0)", () => {
+  const pc = (id: string, provedores?: string[]) => ({ id, nome: id, ...(provedores ? { provedores } : {}) }) as unknown as Computador
+  const ligados = [pc("mac", ["claude"]), pc("vps", ["claude", "agy"]), pc("antigo")]
+  it("no login do assistente, todos os ligados", () => {
+    expect(computadoresDoLogin(ligados, false).map((c) => c.id)).toEqual(["mac", "vps", "antigo"])
+  })
+  it("no do AGY, só quem diz rodar o agy (o de nuvem antiga não diz: fica fora)", () => {
+    expect(computadoresDoLogin(ligados, true).map((c) => c.id)).toEqual(["vps"])
   })
 })

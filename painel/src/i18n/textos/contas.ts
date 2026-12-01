@@ -78,6 +78,7 @@ export default secao({
         esgotada: "Esgotada: espere a janela renovar",
         ocupada: "Em uso em {computador}",
         jaUsa: "Já é a conta deste computador",
+        semAgy: "Este computador não tem o AGY",
         semComputador: "Nenhum computador ligado agora para usar esta conta.",
       },
       remover: {
@@ -157,6 +158,7 @@ export default secao({
         emailExemplo: "conta@exemplo.com",
         computador: "Em qual computador abrir o login",
         semComputador: "Nenhum computador ligado agora. Ligue um para conectar contas.",
+        semComputadorAgy: "Nenhum computador ligado tem o AGY. Instale o AGY num computador e ligue-o para conectar a conta.",
         enviar: "Abrir o login no computador",
         estados: {
           pendente: "Pedido enviado. O computador pega na próxima atualização…",
@@ -278,6 +280,7 @@ export default secao({
         esgotada: "Used up: wait for the window to reset",
         ocupada: "In use on {computador}",
         jaUsa: "Already this computer's account",
+        semAgy: "This computer does not have AGY",
         semComputador: "No computer is online now to use this account.",
       },
       remover: {
@@ -358,6 +361,7 @@ export default secao({
         emailExemplo: "account@example.com",
         computador: "Which computer opens the sign-in",
         semComputador: "No computer is on right now. Turn one on to connect accounts.",
+        semComputadorAgy: "No computer that is on has AGY. Install AGY on a computer and turn it on to connect the account.",
         enviar: "Open the sign-in on the computer",
         estados: {
           pendente: "Request sent. The computer picks it up on the next update…",
