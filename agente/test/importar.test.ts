@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { importar, lerBancoSqlite, type DadosBanco } from "../src/importar.js";
 import { servicoDaPasta } from "../src/credenciais/blob.js";
 import { CredenciaisFalsas } from "../src/credenciais/falsa.js";
-import { carregarEstado } from "../src/estado.js";
+import { carregarEstado, estadoInicial, novaConta, salvarEstado } from "../src/estado.js";
 import { Contador } from "../src/registro/contador.js";
 import { blob, ExecutorFalso, pastaTemporaria, T0, uuidDaOrg } from "./falsos.js";
 import { executorReal } from "../src/util/executor.js";
@@ -104,6 +104,27 @@ const banco: DadosBanco = {
 };
 
 describe("importar do roteador antigo", () => {
+  // 0.25.0 (revisão do PR do agy): o mesmo e-mail pode ter conta do agy; a importação do roteador antigo (Claude)
+  // casava pelo e-mail sem olhar o assistente e escreveria o login do Claude por cima da conta do agy.
+  test("a conta do agy de mesmo e-mail fica como está; a do Claude nasce ao lado", async () => {
+    tmp = pastaTemporaria();
+    const r = roteadorFalso(tmp.dir);
+    const e0 = estadoInicial();
+    const pastaAgy = path.join(tmp.c.base, "contas-agy", "g1");
+    e0.contas.g1 = novaConta("g1", { accountUuid: null, email: "a@exemplo.com", orgUuid: null, org: null, orgTipo: null, tier: null }, pastaAgy, T0, "agy");
+    fs.mkdirSync(tmp.c.base, { recursive: true });
+    salvarEstado(tmp.c.estado, e0);
+    await importar({ de: r.de, c: tmp.c, cred: r.cred, exec: new ExecutorFalso(), agora: T0, lerBanco: async () => banco });
+    const e = carregarEstado(tmp.c.estado);
+    assert.equal(e.contas.g1!.provedor, "agy");
+    assert.equal(e.contas.g1!.pasta, pastaAgy);
+    assert.equal(r.cred.token(pastaAgy) ?? null, null, "nada do Claude na pasta do agy");
+    const claude = Object.values(e.contas).filter((c) => c.email === "a@exemplo.com" && c.provedor !== "agy");
+    assert.equal(claude.length, 1);
+    assert.equal(path.dirname(claude[0]!.pasta), tmp.c.contas);
+    assert.equal(e.ativa, claude[0]!.id);
+  });
+
   test("copia contas, credenciais, configuração, linha do tempo e uso; a origem fica intacta", async () => {
     tmp = pastaTemporaria();
     const r = roteadorFalso(tmp.dir);

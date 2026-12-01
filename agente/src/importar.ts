@@ -16,7 +16,7 @@ import { TIPOS_JANELA, type Janela, type Perfil } from "./anthropic.js";
 import type { Caminhos } from "./config.js";
 import { servicoDaPasta } from "./credenciais/blob.js";
 import type { Credenciais } from "./credenciais/tipos.js";
-import { carregarEstado, novaConta, salvarEstado, type ContaLocal, type EstadoLocal, type ItemFila } from "./estado.js";
+import { carregarEstado, novaConta, provedorDe, salvarEstado, type ContaLocal, type EstadoLocal, type ItemFila } from "./estado.js";
 import { t } from "./i18n.js";
 import { copiarPasta } from "./util/arquivos.js";
 import type { Executor } from "./util/executor.js";
@@ -178,7 +178,10 @@ export async function importar(o: OpcoesImportar): Promise<RelatorioImportacao> 
       rel.avisos.push(t(`${ca.email}: a entrada antiga (${ca.servico}) não bate com a pasta; credencial não copiada`, `${ca.email}: the old entry (${ca.servico}) does not match the folder; credential not copied`));
     }
     let conta: ContaLocal | undefined = Object.values(estado.contas).find(
-      (c) => (c.accountUuid && c.accountUuid === ca.accountUuid && c.orgUuid === ca.orgUuid) || c.email === ca.email!.toLowerCase(),
+      // 0.25.0: o roteador antigo é do Claude; a conta do agy de mesmo e-mail não é esta
+      (c) =>
+        provedorDe(c) === "claude" &&
+        ((c.accountUuid && c.accountUuid === ca.accountUuid && c.orgUuid === ca.orgUuid) || c.email === ca.email!.toLowerCase()),
     );
     const nova = !conta;
     if (!conta) {

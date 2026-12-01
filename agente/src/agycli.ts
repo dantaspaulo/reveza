@@ -47,6 +47,15 @@ export function acharBinarioAgy(env: NodeJS.ProcessEnv = process.env, home = os.
   return path.join(home, ".local", "bin", plataforma === "win32" ? "agy.exe" : "agy");
 }
 
+/** O agy está neste computador? O programa achado no PATH ou no lugar de fábrica dele, e que seja um arquivo. */
+export function agyInstalado(env: NodeJS.ProcessEnv = process.env, home = os.homedir(), plataforma = process.platform): boolean {
+  try {
+    return fs.statSync(acharBinarioAgy(env, home, plataforma)).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export class AgyCli implements Cli {
   private bin: string;
   constructor(

@@ -23,7 +23,7 @@ import { CredenciaisSombra } from "./credenciais/sombra.js";
 import { ambienteDoUsuario, consertar, instalarMod, pastaDoPrograma, resumoConserto } from "./conserto.js";
 import { GithubOficial } from "./atualizar.js";
 import { abrirTokens, avisoCompleta, cifrarTokens, conferirTokens, refDaNuvem, tokenValido, type Tokens } from "./completa.js";
-import { carregarEstado, salvarEstado, type EstadoLocal } from "./estado.js";
+import { carregarEstado, provedorDe, salvarEstado, type EstadoLocal } from "./estado.js";
 import { aplicarAutoUpdater } from "./assistente.js";
 import { importar } from "./importar.js";
 import { iniciarCofre, lerChave, liberarComputadorNovo, pedirParaEntrar, publicarLigacao, receberLigacao, impressaoDaChave } from "./ligar.js";
@@ -360,7 +360,7 @@ function estadoOffline(amb: Ambiente): Record<string, unknown> {
     modo: e.config.modo,
     limiares: { aviso: e.config.aviso, troca: e.config.troca },
     ativa: e.ativa,
-    contas: Object.values(e.contas).map((c) => ({ ...c, estado: c.id === e.ativa ? "ativa" : c.precisaLogin ? "precisa_login" : c.pausada ? "pausada" : "livre" })),
+    contas: Object.values(e.contas).map((c) => ({ ...c, estado: c.id === (provedorDe(c) === "agy" ? e.ativaAgy : e.ativa) ? "ativa" : c.precisaLogin ? "precisa_login" : c.pausada ? "pausada" : "livre" })),
     eventos: e.eventos.slice(0, 10),
   };
 }

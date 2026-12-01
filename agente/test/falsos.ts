@@ -270,7 +270,7 @@ export function pastaTemporaria(): { dir: string; c: Caminhos; limpar: () => voi
 interface ContaNuvemF {
   id: string;
   email: string;
-  /** O provedor da conta (0053): com o e-mail e a organização, identifica a conta. Sem ele, é 'claude'. */
+  /** O provedor da conta (0056): com o e-mail e a organização, identifica a conta. Sem ele, é 'claude'. */
   provedor?: "claude" | "agy";
   /** Organização do Claude (0035): junto com o e-mail, identifica a conta. */
   organizacaoId?: string | null;
@@ -288,7 +288,7 @@ export class BancoFalso {
   contas = new Map<string, ContaNuvemF>();
   posse = new Map<string, { pc: string; motivo: MotivoPosse; expira: number }>();
   atribuicao = new Map<string, { conta: string | null; versao: number; motivo: string }>();
-  /** A atribuição do agy de cada computador (0054): uma por (computador, provedor), como a do Claude. */
+  /** A atribuição do agy de cada computador (0057): uma por (computador, provedor), como a do Claude. */
   atribuicaoAgy = new Map<string, { conta: string | null; versao: number; motivo: string }>();
   /** Nuvem de antes da v3: o agente_ola não manda atribuicao_agy, e o agente segue no ciclo local do agy. */
   semProvedor = false;
@@ -408,11 +408,12 @@ export class NuvemFalsa implements Nuvem {
     return { computador_id: this.pc };
   }
 
-  async ola(versao: string, diagnostico: Record<string, unknown> | null, contaLocal: string | null, organizacaoId: string | null) {
-    this.registrarChamada("ola", versao, diagnostico, contaLocal, organizacaoId);
+  async ola(versao: string, diagnostico: Record<string, unknown> | null, contaLocal: string | null, organizacaoId: string | null,
+    provedores?: string[] | null) {
+    this.registrarChamada("ola", versao, diagnostico, contaLocal, organizacaoId, provedores);
     const b = this.banco;
     b.versoes.set(this.pc, versao);
-    // como o agente_ola (0025/0054): renova só a posse de uso das contas atribuídas (a do Claude e a do agy);
+    // como o agente_ola (0025/0057): renova só a posse de uso das contas atribuídas (a do Claude e a do agy);
     // a de uma conta que saiu vence sozinha
     const atribuidas = [b.atribuicao.get(this.pc)?.conta, b.atribuicaoAgy.get(this.pc)?.conta];
     for (const [conta, p] of b.posse) if (p.pc === this.pc && p.motivo === "uso" && atribuidas.includes(conta)) p.expira = b.agora() + 120;
@@ -869,6 +870,8 @@ export async function montar(
     treino?: () => Promise<import("../src/doctor.js").Conferencia>;
     /** A barra do Mac (0.24.0): com ela, o ciclo grava o retrato em `barra.json` na pasta do Reveza. */
     barra?: boolean;
+    /** O agy está neste computador? (0.25.0) Sem: os testes contam com ele instalado. */
+    temAgy?: () => boolean;
   } = {},
 ): Promise<Montado> {
   const tmp = pastaTemporaria();
@@ -896,6 +899,8 @@ export async function montar(
     sorteio: (xs) => xs[xs.length - 1]!,
     aleatorio: () => 0.5,
     exec: opcoes.exec,
+    // os testes do agy contam com ele instalado; quem testa o computador sem o agy diz `temAgy: () => false`
+    temAgy: opcoes.temAgy ?? (() => true),
     diagnostico: opcoes.diagnostico,
     consertar: opcoes.consertar,
     versoes: opcoes.versoes,

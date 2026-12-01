@@ -22,7 +22,14 @@ export type Acao =
  * `aplicarVistaDoProvedor` (a troca em si quem faz é o Trocador do provedor, sobre o estado de verdade).
  */
 export function vistaDoProvedor(estado: EstadoLocal, provedor: Provedor): EstadoLocal {
-  if (provedor === "claude") return estado;
+  if (provedor === "claude") {
+    // 0.25.0: a do Claude também só tem as contas dele (com uma conta do agy no estado, a decisão local do Claude a
+    // escolhia como próxima). Sem conta de outro provedor, a vista é o próprio estado, como sempre foi.
+    if (Object.values(estado.contas).every((c) => provedorDe(c) === "claude")) return estado;
+    const so: Record<string, ContaLocal> = {};
+    for (const [id, c] of Object.entries(estado.contas)) if (provedorDe(c) === "claude") so[id] = c;
+    return { ...estado, contas: so };
+  }
   const contas: Record<string, ContaLocal> = {};
   for (const [id, c] of Object.entries(estado.contas)) if (provedorDe(c) === provedor) contas[id] = c;
   return {
@@ -127,6 +134,7 @@ function ordenar(estado: EstadoLocal, saida: [number, string][], t: number, apro
 
 function livres(estado: EstadoLocal, t: number): [number, string][] {
   const saida: [number, string][] = [];
+  // provedor: recebe a vista de um provedor só (decidir e candidata são chamados com vistaDoProvedor)
   for (const [id, c] of Object.entries(estado.contas)) {
     if (id === estado.ativa || c.pausada || c.precisaLogin || !leituraValida(c, t)) continue;
     // não roda o modelo das sessões deste computador (sem créditos de uso): fora até a marca vencer
@@ -144,6 +152,7 @@ export function candidata(estado: EstadoLocal, t: number): string | null {
 /** A conta com mais folga abaixo de `teto` (exclusivo) e com menos uso que `atual` (null: qualquer uso). */
 function comMaisFolga(estado: EstadoLocal, t: number, teto: number, atual: number | null): string | null {
   const saida: [number, string][] = [];
+  // provedor: recebe a vista de um provedor só (decidir e candidata são chamados com vistaDoProvedor)
   for (const [id, c] of Object.entries(estado.contas)) {
     if (id === estado.ativa || c.pausada || c.precisaLogin || !leituraValida(c, t)) continue;
     if ((estado.semModelo?.[id]?.ate ?? 0) > t) continue;

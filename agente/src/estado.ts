@@ -155,7 +155,7 @@ export interface EstadoLocal {
     computadorId: string | null;
     atribuicaoVersao: number;
     atribuicaoConta: string | null;
-    /** A atribuição do agy vinda da nuvem (v3, 0054). Estado de antes não tem: vale null, e o ciclo do agy decide local. */
+    /** A atribuição do agy vinda da nuvem (v3, 0057). Estado de antes não tem: vale null, e o ciclo do agy decide local. */
     atribuicaoContaAgy?: string | null;
   };
   /** O autoCompactWindow que o agente deixou no settings.json do Claude Code (null: nada dele lá). */

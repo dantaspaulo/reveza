@@ -450,7 +450,7 @@ export class PosseCofre {
 
   /**
    * Conta conectada aqui entra na nuvem (registro com `<email>|registro`) e é regravada com `conta_id|versao`.
-   * Desde a v3 a conta do agy também entra: o registro da nuvem (0054) recebe o provedor e a identidade dela é
+   * Desde a v3 a conta do agy também entra: o registro da nuvem (0057) recebe o provedor e a identidade dela é
    * (e-mail, provedor) — organização, plano e uuid são do Claude e vão vazios para ela. A cifra é a de sempre,
    * com o carimbo do provedor dentro do login cifrado.
    */

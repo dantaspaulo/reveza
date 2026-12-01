@@ -8,7 +8,7 @@
 // seguem, gastando o que sobra. Quando uma conta volta a ter folga, as comuns voltam.
 
 import { pctEfetivo } from "./decisao.js";
-import type { EstadoLocal } from "./estado.js";
+import { provedorDe, type EstadoLocal } from "./estado.js";
 
 export const GATILHO_CRITICAS_PADRAO = 75;
 export const GATILHO_CRITICAS_MIN = 50;
@@ -47,7 +47,8 @@ export interface SituacaoCriticas {
 
 /** Alguma conta tem folga abaixo do gatilho. Sem nenhuma conta conhecida, sim: não há o que proteger. */
 export function folgaAbaixo(estado: EstadoLocal, t: number, gatilho: number): boolean {
-  const ids = Object.keys(estado.contas);
+  // 0.25.0: só as contas do Claude (quem espera são as sessões dele; a folga do agy não serve a elas)
+  const ids = Object.keys(estado.contas).filter((id) => provedorDe(estado.contas[id]) === "claude");
   return !ids.length || ids.some((id) => temFolga(estado, id, t, gatilho));
 }
 

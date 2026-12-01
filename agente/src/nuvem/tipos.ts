@@ -30,7 +30,7 @@ export interface ComandoNuvem {
 export interface RespostaOla {
   computador_id: string | null;
   atribuicao: Atribuicao | null;
-  /** A atribuição do provedor agy (0054). Undefined: nuvem de antes da v3 — o agente segue no ciclo local do agy. */
+  /** A atribuição do provedor agy (0057). Undefined: nuvem de antes da v3, e o agente segue no ciclo local do agy. */
   atribuicao_agy?: Atribuicao | null;
   config: Record<string, unknown>;
   comandos: ComandoNuvem[];
@@ -216,7 +216,9 @@ export class ErroNuvem extends Error {
 
 export interface Nuvem {
   registrar(nome: string, sistema: Sistema, versao: string): Promise<{ computador_id: string }>;
-  ola(versao: string, diagnostico: Record<string, unknown> | null, contaLocal: string | null, organizacaoId: string | null): Promise<RespostaOla>;
+  /** `provedores` (0.25.0): o que o computador roda; a nuvem só dá conta do agy a quem diz que roda o agy. */
+  ola(versao: string, diagnostico: Record<string, unknown> | null, contaLocal: string | null, organizacaoId: string | null,
+    provedores?: string[] | null): Promise<RespostaOla>;
   pegarPosse(contaId: string, motivo: MotivoPosse, segundos: number): Promise<{ ok: boolean; erro: string | null; cofre: CofreNuvem | null }>;
   devolverCofre(
     contaId: string,
@@ -236,7 +238,7 @@ export interface Nuvem {
     expiraEm: string | null,
     organizacaoId: string | null,
     accountUuid: string | null,
-    /** O provedor da conta (0054). Opcional: quem não manda registra como 'claude', como sempre foi. */
+    /** O provedor da conta (0057). Opcional: quem não manda registra como 'claude', como sempre foi. */
     provedor?: "claude" | "agy",
   ): Promise<{ ok: boolean; conta_id: string | null; versao: number | null; erro: string | null }>;
   relatarUso(janelas: JanelaNuvem[], historico: PontoNuvem[]): Promise<{ ok: boolean }>;

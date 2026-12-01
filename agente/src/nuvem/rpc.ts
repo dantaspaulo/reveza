@@ -130,13 +130,28 @@ export class NuvemRpc implements Nuvem {
     return { computador_id: String(r.computador_id) };
   }
 
-  async ola(versao: string, diagnostico: Record<string, unknown> | null, contaLocal: string | null, organizacaoId: string | null): Promise<RespostaOla> {
-    const r = await this.chamar("agente_ola", {
+  /** Até quando não mandar `p_provedores`: a nuvem de antes da 0.25.0 não o conhece (PGRST202). */
+  private semProvedoresAte = 0;
+
+  async ola(versao: string, diagnostico: Record<string, unknown> | null, contaLocal: string | null, organizacaoId: string | null,
+    provedores?: string[] | null): Promise<RespostaOla> {
+    const args: Record<string, unknown> = {
       p_versao: versao,
       p_diagnostico: diagnostico,
       p_conta_local: contaLocal,
       p_organizacao_id: organizacaoId,
-    });
+    };
+    // O computador pode chegar à 0.25.0 antes da nuvem (ela se atualiza de hora em hora): a nuvem de antes recusa a
+    // chamada com o nome novo. A busca segue sem ele e tenta de novo em 1 h; nada mais muda.
+    const mandar = !!provedores && Date.now() >= this.semProvedoresAte;
+    let r: Record<string, unknown>;
+    try {
+      r = await this.chamar("agente_ola", mandar ? { ...args, p_provedores: provedores } : args);
+    } catch (e) {
+      if (!mandar || !(e instanceof ErroNuvem) || e.codigo !== "PGRST202") throw e;
+      this.semProvedoresAte = Date.now() + 3_600_000;
+      r = await this.chamar("agente_ola", args);
+    }
     return {
       computador_id: texto(r.computador_id),
       atribuicao: atribuicaoDe(r.atribuicao),
@@ -193,7 +208,9 @@ export class NuvemRpc implements Nuvem {
       p_expira_em: expiraEm,
       p_organizacao_id: organizacaoId,
       p_account_uuid: accountUuid,
-      p_provedor: provedor,
+      // 0.25.0: o provedor só vai para conta do agy. A nuvem de antes não conhece o parâmetro (PGRST202) e a nova
+      // assume o Claude sem ele: o computador que atualiza antes da nuvem segue registrando as contas do Claude.
+      ...(provedor !== "claude" ? { p_provedor: provedor } : {}),
     });
     return { ok: r.ok === true, conta_id: texto(r.conta_id), versao: numero(r.versao), erro: texto(r.erro) };
   }

@@ -15,7 +15,7 @@ import { idiomaAtual, t } from "./i18n.js";
 import { avisoDaVersaoDaBarra } from "./barra.js";
 import { lerChave } from "./ligar.js";
 import type { StatusServico } from "./servico.js";
-import { carregarEstado } from "./estado.js";
+import { carregarEstado, provedorDe } from "./estado.js";
 import { avisoDaBarra, openBotCarregaConfiguracao } from "./openbot.js";
 import { treinoQuebrou } from "./treino.js";
 
@@ -320,7 +320,10 @@ export async function doctor(d: DepsDoctor): Promise<Conferencia[]> {
   }
 
   const estado = carregarEstado(d.c.estado);
-  const contas = Object.values(estado.contas);
+  // 0.25.0: a conferência e o conserto são do login do Claude; as contas do agy só aparecem na contagem
+  const contas = Object.values(estado.contas).filter((c) => provedorDe(c) === "claude");
+  // provedor: os dois só para contar; a diferença para as do Claude é o número de contas do agy
+  const doAgy = Object.keys(estado.contas).length - contas.length;
   const nuvem = await d.nuvemConfigurada().catch(() => null);
   // tem para onde trocar: com nuvem, a conta que ela atribuir (vem do cofre); sem nuvem, uma conta daqui com login
   const temConta = !!nuvem || contas.some((c) => !c.precisaLogin && !c.pausada);
@@ -409,8 +412,9 @@ export async function doctor(d: DepsDoctor): Promise<Conferencia[]> {
     t("Contas", "Accounts"),
     !contas.length ? "aviso" : semLogin.length || precisam.length ? "aviso" : "ok",
     !contas.length
-      ? t("nenhuma conta conectada", "no account connected")
+      ? t("nenhuma conta conectada", "no account connected") + (doAgy ? t(` (só ${doAgy} do agy)`, ` (only ${doAgy} agy)`) : "")
       : t(`${contas.length} conta(s)`, `${contas.length} account(s)`) +
+          (doAgy ? t(`; ${doAgy} do agy`, `; ${doAgy} agy`) : "") +
           (precisam.length ? t(`; precisam entrar de novo: ${precisam.join(", ")}`, `; need to sign in again: ${precisam.join(", ")}`) : "") +
           (semLogin.length ? t(`; sem login guardado: ${semLogin.join(", ")}`, `; no login stored: ${semLogin.join(", ")}`) : ""),
     // com a nuvem, o Corrigir traz do cofre o login de quem entrou de novo em outro computador (09/11/2026: a VPS seguia

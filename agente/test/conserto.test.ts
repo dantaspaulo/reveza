@@ -143,6 +143,27 @@ describe("conferência: cada problema com o conserto seguro dele ou com o que fa
     assert.match(semNuvem.fazer ?? "", /entre de novo/);
   });
 
+  test("0.25.0: a conta do agy não aparece como Claude sem login (o login dela não é o do Claude)", async () => {
+    tmp = pastaTemporaria();
+    fs.mkdirSync(tmp.c.base, { recursive: true });
+    fs.writeFileSync(
+      tmp.c.estado,
+      JSON.stringify({
+        formato: 1,
+        ativa: "x",
+        contas: {
+          x: { id: "x", email: "x@exemplo.com", pasta: path.join(tmp.c.contas, "x"), janelas: [] },
+          g: { id: "g", email: "g@exemplo.com", pasta: path.join(tmp.c.contasAgy, "g"), provedor: "agy", janelas: [] },
+        },
+      }),
+    );
+    const r = item(await doctor(deps(tmp.c)), "contas");
+    assert.equal(r.situacao, "ok", r.detalhe);
+    assert.equal(r.conserto, undefined, "o Corrigir não tem o que fazer com a conta do agy");
+    assert.doesNotMatch(r.detalhe, /g@exemplo\.com/);
+    assert.match(r.detalhe, /^1 conta\(s\); 1 do agy$/);
+  });
+
   test("dentro do agente (o Corrigir do painel) o serviço não se reinicia: só explica; sem serviço e em sombra também", async () => {
     tmp = pastaTemporaria();
     const parado = { statusServico: async () => ({ instalado: false, rodando: false, detalhe: "" }) };

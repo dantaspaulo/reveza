@@ -15,6 +15,7 @@ import { ClaudeJson } from "./claudejson.js";
 import { tocarSom } from "./som.js";
 import { pedirConfirmacao } from "./confirmar.js";
 import { executorReal, type Executor } from "./util/executor.js";
+import { agyInstalado } from "./agycli.js";
 import { novoTrocadorAgy, pecasAgy } from "./montagem-agy.js";
 import { CICLO_S, COMANDO_VALIDO_S, FATOR_LEITURA_SOMBRA, FILA_VALIDA_OPENBOT_S, FILA_VALIDA_S, OPENBOT_APOS_TROCA_S, OPENBOT_INTERVALO_S, LEITURA_VALIDA_S, LER_ATIVA_PERTO_S, LER_ATIVA_S, LER_ESTACIONADA_AVISO_S, LER_ESTACIONADA_S, MEDIDA_FRESCA_S, POSSE_S, VERSAO, VENCIDO_EM_S, type Caminhos, type Sistema } from "./config.js";
 import { expiraEm, hashToken, temRenovacao } from "./credenciais/blob.js";
@@ -102,6 +103,11 @@ export interface Dependencias {
   consertar?: () => Promise<{ diagnostico: Record<string, unknown>; resumo: string; corrigidos?: number; naoDeu?: number }>;
   /** Para tocar o som da troca (sem ele, não toca). */
   exec?: Executor;
+  /**
+   * O agy está neste computador? (0.25.0) A busca diz à nuvem, que só dá conta do agy a quem o roda, e sem ele nada
+   * do agy é aplicado aqui. Sem isto: procura o programa (`agyInstalado`).
+   */
+  temAgy?: () => boolean;
   /** As versões publicadas e o pacote de cada uma (o GitHub oficial; os testes trocam). Sem isto, não se atualiza. */
   versoes?: FonteVersoes;
   /** O Node que roda o instalador da versão nova (o mesmo do agente). */
@@ -349,6 +355,7 @@ export class Agente {
     const carregado = carregarEstadoDoAgente(d.c.estado, d.relogio.agoraMs());
     this.estado = carregado.estado;
     this.recuperacao = carregado.recuperacao;
+    // provedor: os dois (a cópia do estado guarda todas as contas)
     this.contasDaCopia = Object.keys(this.estado.contas).sort().join(",");
     this.copiaEm = d.relogio.agora();
     this.cred = d.sombra ? new CredenciaisSombra(d.cred, d.log) : d.cred;
@@ -375,7 +382,7 @@ export class Agente {
     this.trocador.sombra = d.sombra;
     // O Trocador do agy (v2): as peças dele (montagem-agy.ts) sobre o MESMO estado — a ativa e os relógios dele
     // são os campos próprios do estado, e as contas dele são só as com provedor "agy". Desde a v3 ele tem posse
-    // e nuvem como o Claude (a posseAgy, abaixo): a nuvem decide também pelo agy (0054) e, quando ela atribui
+    // e nuvem como o Claude (a posseAgy, abaixo): a nuvem decide também pelo agy (0057) e, quando ela atribui
     // uma conta a este computador, o Trocador obedece (aplicarAtribuicaoAgy); sem nuvem, sem atribuição dela ou
     // com nuvem de antes da v3, o ciclo do agy decide LOCAL, como o de uma instalação sem nuvem, com os mesmos
     // limiares da configuração. Sem conta do agy cadastrada, o ciclo dele não faz nada.
@@ -595,6 +602,7 @@ export class Agente {
   salvar(): void {
     try {
       salvarEstado(this.d.c.estado, this.estado);
+      // provedor: os dois (a cópia do estado guarda todas as contas)
       const contas = Object.keys(this.estado.contas).sort().join(",");
       const agora = this.d.relogio.agora();
       if (contas !== this.contasDaCopia || agora - this.copiaEm >= 3600) {
@@ -857,7 +865,8 @@ export class Agente {
     if (this.comNuvem && !this.d.sombra) return;
     await this.trocador.geral.com(async () => {
       const t = this.d.relogio.agora();
-      const [acao, alvo] = decidir(this.estado, t, limite, this.d.sorteio ?? sorteioReal);
+      // 0.25.0: só as contas do Claude (as do agy decidem no ciclo delas)
+      const [acao, alvo] = decidir(vistaDoProvedor(this.estado, "claude"), t, limite, this.d.sorteio ?? sorteioReal);
       const ativa = this.estado.ativa;
       if (acao !== "trocar" && acao !== "rodizio") this.esperaMemoria = null;
       if (acao === "aviso") {
@@ -870,6 +879,7 @@ export class Agente {
           this.trocador.evento("aviso", `${this.estado.contas[ativa]!.email} chegou a ${p.toFixed(0)}%. Próxima: ${prox}.`);
           for (const id of Object.keys(this.estado.contas)) {
             const fator = this.d.sombra ? FATOR_LEITURA_SOMBRA : 1;
+            if (provedorDe(this.estado.contas[id]) !== "claude") continue; // a do agy: quem lê é o ciclo dela
             if (id !== ativa && t - (this.trocador.ultimaLeitura[id] ?? 0) > LER_ESTACIONADA_AVISO_S * fator) await this.trocador.lerUso(id);
           }
         }
@@ -908,7 +918,7 @@ export class Agente {
           this.trocador.evento("erro", "Nenhuma conta livre para trocar; as sessões esperam o reset.");
         }
       } else {
-        this.estado.proxima = this.estado.ativa ? candidata(this.estado, t) : null;
+        this.estado.proxima = this.estado.ativa ? candidata(vistaDoProvedor(this.estado, "claude"), t) : null;
         this.semLivre = null;
       }
       this.salvar();
@@ -925,13 +935,24 @@ export class Agente {
    * (troca.ts, lerUsoEstacionadaAgy). Estacionada com conta na nuvem: a leitura local é relatada com a posse
    * curta, como a leitura do Claude (a nuvem só aceita o número de quem tem a conta em mãos).
    */
+  /** O agy está neste computador? (0.25.0; a dependência dos testes, ou o programa achado no PATH ou no lugar dele) */
+  temAgy(): boolean {
+    return (this.d.temAgy ?? agyInstalado)();
+  }
+
+  /** O que este computador roda, para a nuvem (0.25.0): o Claude sempre; o agy se o programa dele está aqui. */
+  provedores(): string[] {
+    return this.temAgy() ? ["claude", "agy"] : ["claude"];
+  }
+
   async cicloAgy(): Promise<void> {
     // Com um login do agy aberto pelo painel (v4), o arquivo ativo não é da conta ativa (é o login novo
     // nascendo, ou nada): conferir a principal, ler uso e decidir mexeriam no arquivo errado. O ciclo espera
     // o login terminar — são minutos, e ele restaura a ativa ao sair.
     if (this.loginsAgy.emAndamento()) return;
     const temAgy = Object.values(this.estado.contas).some((c) => provedorDe(c) === "agy");
-    if (!temAgy) return;
+    // 0.25.0: sem o programa do agy neste computador, não há o que ler nem trocar (cada leitura seria um erro)
+    if (!temAgy || !this.temAgy()) return;
     const tr = this.trocadorAgy;
     const relatar: string[] = [];
     await tr.geral.com(async () => {
@@ -1460,7 +1481,7 @@ export class Agente {
       }
       const ativa = this.estado.ativa ? this.estado.contas[this.estado.ativa] : null;
       const inicio = Date.now();
-      const r = await nuvem.ola(VERSAO, diagnostico, ativa?.email ?? null, ativa?.orgUuid ?? null);
+      const r = await nuvem.ola(VERSAO, diagnostico, ativa?.email ?? null, ativa?.orgUuid ?? null, this.provedores());
       this.ultimaBuscaMs = Date.now() - inicio;
       // só sai da fila depois de a nuvem receber (sem rede, vai na busca seguinte)
       if (pendente && this.diagnosticoParaMandar === pendente) this.diagnosticoParaMandar = null;
@@ -1496,7 +1517,7 @@ export class Agente {
         await this.garantirPosseDaAtiva();
         // Com um login do agy aberto (v4), o arquivo ativo dele não é o login da conta ativa: a posse dela,
         // a subida do login dela ao cofre e a troca pela atribuição esperam o login terminar e restaurar.
-        if (!this.loginsAgy.emAndamento()) await this.garantirPosseDaAtivaAgy();
+        if (!this.loginsAgy.emAndamento() && this.temAgy()) await this.garantirPosseDaAtivaAgy();
         await this.posse.processarSaidas();
         await this.posse.subirAtivaSePreciso();
         if (this.posseAgy) {
@@ -1830,6 +1851,7 @@ export class Agente {
   private async registrarPendentes(): Promise<void> {
     if (!this.chave) return;
     const t = this.d.relogio.agora();
+    // provedor: os dois (registrarNaNuvem usa a posse do provedor da conta)
     for (const c of Object.values(this.estado.contas)) {
       if (c.contaId || c.precisaLogin || t - (this.registroTentado.get(c.id) ?? 0) < 300) continue;
       this.registroTentado.set(c.id, t);
@@ -1846,6 +1868,7 @@ export class Agente {
     if (!this.chave) return;
     if (!this.duplicadas) {
       const porContaId = new Map<string, string[]>();
+      // provedor: os dois (o código da nuvem é de uma conta só; o registro usa a posse do provedor dela)
       for (const c of Object.values(this.estado.contas)) {
         if (!c.contaId) continue;
         const ids = porContaId.get(c.contaId) ?? [];
@@ -1856,6 +1879,7 @@ export class Agente {
       for (const ids of porContaId.values()) if (ids.length > 1) for (const id of ids) this.duplicadas.add(id);
     }
     const t = this.d.relogio.agora();
+    // provedor: os dois (o código da nuvem é de uma conta só; o registro usa a posse do provedor dela)
     for (const c of Object.values(this.estado.contas)) {
       if (!this.duplicadas.has(c.id) || c.precisaLogin || this.reconciliadas.has(c.id)) continue;
       if (t - (this.reconciliacaoTentada.get(c.id) ?? 0) < 300) continue;
@@ -2146,7 +2170,8 @@ export class Agente {
    * novas nascem na conta nova (docs/AGY.md). Falhou, fica a conta atual e a próxima busca tenta de novo.
    */
   async aplicarAtribuicaoAgy(a: Atribuicao): Promise<void> {
-    if (!a.conta_id || !this.posseAgy) return;
+    // 0.25.0: sem o agy aqui, a conta do agy não serve a este computador (a nuvem nova nem a manda; a de antes manda)
+    if (!a.conta_id || !this.posseAgy || !this.temAgy()) return;
     this.estado.nuvem.atribuicaoContaAgy = a.conta_id;
     const tr = this.trocadorAgy;
     const destino = this.posseAgy.porContaId(a.conta_id);
@@ -2778,6 +2803,8 @@ export class Agente {
     const seguem: string[] = [];
     for (const c of Object.values(this.estado.contas)) {
       if (!c.contaId || c.id === this.estado.ativa) continue;
+      // 0.25.0: o conserto é do login do Claude; a conta do agy não tem o arquivo dele e seria marcada sem login
+      if (provedorDe(c) !== "claude") continue;
       if (!c.precisaLogin && (await this.cred.ler(c.pasta).catch(() => null))) continue;
       const lida = await this.posse
         .com(c.id, "leitura", async () => {
@@ -2881,7 +2908,8 @@ export class Agente {
   /** Sem nuvem: a conta em uso se ainda serve; senão a melhor livre; senão a menos usada das que têm login. */
   private contaParaConserto(): string | null {
     const t = this.d.relogio.agora();
-    const e = this.estado;
+    // 0.25.0: o login que entra é o do Claude; a conta do agy não serve (o Trocador do Claude a marcaria sem login)
+    const e = vistaDoProvedor(this.estado, "claude");
     const serve = (id: string) => {
       const c = e.contas[id];
       return !!c && !c.precisaLogin && !c.pausada && (pctEfetivo(c, t) ?? 0) < gatilhoDeTroca(e);
@@ -2890,6 +2918,7 @@ export class Agente {
     const livre = candidata(e, t);
     if (livre) return livre;
     return (
+      // provedor: e é a vista do Claude (acima): o login que entra é o dele
       Object.keys(e.contas)
         .filter(serve)
         .sort((a, b) => (pctEfetivo(e.contas[a]!, t) ?? 0) - (pctEfetivo(e.contas[b]!, t) ?? 0))[0] ?? null
@@ -3174,6 +3203,7 @@ export class Agente {
 
   async atualizarTudo(): Promise<void> {
     await this.trocador.conferirPrincipal();
+    // provedor: os dois (lerUsoConta manda cada conta ao Trocador do provedor dela)
     for (const id of Object.keys(this.estado.contas)) await this.lerUsoConta(id, true);
     if (!this.comNuvem) await this.agir();
     else await this.relatarUso(true);
@@ -3255,6 +3285,7 @@ export class Agente {
     const historico: PontoNuvem[] = [];
     // A posse é a do provedor da conta (v3): a do agy mora na posseAgy.
     const temPosse = (c: ContaLocal) => (provedorDe(c) === "agy" ? this.posseAgy : this.posse)?.temPosse(c.id) ?? false;
+    // provedor: os dois (temPosse olha a posse do provedor da conta)
     for (const c of Object.values(this.estado.contas)) {
       if (!c.contaId || !c.lidoEm || !temPosse(c)) continue;
       // Só leitura recente: a nuvem grava a hora da chegada como a hora da leitura, e a decisão confia nela. Antes o
@@ -3281,6 +3312,7 @@ export class Agente {
     await nuvem.relatarUso(janelas.slice(0, 100), historico.slice(-500));
     this.usoEnviado = assinatura;
     this.usoEnviadoEm = t;
+    // provedor: os dois (temPosse olha a posse do provedor da conta)
     for (const c of Object.values(this.estado.contas)) {
       const pontos = this.estado.historico[c.id] ?? [];
       if (pontos.length && temPosse(c)) this.historicoEnviado.set(c.id, pontos[pontos.length - 1]!.t);

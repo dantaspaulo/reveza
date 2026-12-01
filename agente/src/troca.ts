@@ -46,7 +46,7 @@ import {
   type Provedor,
 } from "./credenciais/blob.js";
 import { PRINCIPAL, type Credenciais } from "./credenciais/tipos.js";
-import { estadoDaConta, gatilhoDeTroca, pctEfetivo } from "./decisao.js";
+import { estadoDaConta, gatilhoDeTroca, pctEfetivo, vistaDoProvedor } from "./decisao.js";
 import { novaConta, provedorDe, type ContaLocal, type EstadoLocal, type ItemFila, type TipoEvento, type TrilhaLocal } from "./estado.js";
 import type { Log } from "./util/log.js";
 import type { Relogio } from "./util/tempo.js";
@@ -322,11 +322,13 @@ export class Trocador {
     if (this.provedor === "agy") {
       if (!perfil.email) return null;
       const e = perfil.email.toLowerCase();
-      for (const [id, c] of Object.entries(this.estado.contas)) if (c.email === e) return id;
+      // 0.25.0: o mesmo e-mail pode ter conta do Claude; o login do agy não pode cair nela
+      for (const [id, c] of Object.entries(this.estado.contas)) if (c.email === e && provedorDe(c) === "agy") return id;
       return null;
     }
     for (const [id, c] of Object.entries(this.estado.contas)) {
-      if (c.accountUuid === perfil.accountUuid && c.orgUuid === perfil.orgUuid) return id;
+      // 0.25.0: a do agy não tem código de conta (null); um perfil do Claude sem ele casaria com ela
+      if (provedorDe(c) === "claude" && c.accountUuid === perfil.accountUuid && c.orgUuid === perfil.orgUuid) return id;
     }
     return null;
   }
@@ -366,7 +368,8 @@ export class Trocador {
 
   contaPorEmail(email: string): string | null {
     const e = email.trim().toLowerCase();
-    return Object.values(this.estado.contas).find((c) => c.email === e)?.id ?? null;
+    // 0.25.0: o mesmo e-mail pode ter conta nos dois assistentes; cada Trocador acha a sua
+    return Object.values(this.estado.contas).find((c) => c.email === e && provedorDe(c) === this.provedor)?.id ?? null;
   }
 
   novoId(): string {
@@ -1104,6 +1107,7 @@ export class Trocador {
   contaDeOutraSessao(corpo: Record<string, unknown>): string | null {
     const d = corpo.conta as Record<string, unknown> | undefined;
     if (!d || typeof d.accountUuid !== "string" || typeof d.orgUuid !== "string") return null;
+    // provedor: só casa conta do Claude (a do agy não tem código de conta e aqui ele é texto)
     for (const [id, c] of Object.entries(this.estado.contas)) {
       if (id !== this.ativaAtual && c.accountUuid === d.accountUuid && c.orgUuid === d.orgUuid) return id;
     }
@@ -1114,6 +1118,7 @@ export class Trocador {
   contaDoCorpo(corpo: Record<string, unknown>): string | null {
     const d = corpo.conta as Record<string, unknown> | undefined;
     if (!d || typeof d !== "object" || typeof d.accountUuid !== "string" || typeof d.orgUuid !== "string") return null;
+    // provedor: só casa conta do Claude (a do agy não tem código de conta e aqui ele é texto)
     for (const [id, c] of Object.entries(this.estado.contas)) if (c.accountUuid === d.accountUuid && c.orgUuid === d.orgUuid) return id;
     return null;
   }
@@ -1290,6 +1295,7 @@ export class Trocador {
   /** Pasta de conta que ninguém acompanha: login terminado sem ninguém olhando, ou login largado. */
   async arrumarPastas(acompanhadas: Set<string>): Promise<void> {
     if (!fs.existsSync(this.pastaBase())) return;
+    // provedor: os dois (pasta de qualquer conta conhecida não é sobra; cada Trocador só limpa a pasta base dele)
     const usadas = new Set(Object.values(this.estado.contas).map((c) => c.pasta));
     for (const nome of fs.readdirSync(this.pastaBase()).sort()) {
       const pasta = path.join(this.pastaBase(), nome);
@@ -1357,6 +1363,7 @@ export class Trocador {
   registrarHistorico(t: number): void {
     const hist = this.estado.historico;
     for (const id of Object.keys(hist)) if (!this.estado.contas[id]) delete hist[id];
+    // provedor: os dois (o histórico de uso é de cada conta)
     for (const [id, c] of Object.entries(this.estado.contas)) {
       const pontos = (hist[id] ??= []);
       if (pontos.length && t - pontos[pontos.length - 1]!.t < HISTORICO_PASSO_S) continue;
@@ -1405,6 +1412,7 @@ export class Trocador {
   publico(extra: Record<string, unknown> = {}): Record<string, unknown> {
     const t = this.agora();
     const ordem: Record<string, number> = { ativa: 0, proxima: 1, livre: 2, sem_leitura: 3, esgotada: 4, pausada: 5, precisa_login: 6 };
+    // provedor: os dois (a lista pública mostra todas, cada uma com o provedor e o estado pela vista dele)
     const contas = Object.values(this.estado.contas)
       .map((c) => ({
         id: c.id,
@@ -1413,7 +1421,9 @@ export class Trocador {
         org: c.org,
         plano: c.plano,
         tier: c.tier,
-        estado: estadoDaConta(this.estado, c.id, t),
+        // 0.25.0: o estado de cada conta pela vista do provedor dela (a do agy em uso aparece como em uso)
+        estado: estadoDaConta(vistaDoProvedor(this.estado, provedorDe(c)), c.id, t),
+        provedor: provedorDe(c),
         pausada: c.pausada,
         janelas: c.janelas.map((j) => ({ ...j, rotulo: ROTULOS[j.tipo] ?? j.tipo })),
         lidoEm: c.lidoEm,
