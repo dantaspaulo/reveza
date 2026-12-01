@@ -267,8 +267,9 @@ describe("reveza barra (só macOS)", () => {
     assert.match(info, /<string>ai\.reveza\.barra<\/string>/);
     assert.match(info, /<string>0\.24\.0<\/string>/);
     const pl = fs.readFileSync(plistDe(o.home), "utf8");
-    assert.match(pl, new RegExp(`<string>${bin.replace(/[.]/g, "\\.")}</string>`));
-    assert.match(pl, new RegExp(`<string>${path.join(o.base, "barra.json").replace(/[.]/g, "\\.")}</string>`));
+    // texto, não expressão: no Windows o caminho tem barras invertidas, que numa expressão viram escapes (01/12)
+    assert.ok(pl.includes(`<string>${bin}</string>`), pl);
+    assert.ok(pl.includes(`<string>${path.join(o.base, "barra.json")}</string>`), pl);
     assert.match(pl, /<key>RunAtLoad<\/key>\s*<true\/>/);
     const boot = exec.chamadas.find((c) => c.argv[0] === "launchctl" && c.argv[1] === "bootstrap");
     assert.deepEqual(boot?.argv, ["launchctl", "bootstrap", "gui/501", plistDe(o.home)]);
