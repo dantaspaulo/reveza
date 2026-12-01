@@ -113,7 +113,7 @@ describe("gravação do retrato", () => {
     const g = new GravadorBarra(arq, log);
     const r1 = retratoDaBarra(fonte());
     assert.equal(g.gravar(r1), true);
-    assert.equal(fs.statSync(arq).mode & 0o777, 0o600);
+    if (process.platform !== "win32") assert.equal(fs.statSync(arq).mode & 0o777, 0o600);
     assert.deepEqual(JSON.parse(fs.readFileSync(arq, "utf8")), r1);
     // só a hora mudou: não grava
     assert.equal(g.gravar(retratoDaBarra(fonte({ agora: T0 + 60 }))), false);
@@ -261,7 +261,7 @@ describe("reveza barra (só macOS)", () => {
     const app = path.join(o.base, "barra", "RevezaBarra.app");
     const bin = path.join(app, "Contents", "MacOS", "RevezaBarra");
     assert.ok(fs.existsSync(bin));
-    assert.equal(fs.statSync(bin).mode & 0o111, 0o111);
+    if (process.platform !== "win32") assert.equal(fs.statSync(bin).mode & 0o111, 0o111);
     const info = fs.readFileSync(path.join(app, "Contents", "Info.plist"), "utf8");
     assert.match(info, /<key>LSUIElement<\/key>\s*<true\/>/);
     assert.match(info, /<string>ai\.reveza\.barra<\/string>/);

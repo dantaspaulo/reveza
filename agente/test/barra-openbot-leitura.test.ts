@@ -169,7 +169,7 @@ describe("agentes do OpenBot com as pastas da barra", { skip: !fs.existsSync(SQL
       ob.agentes();
       assert.equal(ob.barraEstado(), "ok");
       assert.ok(fs.existsSync(guardado), "a leitura boa foi guardada");
-      assert.equal(fs.statSync(guardado).mode & 0o777, 0o600);
+      if (process.platform !== "win32") assert.equal(fs.statSync(guardado).mode & 0o777, 0o600);
       // a mesma barra não regrava o guardado
       const passado = new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000); // segundo inteiro: o disco guarda o mtime sem a fração
       fs.utimesSync(guardado, passado, passado);
