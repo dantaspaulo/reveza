@@ -48,7 +48,8 @@ grant execute on function
   public.painel_unidade(uuid, jsonb), public.painel_unidades(jsonb),
   public.painel_cadastro_revisao(), public.painel_unidades_seguro(uuid, text, jsonb),
   public.painel_empresa_apagar_seguro(uuid, text, uuid), public.agente_relatar_secoes(jsonb),
-  public.agente_prioridades(), public.painel_prioridade(uuid, text), public.painel_conselho_contas(timestamptz)
+  public.agente_prioridades(), public.painel_prioridade(uuid, text), public.painel_conselho_contas(timestamptz),
+  public.agente_uso_contas()
 to authenticated;
 
 -- As servico_nuvem_* (0021) não são liberadas para ninguém: só o papel dono do banco as chama, pela conexão que a
