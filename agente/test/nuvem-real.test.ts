@@ -69,7 +69,7 @@ describe("contrato das funções agente_*", () => {
       "agente_pegar_posse(p_conta,p_motivo,p_segundos)",
       "agente_devolver_cofre(p_conta,p_cifrado,p_nonce,p_versao_anterior,p_expira_em)",
       "agente_soltar_posse(p_conta)",
-      "agente_registrar_conta(p_email,p_organizacao,p_plano,p_nivel,p_cifrado,p_nonce,p_expira_em,p_organizacao_id,p_account_uuid,p_provedor)",
+      "agente_registrar_conta(p_email,p_organizacao,p_plano,p_nivel,p_cifrado,p_nonce,p_expira_em,p_organizacao_id,p_account_uuid)",
       "agente_relatar_uso(p_janelas,p_historico)",
       "agente_relatar_tokens(p_linhas,p_sessoes)",
       "agente_limite(p_conta,p_sessao)",
