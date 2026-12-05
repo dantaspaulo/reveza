@@ -1,6 +1,7 @@
 // O que o agente pede à nuvem: as funções `agente_*` do banco (nuvem/migracoes/0002_agente.sql). Só de dentro para
 // fora. Binário (cofre, ligação) vai e volta em base64.
 
+import type { TipoJanela } from "../anthropic.js";
 import type { Sistema } from "../config.js";
 
 export interface CofreNuvem {
@@ -71,6 +72,16 @@ export interface ProjetoPrioridade {
 export interface RespostaPrioridades {
   projetos: ProjetoPrioridade[];
   regras: RegraEmpresa[];
+}
+
+/**
+ * A leitura de uso que a nuvem tem de uma conta (0061, agente_uso_contas), com as datas já em segundos. `com`: o nome do
+ * outro computador que está com ela agora (nulo: ninguém, ou este). Só para mostrar; nunca entra na decisão.
+ */
+export interface UsoContaNuvem {
+  conta_id: string;
+  janelas: { tipo: TipoJanela; pct: number | null; resetEm: number | null; lidoEm: number; fonte: "sessao" | "api" }[];
+  com: string | null;
 }
 
 /** A conta de uma trilha (empresa) deste computador (0039, agente_trilhas). */
@@ -255,6 +266,8 @@ export interface Nuvem {
    * nenhum é diferente de normal. Opcional: quem não tem (um falso de teste antigo) fica sem prioridade.
    */
   prioridades?(): Promise<RespostaPrioridades>;
+  /** A leitura de uso que a nuvem tem de cada conta (0061). Opcional: quem não tem (um falso antigo) não mostra. */
+  usoDasContas?(): Promise<UsoContaNuvem[]>;
   /** As trilhas com sessão neste computador (até 50 empresas) e a conta de cada uma (0039). */
   trilhas(empresas: string[]): Promise<{ ok: boolean; trilhas: TrilhaNuvem[] }>;
   /** As unidades com sessão viva no login da principal (0044): a conta em uso não sai enquanto o aviso se renovar. */

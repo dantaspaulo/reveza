@@ -317,6 +317,10 @@ type ContaPublica = {
   estado: string;
   erro: string | null;
   janelas: { tipo: keyof typeof ROTULOS; pct: number | null; resetEm: number | null }[];
+  /** A leitura mostrada veio da nuvem (0.25.1): outro computador a leu (o que está com a conta, ou um que a leu depois). */
+  daNuvem?: boolean;
+  /** O nome do outro computador que está com ela, quando a nuvem sabe. */
+  emUsoNo?: string | null;
 };
 
 /** Os dias da semana do reset que está a mais de um dia, abreviados como no calendário do sistema. */
@@ -349,7 +353,12 @@ export function linhaConta(c: ContaPublica, agora: number = Math.floor(Date.now(
     .filter((x) => x.pct !== null)
     .map((x) => textoJanela(x, agora))
     .join(", ");
-  return `${c.estado === "ativa" ? "*" : "-"} ${c.email}${c.org ? ` (${c.org})` : ""}: ${rotuloEstado(c.estado)}. ${j || t("sem leitura ainda", "no reading yet")}${c.erro ? ` [${c.erro}]` : ""}`;
+  const daNuvem = c.daNuvem
+    ? c.emUsoNo
+      ? t(` (em uso no ${c.emUsoNo}, leitura da nuvem)`, ` (in use on ${c.emUsoNo}, cloud reading)`)
+      : t(" (leitura da nuvem)", " (cloud reading)")
+    : "";
+  return `${c.estado === "ativa" ? "*" : "-"} ${c.email}${c.org ? ` (${c.org})` : ""}: ${rotuloEstado(c.estado)}. ${j || t("sem leitura ainda", "no reading yet")}${daNuvem}${c.erro ? ` [${c.erro}]` : ""}`;
 }
 
 function estadoOffline(amb: Ambiente): Record<string, unknown> {

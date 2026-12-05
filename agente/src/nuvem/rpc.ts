@@ -1,6 +1,7 @@
 // Cliente das funções `agente_*`: traduz cada chamada para o nome e os parâmetros `p_*` exatos do banco
 // (nuvem/migracoes/0002_agente.sql). O transporte (`Rpc`) é o supabase-js na vida real e um falso nos testes.
 
+import { tipoDeJanela } from "../anthropic.js";
 import type { Sistema } from "../config.js";
 import { deB64, paraB64 } from "./bytea.js";
 import {
@@ -29,6 +30,7 @@ import {
   type ProjetoPrioridade,
   type RespostaPrioridades,
   type TrilhaNuvem,
+  type UsoContaNuvem,
 } from "./tipos.js";
 
 export interface Rpc {
@@ -264,6 +266,35 @@ export class NuvemRpc implements Nuvem {
       return id && prioridade ? [{ id, nome: String(e?.nome ?? "").slice(0, 80), prioridade }] : [];
     });
     return { projetos: projetos.slice(0, 1000), regras: regrasDe(r.regras) };
+  }
+
+  /** A leitura de uso que a nuvem tem de cada conta (0061). O item fora do formato fica de fora; os outros seguem. */
+  async usoDasContas(): Promise<UsoContaNuvem[]> {
+    const r = await this.chamar("agente_uso_contas", {});
+    const segundos = (v: unknown): number | null => {
+      if (typeof v !== "string") return null;
+      const ms = Date.parse(v);
+      return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+    };
+    return (Array.isArray(r.contas) ? r.contas : []).slice(0, 1000).flatMap((v): UsoContaNuvem[] => {
+      const e = v as Record<string, unknown> | null;
+      if (typeof e?.conta_id !== "string" || !UUID.test(e.conta_id)) return [];
+      const janelas = (Array.isArray(e.janelas) ? e.janelas : []).flatMap((x): UsoContaNuvem["janelas"] => {
+        const j = x as Record<string, unknown> | null;
+        if (!j || !tipoDeJanela(j.tipo)) return [];
+        const pct = j.pct === null || j.pct === undefined ? null : Number(j.pct);
+        if (pct !== null && !(Number.isFinite(pct) && pct >= 0 && pct <= 1000)) return [];
+        const lidoEm = segundos(j.lido_em);
+        const resetEm = j.reset_em === null || j.reset_em === undefined ? null : segundos(j.reset_em);
+        if (lidoEm === null || (j.reset_em != null && resetEm === null)) return [];
+        return [{ tipo: j.tipo, pct, resetEm, lidoEm, fonte: j.fonte === "sessao" ? "sessao" : "api" }];
+      });
+      if (!janelas.length) return [];
+      // o nome vai ao terminal: sem caractere de controle nem de formato (inversão de direção, largura zero)
+      const nome = typeof e.com === "string" ? e.com.replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, 80) : "";
+      const com = nome || null;
+      return [{ conta_id: e.conta_id, janelas, com }];
+    });
   }
 
   async segurarPrincipal(empresas: string[]): Promise<{ ok: boolean; segura: boolean; unidades: string[]; conta?: string }> {

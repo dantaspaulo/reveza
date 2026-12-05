@@ -50,6 +50,7 @@ import { estadoDaConta, gatilhoDeTroca, pctEfetivo, vistaDoProvedor } from "./de
 import { novaConta, provedorDe, type ContaLocal, type EstadoLocal, type ItemFila, type TipoEvento, type TrilhaLocal } from "./estado.js";
 import type { Log } from "./util/log.js";
 import type { Relogio } from "./util/tempo.js";
+import type { LeituraDaNuvem } from "./uso-da-nuvem.js";
 import { lerJson } from "./util/arquivos.js";
 import { isoParaEpoch } from "./util/tempo.js";
 import { Trava, Travas } from "./util/trava.js";
@@ -139,6 +140,11 @@ export class Trocador {
   ultimaPrincipal: [string, Blob] | null = null;
   recuo: Record<string, number> = {};
   ultimaLeitura: Record<string, number> = {};
+  /**
+   * A leitura de uso que a nuvem tem de uma conta (0.25.1, uso-da-nuvem.ts), pelo id na nuvem. Só a visão pública a usa,
+   * para a conta que está com outro computador; nada da decisão nem do estado gravado passa por ela.
+   */
+  deFora: ((contaId: string | null) => LeituraDaNuvem | null) | null = null;
   /** Desde quando a renovação de cada conta tropeça sem o assistente dizer que o login morreu (epoch em segundos). */
   tropecoDesde: Record<string, number> = {};
   /** Pastas de conta sem login e fora da lista, já avisadas nesta partida do agente. */
@@ -1414,24 +1420,37 @@ export class Trocador {
     const ordem: Record<string, number> = { ativa: 0, proxima: 1, livre: 2, sem_leitura: 3, esgotada: 4, pausada: 5, precisa_login: 6 };
     // provedor: os dois (a lista pública mostra todas, cada uma com o provedor e o estado pela vista dele)
     const contas = Object.values(this.estado.contas)
-      .map((c) => ({
-        id: c.id,
-        contaId: c.contaId,
-        email: c.email,
-        org: c.org,
-        plano: c.plano,
-        tier: c.tier,
-        // 0.25.0: o estado de cada conta pela vista do provedor dela (a do agy em uso aparece como em uso)
-        estado: estadoDaConta(vistaDoProvedor(this.estado, provedorDe(c)), c.id, t),
-        provedor: provedorDe(c),
-        pausada: c.pausada,
-        janelas: c.janelas.map((j) => ({ ...j, rotulo: ROTULOS[j.tipo] ?? j.tipo })),
-        lidoEm: c.lidoEm,
-        fonte: c.fonte,
-        tokenExpiraEm: c.tokenExpiraEm,
-        erro: c.erro,
-        conectadaEm: c.conectadaEm,
-      }))
+      .map((local) => {
+        // 0.25.1: a conta do Claude que está com outro computador mostra a leitura que a nuvem tem dela, quando é mais
+        // nova que a daqui (quem lê é quem a tem). Nunca a em uso daqui nem a de uma trilha daqui. Só nesta cópia.
+        // Sem outro computador com ela, só uma leitura da nuvem bem mais nova (a nuvem grava a hora em que o relato
+        // chega, e este computador reenvia a própria leitura por até LEITURA_VALIDA_S): senão a leitura que ele mesmo
+        // fez sairia marcada como da nuvem.
+        const fora = provedorDe(local) === "claude" && local.id !== this.estado.ativa && !this.trilhaDe(local.id) ? (this.deFora?.(local.contaId) ?? null) : null;
+        const diferenca = fora ? fora.lidoEm - (local.lidoEm ?? 0) : 0;
+        const usar = fora !== null && diferenca > 0 && (fora.com !== null || diferenca > LEITURA_VALIDA_S);
+        const c: ContaLocal = usar ? { ...local, janelas: fora.janelas.map(({ tipo, pct, resetEm }) => ({ tipo, pct, resetEm })), lidoEm: fora.lidoEm, fonte: fora.janelas[0]!.fonte } : local;
+        const vista = vistaDoProvedor(this.estado, provedorDe(c));
+        return {
+          id: c.id,
+          contaId: c.contaId,
+          email: c.email,
+          org: c.org,
+          plano: c.plano,
+          tier: c.tier,
+          // 0.25.0: o estado de cada conta pela vista do provedor dela (a do agy em uso aparece como em uso)
+          estado: estadoDaConta(usar ? { ...vista, contas: { ...vista.contas, [c.id]: c } } : vista, c.id, t),
+          provedor: provedorDe(c),
+          pausada: c.pausada,
+          janelas: c.janelas.map((j) => ({ ...j, rotulo: ROTULOS[j.tipo] ?? j.tipo })),
+          lidoEm: c.lidoEm,
+          fonte: c.fonte,
+          tokenExpiraEm: c.tokenExpiraEm,
+          erro: c.erro,
+          conectadaEm: c.conectadaEm,
+          ...(usar ? { daNuvem: true, emUsoNo: fora.com } : {}),
+        };
+      })
       .sort((a, b) => (ordem[a.estado] ?? 9) - (ordem[b.estado] ?? 9) || a.email.localeCompare(b.email));
     return {
       agora: t,
