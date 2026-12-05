@@ -32,14 +32,34 @@ function blobAgy(tok: string, email: string | null, agora = T0): Blob {
 
 const USO_JSON = { groups: [{ name: "gemini", buckets: [{ id: "gemini-5h", remaining_fraction: 0.9 }, { id: "gemini-weekly", remaining_fraction: 0.9 }] }] };
 
-function montarLogins(opcoes: { pgrep?: { codigo: number; saida: string } } = {}) {
+/**
+ * A lista de processos do agy como o sistema responde: o AgyCli pergunta ao tasklist no Windows e ao pgrep
+ * nos outros (escolhe por process.platform), então o falso responde aos dois, cada um no formato dele. Sem
+ * isso, no Windows a pergunta caía na resposta padrão e contava sempre zero. Devolve null para outro comando.
+ */
+function listaDeProcessos(argv: string[], pids: number[]): Resultado | null {
+  if (argv[0] === "pgrep") {
+    return pids.length ? { codigo: 0, saida: pids.map((p) => `${p}\n`).join(""), erro: "" } : { codigo: 1, saida: "", erro: "" };
+  }
+  if (argv[0] === "tasklist") {
+    const nome = /IMAGENAME eq (.+)$/.exec(argv[2] ?? "")?.[1] ?? "agy";
+    const saida = pids.length
+      ? pids.map((p) => `"${nome}","${p}","Console","1","12.345 K"\r\n`).join("")
+      : "INFO: No tasks are running which match the specified criteria.\r\n";
+    return { codigo: 0, saida, erro: "" };
+  }
+  return null;
+}
+
+function montarLogins(opcoes: { abertos?: number[] } = {}) {
   const tmp = pastaTemporaria();
   const relogio = new RelogioFalso();
   const estado = estadoInicial();
   const proc = new ProcessoFalso();
   const exec: Executor = {
     rodar: async (argv): Promise<Resultado> => {
-      if (argv[0] === "pgrep") return { codigo: opcoes.pgrep?.codigo ?? 1, saida: opcoes.pgrep?.saida ?? "", erro: "" };
+      const lista = listaDeProcessos(argv, opcoes.abertos ?? []);
+      if (lista) return lista;
       return { codigo: 0, saida: JSON.stringify(USO_JSON), erro: "" };
     },
     iniciar: () => proc,
@@ -148,7 +168,7 @@ describe("LoginsAgy", () => {
   });
 
   test("obstáculo: sessão do agy aberta recusa, e um segundo login também", async () => {
-    m = montarLogins({ pgrep: { codigo: 0, saida: "1234\n" } });
+    m = montarLogins({ abertos: [1234] });
     const com = await m.logins.obstaculo();
     assert.match(com ?? "", /sessão do agy aberta/);
   });
@@ -175,7 +195,7 @@ describe("AgyCli: login e processos", () => {
     assert.equal(exec.iniciados[0]!.op.cwd, "/tmp/pasta");
   });
 
-  test("processosEmCurso conta pelo pgrep; 1 é zero, erro é 'não sei'", async () => {
+  test("processosEmCurso conta pelo pgrep; 1 é zero, erro é 'não sei'", { skip: process.platform === "win32" && "no Windows a contagem é pelo tasklist (teste abaixo)" }, async () => {
     const exec = new ExecutorFalso();
     const cli = new AgyCli(exec, "/falso/agy");
     exec.responder = () => ({ codigo: 0, saida: "11\n22\n", erro: "" });
@@ -183,6 +203,19 @@ describe("AgyCli: login e processos", () => {
     exec.responder = () => ({ codigo: 1, saida: "", erro: "" });
     assert.equal(await cli.processosEmCurso(), 0, "o pgrep sai com 1 quando não há ninguém");
     exec.responder = () => ({ codigo: 101, saida: "", erro: "falhou" });
+    assert.equal(await cli.processosEmCurso(), -1);
+  });
+
+  test("processosEmCurso no Windows conta pelo tasklist; sem ninguém é zero, erro é 'não sei'", { skip: process.platform !== "win32" && "só no Windows (fora dele a contagem é pelo pgrep)" }, async () => {
+    const exec = new ExecutorFalso();
+    // barras normais: o Windows aceita, e o teste também se prova num Mac fingindo Windows
+    const cli = new AgyCli(exec, "C:/Users/x/.local/bin/agy.exe");
+    exec.responder = (argv) => listaDeProcessos(argv, [11, 22]) ?? { codigo: 0, saida: "", erro: "" };
+    assert.equal(await cli.processosEmCurso(), 2);
+    assert.deepEqual(exec.chamadas.at(-1)!.argv.slice(0, 3), ["tasklist", "/FI", "IMAGENAME eq agy.exe"]);
+    exec.responder = (argv) => listaDeProcessos(argv, []) ?? { codigo: 0, saida: "", erro: "" };
+    assert.equal(await cli.processosEmCurso(), 0, "o tasklist sai com 0 e uma linha INFO quando não há ninguém");
+    exec.responder = () => ({ codigo: 1, saida: "", erro: "falhou" });
     assert.equal(await cli.processosEmCurso(), -1);
   });
 });
@@ -197,13 +230,15 @@ class ProcLogin extends ProcessoFalso {
 
 describe("o comando conectar_agy no Agente", () => {
   let proc: ProcLogin;
-  let pgrepCodigo = 1;
+  /** Pids do agy rodando no computador (vazio: ninguém). */
+  let abertos: number[] = [];
 
   function execDoLogin(): Executor {
     proc = new ProcLogin();
     return {
       rodar: async (argv): Promise<Resultado> => {
-        if (argv[0] === "pgrep") return { codigo: pgrepCodigo, saida: pgrepCodigo === 0 ? "999\n" : "", erro: "" };
+        const lista = listaDeProcessos(argv, abertos);
+        if (lista) return lista;
         return { codigo: 0, saida: JSON.stringify(USO_JSON), erro: "" };
       },
       iniciar: () => proc,
@@ -211,7 +246,7 @@ describe("o comando conectar_agy no Agente", () => {
   }
 
   test("com sessão do agy aberta, recusa com o motivo (409) e não abre login", async () => {
-    pgrepCodigo = 0;
+    abertos = [999];
     const m = await montar({ exec: execDoLogin() });
     try {
       const r = await m.agente.executar({ id: 1, acao: "conectar_agy", corpo: { email: "nova@exemplo.com" } });
@@ -224,7 +259,7 @@ describe("o comando conectar_agy no Agente", () => {
   });
 
   test("abre o login, o ciclo espera, e o token novo vira conta sem virar a ativa", async () => {
-    pgrepCodigo = 1;
+    abertos = [];
     const m = await montar({ exec: execDoLogin() });
     try {
       const cred = new CredenciaisAgyArquivo(m.c.principalAgyDir);
@@ -256,7 +291,7 @@ describe("o comando conectar_agy no Agente", () => {
   });
 
   test("codigo_login_agy e cancelar_login_agy chegam ao login aberto", async () => {
-    pgrepCodigo = 1;
+    abertos = [];
     const m = await montar({ exec: execDoLogin() });
     try {
       const r = await m.agente.executar({ id: 3, acao: "conectar_agy", corpo: { email: "nova@exemplo.com" } });
