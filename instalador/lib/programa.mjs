@@ -259,7 +259,7 @@ function aspasSh(s) {
  * primeira mensagem na entrada), e o sleep da espera roda com wait, para Ctrl+C e sinal de encerrar saírem na hora.
  */
 /**
- * Os comandos do Claude Code pelo primeiro argumento, tirados do `claude --help` (2.1.331). Um teste compara com a ajuda
+ * Os comandos do Claude Code pelo primeiro argumento, tirados do `claude --help` (2.1.331, revisto no 2.1.337). Um teste compara com a ajuda
  * do Claude Code instalado e falha com comando novo sem lista: cada um se decide de propósito. "help" fica fora de
  * propósito: pode ser o começo de um pedido, e esperar a conta é o lado seguro.
  *
@@ -280,8 +280,13 @@ export const COMANDOS_DE_CONTA = ["auth", "setup-token"];
 /**
  * Os que conversam como o pedido solto (abrem, despacham ou reiniciam sessões, ou gastam a conta, como a revisão na
  * nuvem): a lista só serve para o teste saber que foram decididos; o lançador trata como qualquer conversa.
+ *
+ * "accept-program" (novo no 2.1.337: libera um programa movido ou recém-instalado) não abre conversa, mas fica aqui de
+ * propósito por enquanto: é como as versões até a 0.24.0 já o tratam (comando desconhecido conversa), e passá-lo para
+ * COMANDOS_SEM_CONVERSA muda o texto do lançador, que só muda com a revisão própria dele. O pior caso é esperar a conta
+ * do projeto, o lado seguro.
  */
-export const COMANDOS_COM_CONVERSA = ["agents", "attach", "gateway", "respawn", "ultrareview"];
+export const COMANDOS_COM_CONVERSA = ["accept-program", "agents", "attach", "gateway", "respawn", "ultrareview"];
 
 export function lancadorClaude(dir, cli, node = process.execPath) {
   const marca = path.join(path.dirname(dir), "trilhas", "ligadas");

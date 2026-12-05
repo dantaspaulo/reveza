@@ -47,6 +47,8 @@ com o que foi provado e o que não foi, está em `docs/AGY.md`.
   guarda nova exige que toda função que lê as contas ou a atribuição olhe o assistente ou diga por que vale para os dois.
 - No painel: o aviso de conta livre para o trabalho fora dos projetos não conta a do agy, e o projeto não oferece conta
   do agy para marcar (a já marcada fica, para dar para desmarcar).
+- O comando novo do Claude Code 2.1.337 (`claude accept-program`) entrou na classificação do lançador como as versões
+  anteriores já o tratavam (conversa): o lançador não muda nesta versão.
 
 ### Para quem já usa
 
