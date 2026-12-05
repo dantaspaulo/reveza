@@ -1,5 +1,5 @@
 {
-  "ate": "0.24.0",
+  "ate": "0.25.0",
   "migracoes": {
     "0001_base.sql": "40e90c5da0e27cdf1bf333aae7f29c0f73866c44662b74b79214b9e9d5fda51a",
     "0002_agente.sql": "ce8fc7fe2007c8d3e5144ccab41c443fc4e96a97f1d9c995c3f0b86fc25efdc4",
@@ -55,6 +55,12 @@
     "0052_prioridade.sql": "b8dba6f8ec255b08dbad151c0badaea88168ec7ac38b9f0ceabbed9eaf6a2b21",
     "0053_conselho_contas.sql": "c682a3292c9de1d2cd0779caed6b974c42677365c1c62219de85f6b48c991946",
     "0054_uso_estranho_e_resumo_semana.sql": "bf64933977842c126d22bcd104c2619e6cb842a6d82fde9929df9828bcab8ad0",
-    "0055_atualizacao_por_etapas.sql": "6fab0a83d9f9a3f269895c20d8ec42a1bc3e6b6a45d37741ba1c61e26557576e"
+    "0055_atualizacao_por_etapas.sql": "6fab0a83d9f9a3f269895c20d8ec42a1bc3e6b6a45d37741ba1c61e26557576e",
+    "0056_provedor.sql": "437ad0252dd01af295a9b8b56b26892973c0805c13ab12c0ebf9480b66ba71ad",
+    "0057_provedor_funcoes.sql": "cc4bb533a04228007b417dc2731adf0e23ae5192ce33f66ddb10e0b92953b885",
+    "0058_conectar_agy.sql": "e607d817e7e396a8b84f353d3bdcc7562f64d54551d11a4a81c0bf42df13e0f7",
+    "0059_provedor_no_conselho.sql": "602a27bc2ccb2bec1c8fc1c4f850cab744bdff6dd3ee6489214c13c310fa7f8f",
+    "0060_provedor_nas_trilhas_e_alertas.sql": "de9d7efd3883b87207b5f8070305d202daed9ca96c068126389a3edfb37699e7",
+    "0061_uso_das_contas.sql": "128bc42177cdfaf2bc9d861789f63cbda89d1e0c0a7f17595ab133bf9562da8e"
   }
 }
