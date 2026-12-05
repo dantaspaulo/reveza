@@ -27,6 +27,11 @@ com o que foi provado e o que não foi, está em `docs/AGY.md`.
   não recebe nem segura conta do agy.
 - **Avisos por assistente.** O "sem conta livre" do agy tem texto e trava de 1 h próprios (antes um calava o outro), e
   o conselheiro de contas olha só as do Claude.
+- **O uso de agora das contas que estão em outro computador.** Quem lê o uso de uma conta é o computador que está com
+  ela; os outros guardavam a última leitura deles mesmos, e o `reveza status` mostrava um número de horas atrás. Agora
+  cada computador traz da nuvem, a cada 2 minutos, o uso que ela tem de cada conta do Claude (função nova, migração
+  0061) e o status mostra "(em uso no X, leitura da nuvem)". É só para mostrar: a troca, o histórico e o que o
+  computador grava seguem com a leitura dele. Nuvem antiga, sem a função: nada muda na tela.
 
 ### Correções da revisão (antes de sair)
 

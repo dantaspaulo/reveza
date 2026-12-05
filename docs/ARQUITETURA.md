@@ -554,6 +554,20 @@ do agy. O guia de uso e o que foi provado estão em `docs/AGY.md`.
 - **Limites conhecidos:** o login do agy pelo painel foi testado com um agy simulado; Mac e Windows dependem de o agy
   guardar o login em arquivo; as trilhas de projeto são só do Claude.
 
+### 6j-2. O uso das contas que estão em outro computador (0.25.0)
+
+Quem lê o uso de uma conta é o computador com a posse dela; os outros guardam a última leitura própria. A visão
+pública (`Trocador.publico()`: ponte, `reveza status`, barra) troca essa leitura velha pela da nuvem:
+- **Nuvem (0061):** `agente_uso_contas()`, só computador ativo, só leitura, sem parâmetro. Por conta do Claude com
+  leitura, as janelas da leitura mais recente (até 5 min antes da mais nova) e `com`, o nome do outro computador ativo
+  com posse de uso válida. Sem e-mail, cofre nem token.
+- **Agente (`uso-da-nuvem.ts`):** lê no máximo a cada 2 min, solto da busca; presa, abandona em 4 min; função ausente,
+  espera 1 h; erro, vale a última. A leitura guardada vence em 15 min.
+- **Regra central:** só o que se mostra muda. Decisão de troca, histórico, relato à nuvem e estado em disco seguem com
+  a leitura daqui. Nunca sobrepõe a conta em uso daqui nem a de uma trilha; só entra a leitura mais nova que a local e,
+  sem outro computador com a conta, só com mais de `LEITURA_VALIDA_S` de diferença (senão a leitura que este mesmo
+  computador relatou sairia marcada como da nuvem).
+
 ## 7. Nuvem: tabelas (todas com RLS ligado)
 
 | Tabela | Quem lê | Quem escreve |
