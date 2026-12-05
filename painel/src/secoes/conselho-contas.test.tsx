@@ -607,4 +607,13 @@ describe("cartão do conselheiro de contas (0.23.1)", () => {
     expect(texto()).toContain("Vale comprar pelo menos mais 1 conta deste plano")
     expect(texto()).not.toContain("Não deu para ler")
   })
+
+  it("0.25.0: a conta do agy fica fora do conselho, que é por plano do Claude (a nuvem só lê as do Claude, 0059)", async () => {
+    await montar()
+    expect(texto()).toContain("Conselheiro de contas")
+    // a conta do agy da demonstração só existe no agy (a outra tem o e-mail de uma conta do Claude)
+    expect(texto()).not.toContain("antigravity@exemplo.com")
+    // nem grupo sem plano, nem "sem leitura" por causa dela
+    expect(texto()).not.toContain("Sem leitura suficiente para entrar no conselho")
+  })
 })

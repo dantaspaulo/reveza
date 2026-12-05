@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDados, useEstado } from "@/dados/contexto"
+import { provedorDaConta } from "@/dados/derivados"
 import { ErroPainel } from "@/dados/fonte"
 import type { Conta, DadosEmpresas, Idioma } from "@/dados/tipos"
 import { useT } from "@/i18n"
@@ -148,7 +149,9 @@ export function ConselhoContas({ cadastro, aoRepetir }: { cadastro: CadastroCons
     if (!resposta || !dados) return null
     return montarConselho({
       resposta,
-      contas: estado.contas,
+      // 0.25.0: o conselho é por plano do Claude, e a nuvem só devolve as semanas das contas do Claude (0059); a conta do
+      // agy (sem plano nem nível) virava um grupo "Plano não informado" com "pouca leitura" e somava nos grupos do Claude
+      contas: estado.contas.filter((c) => provedorDaConta(c) === "claude"),
       dados,
       // o "agora" da nuvem, o mesmo relógio das semanas que ela separou
       agora: new Date(resposta.agora),
