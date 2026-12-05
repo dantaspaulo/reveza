@@ -46,6 +46,7 @@ const OS_DOIS = {
   painel_unidade: "edita o projeto; quem escolhe a conta filtra",
   rvz_vence_logo: "por id: quando a semana de uma conta vence",
   vigiar: "o aviso de conta sem login vale para os dois",
+  rvz_escolher: "as candidatas e o socorro já vêm do p_provedor; a junção com contas só lê a reserva",
 };
 
 function funcoesMaisNovas() {
