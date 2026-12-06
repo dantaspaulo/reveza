@@ -130,6 +130,13 @@ teste, o CHANGELOG ou a release.
   diz por que vale para os dois; as guardas `agente/test/provedor-lacos.test.ts` e
   `nuvem/testes/provedor-funcoes.test.mjs` recusam o laço ou a função nova sem isso. Chamada nova à nuvem com parâmetro
   novo: o computador que atualiza antes da nuvem não pode deixar de registrar as contas do Claude.
+- **regra da conta em uso** (0.26.0, 0062): uma regra que filtra a escolha (teto da semana, agenda, ou outra que vier)
+  vale também na saída da conta em uso, em todos os caminhos que põem ou mantêm conta: o passe de cada provedor, a
+  trilha, a sombra, o Trocar agora e a API. A troca à mão e a API têm as mesmas recusas (`api_trocar` copia o corpo de
+  `painel_trocar_agora`); recusa nova num, vai no outro, e no `bloqueioDaConta` do painel. O ramo novo da decisão nunca
+  vem antes do gatilho e nunca troca para conta acima do gatilho; o aviso dele vai com `regra` e sem `pct`, e o filtro
+  do aviso de uso alto o ignora. Motivo novo de troca por regra entra no `trocaPodeEsperar` do agente (espera memória);
+  o simulador do painel (`lib/regra.ts`) segue a ordem de `rvz_escolher`.
 
 ## Sempre precisa de gente (risco alto)
 - login e permissão, migração da nuvem, CI, instalador e o lançador das trilhas.

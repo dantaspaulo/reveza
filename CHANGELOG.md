@@ -7,6 +7,42 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.26.0 · 06/12/2026
+
+O limite da semana e a agenda de cada conta passam a valer também para a conta que já está em uso. Antes eles só
+filtravam a escolha da próxima conta: a conta que passava do limite da semana definido para ela seguia em uso até o
+gatilho de troca (uma conta com limite de 50% chegou a 94%). Mudam a nuvem e o painel; no programa dos computadores,
+só a espera por memória livre reconhece os motivos novos.
+
+### O que muda
+
+- **A conta em uso sai quando passa do limite da semana dela ou sai da agenda dela.** Com a troca automática ligada,
+  depois da espera entre trocas, o computador passa para a melhor conta livre abaixo do gatilho (a reserva por último),
+  com o motivo "a conta em uso passou do limite da semana dela" ou "a conta em uso está fora da agenda dela". Sem outra
+  livre, fica nela e o painel mostra um aviso (um a cada 5 h por conta), que não sai pelos canais e não cala o aviso
+  de uso alto da mesma conta. Acima do gatilho de
+  troca, decide o gatilho, como antes. Vale para o Claude e para o agy, nas trilhas dos projetos e no ensaio em sombra.
+- **A troca à mão recusa a conta fora da regra dela.** O Trocar agora do painel e a troca pela API recusam a conta que
+  passou do limite da semana dela ou está fora da agenda dela (a decisão a tiraria em seguida). No painel, o Usar agora
+  e a escolha em Computadores mostram o motivo e não deixam escolher; para usar a conta, suba o limite dela ou mude a
+  agenda. A recusa à mão vale também com a troca automática desligada: o limite e a agenda são os que a pessoa
+  definiu, como na conta esgotada.
+- **A troca pela regra espera memória livre**, como a troca por uso alto: com o computador sem memória, ela espera até
+  15 min antes de trocar. O programa de antes da 0.26.0 troca na hora.
+- **O simulador da página Como funciona** mostra os casos novos.
+
+### Correções
+
+- A troca pela API (`api_trocar`) ficou com as mesmas recusas do Trocar agora do painel: conta esgotada, conta do agy
+  em computador sem o agy e as de projeto só para conta do Claude. Desde a 0.25.0 só o painel recusava esses casos.
+
+### Para quem já usa
+
+- Migração 0062, reaplicável (só funções). Nada muda em tabela nem na configuração. Quem não definiu limite da semana
+  nem agenda em nenhuma conta não sente diferença.
+- Conta em uso que já está acima do limite da semana dela sai na primeira volta depois da atualização da nuvem, se houver
+  outra livre abaixo do gatilho.
+
 ## 0.25.0 · 01/12/2026
 
 Segundo assistente: além do Claude Code, o Reveza troca e renova as contas do **agy** (o Antigravity CLI, do Google),

@@ -131,6 +131,23 @@ aviso de limite. Para cada computador ligado:
   padrão nela);
 - a conta em uso pausada (ou sem login) sai de uso na hora, para a melhor que houver, mesmo com a troca automática
   desligada; o `painel_conta` decide na hora quando pausa uma conta em uso;
+- a regra da própria conta vale também em uso (0.26.0, migração 0062, `rvz_fora_da_regra`): antes, o teto da semana
+  (`teto_semana`) e a agenda só filtravam a escolha, e a conta que passava do teto já em uso seguia nela até o gatilho
+  de troca (uma conta com teto de 50% chegou a 94%). Agora, com a troca automática ligada, a conta em uso que passou do
+  teto da semana dela (leitura da `seven_day`, a renovada conta zero, sem leitura conta zero) ou está fora da agenda dela
+  sai depois da espera entre trocas, para a melhor livre abaixo do gatilho (`rvz_escolher`, com a reserva no fim), com o
+  motivo "a conta em uso passou do limite da semana dela" ou "a conta em uso está fora da agenda dela". Sem outra, fica
+  e grava um `aviso` com `regra` (sem `pct`), um a cada 5 h por conta e regra, que aparece só no painel; o filtro do
+  aviso de uso alto ignora esse aviso, então um não cala o outro. O ramo vem
+  depois do gatilho (acima dele, decide o gatilho, como antes) e antes da preferida, da devolução e do rodízio. Vale no
+  passe de cada provedor, na trilha (`rvz_decidir_trilha`, sem aviso, como o gatilho dela) e na sombra. A troca à mão
+  (`painel_trocar_agora` e `api_trocar`) recusa a conta fora da regra dela, senão a decisão a desfaria na volta
+  seguinte, e recusa também com a troca automática desligada (o limite e a agenda são os que a pessoa definiu, como
+  na conta esgotada); o painel desliga o "Usar agora" e a escolha em Computadores pelo mesmo critério. Na mesma migração a
+  `api_trocar` ficou com as recusas do painel que só ele tinha (conta esgotada, conta do agy em computador sem o agy,
+  conta só de projeto e sessão de projeto segurando). O agente sem nuvem não tem teto nem agenda; com a nuvem, a troca
+  com os dois motivos novos espera memória livre como a de uso alto (`trocaPodeEsperar`, até 15 min), e o agente de
+  antes da 0.26.0 não os reconhece e troca na hora;
 - conta preferida de cada computador (uma conta é preferida de um computador só): para ele vem antes das outras
   candidatas; com a troca automática ligada, ele volta para ela quando ela fica livre, depois da espera, menos se a
   conta atual foi pedida à mão (painel ou API), que fica até a próxima troca da regra; no rodízio ele fica nela; no
