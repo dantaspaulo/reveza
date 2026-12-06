@@ -24,6 +24,8 @@ export function motivoEmIngles(motivo: string): string {
     "conta que já estava no computador": "account already on the computer",
     "parado: cedeu a conta a um computador no limite": "idle: gave its account to a computer at the limit",
     "recebeu a conta de um computador parado": "got the account of an idle computer",
+    "a conta em uso passou do limite da semana dela": "the account in use passed its weekly limit",
+    "a conta em uso está fora da agenda dela": "the account in use is outside its schedule",
   };
   return Object.hasOwn(mapa, m) ? mapa[m]! : m;
 }

@@ -19,7 +19,6 @@ const ATRIBUICAO_OS_DOIS = {
   agente_marcar_login: "pelo par conta e computador",
   painel_conta: "pela conta: os computadores que a usam",
   painel_revogar_computador: "o computador revogado perde as duas linhas",
-  api_trocar: "pela conta e pelo par; rvz_atribuir põe a conta na linha do provedor dela",
   rvz_purgar_contas_saindo: "pela conta que sai",
   painel_empresa: "pela conta; o decidir do computador roda os dois passes",
   painel_unidade: "pela conta; o decidir do computador roda os dois passes",
@@ -38,7 +37,7 @@ const OS_DOIS = {
   agente_trilhas: "a escolha é da rvz_decidir_trilha, pelas candidatas da trilha (filtradas)",
   painel_empresa: "edita o projeto; a lista do transbordo só serve pelas candidatas da trilha (filtradas)",
   rvz_atribuir_trilha: "por id: grava a conta que a escolha (filtrada) deu",
-  api_trocar: "por id; rvz_atribuir põe a conta na linha do provedor dela",
+  // api_trocar saiu da lista na 0.26.0: com as recusas do painel (0062), ela olha o provedor
   painel_computador_preferida: "por id; a preferida só vale no passe do Claude, que filtra as candidatas (0057)",
   rvz_purgar_contas_saindo: "apaga a conta que saiu do Reveza, de qualquer provedor",
   rvz_decidir_trilha: "escolhe pelas candidatas da trilha (filtradas na 0060)",
@@ -47,6 +46,7 @@ const OS_DOIS = {
   rvz_vence_logo: "por id: quando a semana de uma conta vence",
   vigiar: "o aviso de conta sem login vale para os dois",
   rvz_escolher: "as candidatas e o socorro já vêm do p_provedor; a junção com contas só lê a reserva",
+  rvz_fora_da_regra: "por id: o limite da semana e a agenda de uma conta, de qualquer provedor (0.26.0)",
 };
 
 function funcoesMaisNovas() {

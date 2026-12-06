@@ -52,6 +52,9 @@ test("em inglês: a troca vem do texto e dos dados", () => {
   assert.equal(motivoEmIngles("constructor"), "constructor");
   assert.equal(motivoEmIngles("parado: cedeu a conta a um computador no limite"), "idle: gave its account to a computer at the limit");
   assert.equal(motivoEmIngles("recebeu a conta de um computador parado"), "got the account of an idle computer");
+  // 0.26.0 (0062)
+  assert.equal(motivoEmIngles("a conta em uso passou do limite da semana dela"), "the account in use passed its weekly limit");
+  assert.equal(motivoEmIngles("a conta em uso está fora da agenda dela"), "the account in use is outside its schedule");
 });
 
 test("em inglês: limite, sem conta livre, computador parado e conta que precisa entrar", () => {
