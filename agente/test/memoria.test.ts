@@ -20,6 +20,13 @@ describe("quando a troca pode esperar", () => {
       assert.equal(trocaPodeEsperar(m), false, m);
     }
   });
+  test("0.26.0: a saída da conta em uso pelo limite da semana dela ou pela agenda dela também espera", () => {
+    for (const m of ["a conta em uso passou do limite da semana dela", "a conta em uso está fora da agenda dela"]) {
+      assert.equal(trocaPodeEsperar(m), true, m);
+    }
+    // a sombra das trilhas e a conta que foi pausada continuam sem esperar
+    for (const m of ["a conta em uso foi pausada", "a conta passou do limite da semana dela"]) assert.equal(trocaPodeEsperar(m), false, m);
+  });
 });
 
 describe("a conta da espera", () => {

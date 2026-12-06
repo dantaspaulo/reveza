@@ -49,11 +49,17 @@ export const PADRAO_EDITOR = "claude.*input-format stream-json";
 const CONTAR_NO_WINDOWS =
   "@(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'claude.exe' -and $_.CommandLine -like '*--input-format stream-json*' }).Count";
 
-/** A troca automática (o gatilho abaixo de 100% ou o rodízio) pode esperar; a do limite, do painel, da API e do conserto, não. */
+/**
+ * A troca automática (o gatilho abaixo de 100%, o rodízio e, desde a 0.26.0, a saída da conta em uso pelo limite da
+ * semana dela ou pela agenda dela, motivos da migração 0062) pode esperar; a do limite, do painel, da API e do
+ * conserto, não.
+ */
 export function trocaPodeEsperar(motivo: string): boolean {
-  const m = /^chegou a (\d+(?:[.,]\d+)?)\s*%$/.exec(motivo.trim());
+  const t = motivo.trim();
+  const m = /^chegou a (\d+(?:[.,]\d+)?)\s*%$/.exec(t);
   if (m) return Number(m[1]!.replace(",", ".")) < 100;
-  return /^rodízio/i.test(motivo.trim());
+  if (t === "a conta em uso passou do limite da semana dela" || t === "a conta em uso está fora da agenda dela") return true;
+  return /^rodízio/i.test(t);
 }
 
 export interface PedidoDeTroca {
