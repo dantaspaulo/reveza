@@ -89,6 +89,10 @@ export type MotivoDecisao =
   | "troca_sessao_limite"
   | "troca_rodizio"
   | "espera_minima"
+  | "troca_teto"
+  | "troca_agenda"
+  | "fica_teto"
+  | "fica_agenda"
   | "sem_livre"
   | "rodizio_sem_livre"
   | "troca_preferida"
@@ -219,6 +223,25 @@ export function decidir(e: EntradaRegra): Decisao {
     if (e.sessaoBateuLimite) return resultado(proxima.id, "troca_sessao_limite")
     if (!esperou) return resultado(atual.id, "espera_minima")
     return resultado(proxima.id, e.modo === "limite" ? "troca_limite" : "troca_limiar")
+  }
+
+  // 0.26.0 (0062): a regra da própria conta vale também em uso. Passou do limite da semana dela ou está fora da agenda
+  // dela: depois da espera, vai para a primeira livre da fila; sem outra, fica, e o banco grava um aviso próprio (o texto
+  // do motivo diz), que não é o de uso alto.
+  const regra = atual.av.motivos.includes("teto_semana") ? "teto" : atual.av.motivos.includes("fora_agenda") ? "agenda" : null
+  if (regra) {
+    if (!esperou) return resultado(atual.id, "espera_minima")
+    // como rvz_escolher: a da fila que não é reserva; sem ela, a sem reserva entre o aviso e o gatilho, a de menos uso
+    // (socorro); por último a reserva
+    const semReserva = fila.find((c) => !c.reserva)
+    const socorro = semReserva
+      ? undefined
+      : contas
+          .filter((c) => !c.reserva && c.av.efetivo < gatilho && c.av.motivos.every((m) => m === "acima_aviso" || !BLOQUEIOS.includes(m)))
+          .sort((a, b) => a.av.efetivo - b.av.efetivo || a.id.localeCompare(b.id))[0]
+    const proxima = semReserva ?? socorro ?? fila[0]
+    if (proxima) return resultado(proxima.id, regra === "teto" ? "troca_teto" : "troca_agenda")
+    return resultado(atual.id, regra === "teto" ? "fica_teto" : "fica_agenda")
   }
 
   // Volta para a preferida quando ela está livre de novo.

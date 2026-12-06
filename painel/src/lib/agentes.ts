@@ -4,7 +4,7 @@
 // tela de Projetos e sem React, para testar sozinho: a tela mostra o que a nuvem fará depois de salvar, porque o
 // classificador é o mesmo de lib/empresas, que segue rvz_classificar.
 
-import { cheia, provedorDaConta, type EstadoConta } from "@/dados/derivados"
+import { agendaAgora, cheia, provedorDaConta, type EstadoConta } from "@/dados/derivados"
 import type { AgenteOpenBot, Conta, RegraPasta } from "@/dados/tipos"
 
 import { contasEmLigado, ligada, pastasEm, type PastaRascunho, type UnidadeRascunho } from "./cadastro"
@@ -329,17 +329,7 @@ interface CondicoesDoAviso {
 
 /** O mesmo dia e horário da agenda da nuvem. Se não for possível interpretar, não garante disponibilidade. */
 function agendaPermite(c: Conta, agora: Date, fuso: string): boolean {
-  if (!c.agenda.length) return true
-  try {
-    const partes = new Intl.DateTimeFormat("en-US", { timeZone: fuso, weekday: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(agora)
-    const obter = (tipo: string) => partes.find((p) => p.type === tipo)?.value ?? ""
-    const dia = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(obter("weekday")) + 1
-    const hora = `${obter("hour")}:${obter("minute")}:${obter("second")}`
-    const comSegundos = (s: string) => /^\d{2}:\d{2}$/.test(s) ? `${s}:00` : s
-    return dia > 0 && c.agenda.some((a) => a.dias.includes(dia) && hora >= comSegundos(a.de) && hora < comSegundos(a.ate))
-  } catch {
-    return false
-  }
+  return agendaAgora(c.agenda, agora, fuso) ?? false
 }
 
 /**

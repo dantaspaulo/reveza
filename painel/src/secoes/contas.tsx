@@ -730,11 +730,15 @@ function useTextoBloqueio() {
         ? t("contas.usarAgora.semLogin")
         : b.motivo === "esgotada"
           ? t("contas.usarAgora.esgotada")
-          : b.motivo === "jaUsa"
-            ? t("contas.usarAgora.jaUsa")
-            : b.motivo === "semAgy"
-              ? t("contas.usarAgora.semAgy")
-              : t("contas.usarAgora.ocupada", { computador: b.computador })
+          : b.motivo === "teto"
+            ? t("contas.usarAgora.teto")
+            : b.motivo === "foraDaAgenda"
+              ? t("contas.usarAgora.foraDaAgenda")
+              : b.motivo === "jaUsa"
+                ? t("contas.usarAgora.jaUsa")
+                : b.motivo === "semAgy"
+                  ? t("contas.usarAgora.semAgy")
+                  : t("contas.usarAgora.ocupada", { computador: b.computador })
 }
 
 /** O "Usar agora" à vista em cada conta: um clique abre a escolha do computador (com um só, já vem escolhido). */
@@ -742,7 +746,7 @@ function BotaoUsar({ conta, estado, aoUsar, className }: { conta: Conta; estado:
   const { t } = useT()
   const { pode } = usePermissao()
   const textoBloqueio = useTextoBloqueio()
-  const daConta = bloqueioDaConta(conta)
+  const daConta = bloqueioDaConta(conta, new Date(), estado.config.fuso)
   const livre = podeUsarEmAlgum(conta, estado)
   const pcs = computadoresParaUsar(estado)
   // sem nenhum computador onde ela possa entrar: o motivo do primeiro (já é a dele, ou está noutro) vai na dica

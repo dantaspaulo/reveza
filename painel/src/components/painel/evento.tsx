@@ -57,6 +57,11 @@ export function traduzirMotivo(motivo: string | null | undefined, { t }: Pick<T,
     "a conta em uso foi pausada": "motivo.pausada",
     "a conta em uso precisa entrar de novo": "motivo.semLogin",
     "a conta em uso foi removida": "motivo.removida",
+    // 0.26.0: a decisão (passe e trilha) e a sombra
+    "a conta em uso passou do limite da semana dela": "motivo.regraTeto",
+    "a conta em uso está fora da agenda dela": "motivo.regraAgenda",
+    "a conta passou do limite da semana dela": "motivo.regraTeto",
+    "a conta está fora da agenda dela": "motivo.regraAgenda",
     "parado: cedeu a conta a um computador no limite": "motivo.cedeu",
     "recebeu a conta de um computador parado": "motivo.recebeu",
     limite: "motivo.limite",
@@ -135,6 +140,11 @@ export function textoEvento(e: Evento, estado: Pick<Instantaneo, "contas" | "com
   if (d.criticas === "liberadas") return { titulo: t("evento.criticasLiberadas", { computador: vars.computador }), detalhe: null }
   if (d.prioridade === "segurando") return { titulo: t("evento.prioridadeSegurando", { gatilho, computador: vars.computador }), detalhe: null }
   if (d.prioridade === "liberadas") return { titulo: t("evento.prioridadeLiberadas", { computador: vars.computador }), detalhe: null }
+  // 0.26.0: a conta em uso passou do limite da semana dela ou saiu da agenda dela e fica por não haver outra (sem pct)
+  if (d.regra === "teto" || d.regra === "agenda") {
+    const chave = d.regra === "teto" ? "evento.regraTetoFica" : "evento.regraAgendaFica"
+    return { titulo: t(chave, { conta: vars.conta, computador: vars.computador }), detalhe: null }
+  }
   if (d.prioridade_mudou === true) {
     const nome = typeof d.nome === "string" && d.nome ? d.nome.slice(0, 80) : "?"
     // o valor vem do banco: só os três da lista viram chave de tradução

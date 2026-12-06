@@ -252,6 +252,9 @@ const MENSAGENS: [RegExp, string][] = [
   [/sem login guardado/i, "conta_precisa_login"],
   [/conta pausada ou sem login/i, "conta_pausada"],
   [/^este computador não tem o AGY$/i, "sem_agy"],
+  // 0.26.0 (0062): a troca à mão recusa a conta fora da regra dela
+  [/^a conta passou do limite da semana dela: suba o limite para usar$/i, "conta_no_teto"],
+  [/^a conta está fora da agenda dela agora$/i, "conta_fora_da_agenda"],
   [/^conta esgotada: espere a janela renovar$/i, "conta_esgotada"],
   [/^a conta é só de (empresas separadas ou está na trilha de uma empresa|projetos separados ou está na trilha de um projeto)$/i, "conta_reservada"],
   [/^uma sessão de (empresa ou projeto|projeto) está rodando na conta em uso: feche essa sessão antes de trocar$/i, "conta_segurada"],

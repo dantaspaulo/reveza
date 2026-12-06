@@ -187,6 +187,34 @@ describe("regra de alternar (espelho de decidir())", () => {
     expect(limite).toMatchObject({ contaId: "b", trocou: true, motivo: "troca_limiar" })
   })
 
+  it("0.26.0: a conta em uso no limite da semana dela ou fora da agenda dela sai depois da espera; sem outra, fica", () => {
+    const livre = conta("b", 5)
+    const noTeto = conta("a", 40, { p7: 50, tetoSemana: 50 })
+    const teto = decidir(entrada({ contas: [noTeto, livre] }))
+    expect(teto).toMatchObject({ contaId: "b", trocou: true, motivo: "troca_teto" })
+    const agenda = decidir(entrada({ contas: [conta("a", 40, { foraDaAgenda: true }), livre] }))
+    expect(agenda).toMatchObject({ contaId: "b", trocou: true, motivo: "troca_agenda" })
+    // dentro da espera entre trocas, fica
+    const cedo = decidir(entrada({ contas: [noTeto, livre], segundosDesdeUltimaTroca: 10 }))
+    expect(cedo).toMatchObject({ contaId: "a", trocou: false, motivo: "espera_minima" })
+    // sem outra livre (a outra também no limite dela), fica, sem o aviso de uso alto nem o alerta de nenhuma livre
+    const semOutra = decidir(entrada({ contas: [noTeto, conta("c", 5, { p7: 70, tetoSemana: 60 })] }))
+    expect(semOutra).toMatchObject({ contaId: "a", trocou: false, motivo: "fica_teto", aviso: false, alertaSemLivre: false })
+    const semOutraAgenda = decidir(entrada({ contas: [conta("a", 40, { foraDaAgenda: true })] }))
+    expect(semOutraAgenda).toMatchObject({ contaId: "a", trocou: false, motivo: "fica_agenda" })
+    // a reserva serve
+    expect(decidir(entrada({ contas: [noTeto, conta("r", 0, { reserva: true })] }))).toMatchObject({ contaId: "r", trocou: true })
+    // como rvz_escolher: a sem reserva entre o aviso e o gatilho vem antes da reserva; acima do gatilho, não
+    expect(decidir(entrada({ contas: [noTeto, conta("q", 92), conta("r", 0, { reserva: true })] }))).toMatchObject({ contaId: "q", motivo: "troca_teto" })
+    expect(decidir(entrada({ contas: [noTeto, conta("q", 96)] }))).toMatchObject({ contaId: "a", motivo: "fica_teto" })
+    // troca automática desligada: fica, como antes
+    expect(decidir(entrada({ auto: false, contas: [noTeto, livre] }))).toMatchObject({ contaId: "a", motivo: "auto_desligada" })
+    // acima do gatilho, decide o gatilho, como antes
+    expect(decidir(entrada({ contas: [conta("a", 96, { p7: 50, tetoSemana: 50 }), livre] }))).toMatchObject({ motivo: "troca_limiar" })
+    // abaixo do limite dela, nada muda
+    expect(decidir(entrada({ contas: [conta("a", 40, { p7: 49, tetoSemana: 50 }), livre] }))).toMatchObject({ contaId: "a", motivo: "fica_abaixo_aviso" })
+  })
+
   it("faixa e frequência do rodízio", () => {
     expect(faixaRodizio(90)).toEqual({ min: 68, max: 113 })
     expect(trocasPorDia(90)).toBe(16)

@@ -61,6 +61,9 @@ describe("FonteSupabase (partes puras)", () => {
 
   it("as recusas de troca da nuvem mostram o motivo específico", () => {
     expect(codigoDoErro("conta esgotada: espere a janela renovar")).toBe("conta_esgotada")
+    // 0.26.0 (0062)
+    expect(codigoDoErro("a conta passou do limite da semana dela: suba o limite para usar")).toBe("conta_no_teto")
+    expect(codigoDoErro("a conta está fora da agenda dela agora")).toBe("conta_fora_da_agenda")
     expect(codigoDoErro("a conta é só de empresas separadas ou está na trilha de uma empresa")).toBe("conta_reservada")
     expect(codigoDoErro("uma sessão de empresa ou projeto está rodando na conta em uso: feche essa sessão antes de trocar"))
       .toBe("conta_segurada")

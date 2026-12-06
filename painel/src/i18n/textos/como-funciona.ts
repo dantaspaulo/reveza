@@ -109,6 +109,12 @@ export default secao({
           troca_rodizio: "Hora do rodízio: vai para uma conta livre ({ordem}).",
           espera_minima:
             "Precisava trocar, mas a última troca foi há pouco: espera a espera mínima para não ficar trocando à toa.",
+          troca_teto: "A conta em uso passou do limite da semana dela: passa para outra livre, com a reserva por último.",
+          troca_agenda: "A conta em uso está fora da agenda dela: passa para outra livre, com a reserva por último.",
+          fica_teto:
+            "A conta em uso passou do limite da semana dela, mas nenhuma outra está livre: fica nela e o painel mostra um aviso.",
+          fica_agenda:
+            "A conta em uso está fora da agenda dela, mas nenhuma outra está livre: fica nela e o painel mostra um aviso.",
           sem_livre:
             "Precisava trocar, mas nenhuma conta está livre: se outro computador está parado há 60 minutos e há uma conta sem dono para ele ir, recebe a conta dele assim que ele a solta; senão, fica na atual e a nuvem manda o alerta.",
           rodizio_sem_livre: "Hora do rodízio, mas nenhuma outra conta está livre: fica.",
@@ -243,6 +249,12 @@ export default secao({
           troca_rodizio: "Rotation time: it goes to a free account ({ordem}).",
           espera_minima:
             "It should switch, but the last switch was recent: it waits the minimum wait to avoid pointless switching.",
+          troca_teto: "The account in use passed its weekly limit: it moves to another free one, with the reserve last.",
+          troca_agenda: "The account in use is outside its schedule: it moves to another free one, with the reserve last.",
+          fica_teto:
+            "The account in use passed its weekly limit, but no other account is free: it stays and the panel shows a warning.",
+          fica_agenda:
+            "The account in use is outside its schedule, but no other account is free: it stays and the panel shows a warning.",
           sem_livre:
             "It should switch, but no account is free: if another computer has been idle for 60 minutes and there is an unowned account for it to move to, it gets that computer's account as soon as it lets go; otherwise it stays and the cloud sends the alert.",
           rodizio_sem_livre: "Rotation time, but no other account is free: it stays.",

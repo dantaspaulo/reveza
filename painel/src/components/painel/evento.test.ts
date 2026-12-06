@@ -33,6 +33,21 @@ describe("traduzirMotivo", () => {
       expect(traduzirMotivo(m, { t: tr(en) })).not.toBe(m)
     }
   })
+  it("os motivos da regra da conta em uso (0.26.0) têm texto nos dois idiomas, na decisão e na sombra", async () => {
+    const { en, pt } = await import("@/i18n/dicionario")
+    const { traduzir } = await import("@/i18n/traduzir")
+    const tr = (dic: unknown) => ((k: string, v?: Record<string, string | number>) => traduzir(dic, {}, k, v)) as never
+    for (const m of [
+      "a conta em uso passou do limite da semana dela",
+      "a conta em uso está fora da agenda dela",
+      "a conta passou do limite da semana dela",
+      "a conta está fora da agenda dela",
+    ]) {
+      expect(traduzirMotivo(m, { t: tr(pt) })).not.toMatch(/^motivo\./)
+      expect(traduzirMotivo(m, { t: tr(en) })).not.toMatch(/^motivo\./)
+      expect(traduzirMotivo(m, { t: tr(en) })).not.toBe(m)
+    }
+  })
   it("nome de propriedade herdada não vira chave de tradução (não derruba a tela)", () => {
     for (const m of ["constructor", "__proto__", "toString", "hasOwnProperty"]) expect(traduzirMotivo(m, { t })).toBe(m)
   })
@@ -265,6 +280,24 @@ describe("textoEvento: a espera das sessões e a prioridade dos projetos (0.22.4
       expect(volta.titulo).not.toMatch(/evento\./)
       expect(volta.titulo).not.toBe(segura.titulo)
     }
+  })
+
+  it("o aviso da conta em uso fora da regra dela diz a conta e o computador, sem 'chegou a 0%' (0.26.0)", async () => {
+    const comConta = { contas: [{ id: "c1", email: "conta@exemplo.com" }], computadores: [{ id: "pc1", nome: "Notebook" }] } as never
+    for (const idioma of ["pt-BR", "en"] as const) {
+      const i = await tradutor(idioma)
+      const teto = textoEvento(ev("aviso", { regra: "teto", conta: "c1", computador: "pc1" }), comConta, i)
+      const agenda = textoEvento(ev("aviso", { regra: "agenda", conta: "c1", computador: "pc1" }), comConta, i)
+      for (const r of [teto, agenda]) {
+        expect(r.titulo).toContain("conta@exemplo.com")
+        expect(r.titulo).toContain("Notebook")
+        expect(r.titulo).not.toMatch(/(^|\D)0%|evento\./)
+      }
+      expect(teto.titulo).not.toBe(agenda.titulo)
+    }
+    const pt = await tradutor("pt-BR")
+    expect(textoEvento(ev("aviso", { regra: "teto", conta: "c1", computador: "pc1" }), comConta, pt).titulo).toContain("limite da semana")
+    expect(textoEvento(ev("aviso", { regra: "agenda", conta: "c1", computador: "pc1" }), comConta, pt).titulo).toContain("agenda")
   })
 
   it("a espera da prioridade baixa começa e acaba com texto próprio", async () => {

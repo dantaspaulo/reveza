@@ -52,6 +52,7 @@ import { fmtDuracao, fmtPct, fmtRelativo } from "@/lib/formato"
 import { comDemo } from "@/lib/demo"
 import { comandoInstalador, sistemaDoNavegador, type SistemaDoNavegador } from "@/lib/instalador"
 import { VERSAO_MINIMA_PARA_LIBERAR } from "@/lib/ligacao"
+import { bloqueioDaConta } from "@/lib/usar-agora"
 import { Link } from "@/lib/rota"
 import { cn } from "@/lib/utils"
 import { ICONE_SISTEMA } from "./visao-geral"
@@ -479,9 +480,12 @@ function DialogoTrocar({ pc, aberto, aoFechar }: { pc: Computador; aberto: boole
         </DialogHeader>
         <RadioGroup value={escolha} onValueChange={setEscolha} aria-label={t("computadores.trocar.conta")}>
           {opcoes.map((c) => {
-            // como na nuvem (painel_trocar_agora): pausada, sem login e esgotada não entram à mão
+            // como na nuvem (painel_trocar_agora): pausada, sem login, esgotada e, desde a 0.26.0, no limite da semana
+            // dela ou fora da agenda dela não entram à mão
             const esgotada = estadoConta(c, estado.config, agora) === "esgotada"
-            const bloqueada = ocupada(c.id) || c.precisaLogin || c.pausada || esgotada
+            const regra = bloqueioDaConta(c, agora, estado.config.fuso)?.motivo
+            const foraDaRegra = regra === "teto" || regra === "foraDaAgenda"
+            const bloqueada = ocupada(c.id) || c.precisaLogin || c.pausada || esgotada || foraDaRegra
             return (
               <FieldLabel key={c.id} htmlFor={`trocar-${c.id}`} className={cn(bloqueada && "opacity-60")}>
                 <Field orientation="horizontal">
@@ -497,7 +501,11 @@ function DialogoTrocar({ pc, aberto, aoFechar }: { pc: Computador; aberto: boole
                             ? t("estadoConta.pausada")
                             : esgotada
                               ? t("contas.usarAgora.esgotada")
-                              : `${t(`estadoConta.${estadoConta(c, estado.config, agora)}`)} · ${t("contas.usarAgora.uso", {
+                              : regra === "teto"
+                                ? t("contas.usarAgora.teto")
+                                : regra === "foraDaAgenda"
+                                  ? t("contas.usarAgora.foraDaAgenda")
+                                  : `${t(`estadoConta.${estadoConta(c, estado.config, agora)}`)} · ${t("contas.usarAgora.uso", {
                                 cinco: fmtPct(p5(c, agora), idioma),
                                 semana: fmtPct(p7(c, agora), idioma),
                               })}`}

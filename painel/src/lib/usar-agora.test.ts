@@ -55,6 +55,39 @@ describe("usar agora", () => {
     expect(bloqueioDaConta(conta("v", { pausada: true, janelas: semana.janelas }), agora)).toEqual({ motivo: "pausada" })
   })
 
+  it("0.26.0: no limite da semana dela ou fora da agenda dela, a conta não entra à mão, como na nuvem", () => {
+    const agora = new Date("2026-12-06T12:00:00.000Z") // domingo, 09:00 em São Paulo
+    const depois = "2026-12-10T00:00:00.000Z"
+    const antes = "2026-12-06T11:00:00.000Z"
+    const fuso = "America/Sao_Paulo"
+    const so = { computadores: [pc("a", null)], config: { fuso } }
+    const semana = (pct: number, resetEm = depois) => [{ tipo: "seven_day", pct, resetEm }] as Conta["janelas"]
+    const noTeto = conta("t", { tetoSemana: 50, agenda: [], janelas: semana(50) })
+    expect(bloqueioDaConta(noTeto, agora, fuso)).toEqual({ motivo: "teto" })
+    expect(bloqueioUsar(noTeto, so.computadores[0]!, so, agora)).toEqual({ motivo: "teto" })
+    expect(podeUsarEmAlgum(noTeto, so, agora), "o botão fica desativado").toBe(false)
+    expect(bloqueioDaConta(conta("u", { tetoSemana: 50, agenda: [], janelas: semana(49) }), agora, fuso)).toBe(null)
+    expect(bloqueioDaConta(conta("r", { tetoSemana: 50, agenda: [], janelas: semana(80, antes) }), agora, fuso), "a semana já renovou").toBe(null)
+    expect(bloqueioDaConta(conta("s", { tetoSemana: null, agenda: [], janelas: semana(99) }), agora, fuso), "sem limite definido").toBe(null)
+    // a esgotada e a pausa vêm antes do limite
+    expect(bloqueioDaConta(conta("e", { tetoSemana: 50, agenda: [], janelas: semana(100) }), agora, fuso)).toEqual({ motivo: "esgotada" })
+    expect(bloqueioDaConta(conta("p", { pausada: true, tetoSemana: 50, agenda: [], janelas: semana(60) }), agora, fuso)).toEqual({ motivo: "pausada" })
+
+    const diasUteis = conta("d", { tetoSemana: null, agenda: [{ dias: [1, 2, 3, 4, 5], de: "08:00", ate: "18:00" }] })
+    const domingo = conta("g", { tetoSemana: null, agenda: [{ dias: [7], de: "08:00", ate: "18:00" }] })
+    expect(bloqueioDaConta(diasUteis, agora, fuso)).toEqual({ motivo: "foraDaAgenda" })
+    expect(bloqueioUsar(diasUteis, so.computadores[0]!, so, agora)).toEqual({ motivo: "foraDaAgenda" })
+    expect(bloqueioDaConta(domingo, agora, fuso)).toBe(null)
+    expect(bloqueioDaConta(domingo, new Date("2026-12-06T22:00:00.000Z"), fuso), "19:00 já passou da faixa").toEqual({ motivo: "foraDaAgenda" })
+    // o dia gravado como texto (a nuvem aceita) vale como o número
+    const domingoTexto = conta("h", { tetoSemana: null, agenda: [{ dias: ["7"] as unknown as number[], de: "08:00", ate: "18:00" }] })
+    expect(bloqueioDaConta(domingoTexto, agora, fuso)).toBe(null)
+    // agenda que não se lê (fuso inválido) deixa usar, como a rvz_agenda_permite; sem o fuso, a agenda não pesa
+    expect(bloqueioDaConta(diasUteis, agora, "Nada/Isso")).toBe(null)
+    expect(bloqueioDaConta(diasUteis, agora)).toBe(null)
+    expect(bloqueioUsar(diasUteis, so.computadores[0]!, { computadores: so.computadores }, agora)).toBe(null)
+  })
+
   it("a ocupação é dentro do provedor (v3): a atribuição do agy não ocupa a conta do Claude, nem o contrário", () => {
     const pcAgy = (id: string, contaId: string | null, extra: Partial<Computador> = {}): Computador =>
       ({

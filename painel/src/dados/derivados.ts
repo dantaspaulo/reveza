@@ -53,6 +53,26 @@ export function p7(c: Conta, agora: Date) {
   return pctJanela(c, "seven_day", agora)
 }
 
+/**
+ * A agenda da conta deixa usar agora? O mesmo dia e horário da nuvem (rvz_agenda_permite): lista vazia é sempre; dia
+ * 1 é segunda; "de" entra e "ate" não, no fuso da configuração. null: não deu para interpretar (fuso inválido), e
+ * quem chama decide o que isso vale.
+ */
+export function agendaAgora(agenda: Conta["agenda"] | undefined, agora: Date, fuso: string): boolean | null {
+  if (!agenda?.length) return true
+  try {
+    const partes = new Intl.DateTimeFormat("en-US", { timeZone: fuso, weekday: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(agora)
+    const obter = (tipo: string) => partes.find((p) => p.type === tipo)?.value ?? ""
+    const dia = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(obter("weekday")) + 1
+    const hora = `${obter("hour")}:${obter("minute")}:${obter("second")}`
+    const comSegundos = (s: string) => /^\d{2}:\d{2}$/.test(s) ? `${s}:00` : s
+    // os dias por número: a nuvem aceita também o dia gravado como texto ("1" a "7")
+    return dia > 0 && agenda.some((a) => a.dias.some((d) => Number(d) === dia) && hora >= comSegundos(a.de) && hora < comSegundos(a.ate))
+  } catch {
+    return null
+  }
+}
+
 /** "claude-fable-5-1" vira "Fable 5.1"; nome que não segue esse formato fica como veio. */
 export function nomeDoModelo(modelo: string): string {
   const m = /^claude-([a-z]+)-(\d+)(?:-(\d+))?/i.exec(modelo.trim())

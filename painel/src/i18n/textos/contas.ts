@@ -76,6 +76,8 @@ export default secao({
         pausada: "Pausada: retome antes de usar",
         semLogin: "Precisa entrar de novo antes",
         esgotada: "Esgotada: espere a janela renovar",
+        teto: "No limite da semana dela: suba o limite para usar",
+        foraDaAgenda: "Fora da agenda dela agora",
         ocupada: "Em uso em {computador}",
         jaUsa: "Já é a conta deste computador",
         semAgy: "Este computador não tem o AGY",
@@ -123,7 +125,8 @@ export default secao({
         pausada: "Pausada",
         pausadaDica: "Fica fora do revezamento até você retomar.",
         teto: "Teto da semana",
-        tetoDica: "Com a semana neste ponto, a conta deixa de ser escolhida.",
+        tetoDica:
+          "Com a semana neste ponto, a conta deixa de ser escolhida e, com a troca automática ligada, sai de uso quando houver outra livre.",
         modelo: "Modelo do assistente",
         modeloDica:
           "Quando um computador passa para esta conta, o Reveza grava este modelo no assistente de código dele, para as sessões abertas depois. Quem trocar pelo /model fica com o seu até a próxima troca de conta. Precisa do agente 0.6.0.",
@@ -134,7 +137,8 @@ export default secao({
         modeloPlaceholder: "o nome do modelo, como no /model",
         modeloInvalido: "Só letras minúsculas, números, ponto e hífen, com [1m] no fim se quiser a janela de 1M.",
         agenda: "Agenda",
-        agendaDica: "Fora destes horários a conta não é escolhida. Sem faixa = qualquer hora.",
+        agendaDica:
+          "Fora destes horários a conta não é escolhida e, com a troca automática ligada, sai de uso quando houver outra livre. Sem faixa = qualquer hora.",
         salvo: "Regras de {conta} salvas",
       },
       agenda: {
@@ -278,6 +282,8 @@ export default secao({
         pausada: "Paused: resume it first",
         semLogin: "Needs to sign in again first",
         esgotada: "Used up: wait for the window to reset",
+        teto: "At its weekly limit: raise the limit to use it",
+        foraDaAgenda: "Outside its schedule now",
         ocupada: "In use on {computador}",
         jaUsa: "Already this computer's account",
         semAgy: "This computer does not have AGY",
@@ -326,7 +332,8 @@ export default secao({
         pausada: "Paused",
         pausadaDica: "Stays out of rotation until you resume it.",
         teto: "Weekly cap",
-        tetoDica: "Once the week reaches this point, the account stops being chosen.",
+        tetoDica:
+          "Once the week reaches this point, the account stops being chosen and, with automatic switching on, leaves use when another one is free.",
         modelo: "Assistant model",
         modeloDica:
           "When a computer switches to this account, Reveza writes this model into its coding assistant, for sessions opened afterwards. Anyone who changes it with /model keeps theirs until the next account switch. Needs agent 0.6.0.",
@@ -337,7 +344,8 @@ export default secao({
         modeloPlaceholder: "the model name, as in /model",
         modeloInvalido: "Only lowercase letters, digits, dots and hyphens, with [1m] at the end for the 1M window.",
         agenda: "Schedule",
-        agendaDica: "Outside these hours the account isn't chosen. No range = any time.",
+        agendaDica:
+          "Outside these hours the account isn't chosen and, with automatic switching on, leaves use when another one is free. No range = any time.",
         salvo: "Rules for {conta} saved",
       },
       agenda: {
