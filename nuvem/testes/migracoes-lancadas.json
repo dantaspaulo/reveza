@@ -1,5 +1,5 @@
 {
-  "ate": "0.25.0",
+  "ate": "0.26.0",
   "migracoes": {
     "0001_base.sql": "40e90c5da0e27cdf1bf333aae7f29c0f73866c44662b74b79214b9e9d5fda51a",
     "0002_agente.sql": "ce8fc7fe2007c8d3e5144ccab41c443fc4e96a97f1d9c995c3f0b86fc25efdc4",
@@ -61,6 +61,7 @@
     "0058_conectar_agy.sql": "e607d817e7e396a8b84f353d3bdcc7562f64d54551d11a4a81c0bf42df13e0f7",
     "0059_provedor_no_conselho.sql": "602a27bc2ccb2bec1c8fc1c4f850cab744bdff6dd3ee6489214c13c310fa7f8f",
     "0060_provedor_nas_trilhas_e_alertas.sql": "de9d7efd3883b87207b5f8070305d202daed9ca96c068126389a3edfb37699e7",
-    "0061_uso_das_contas.sql": "128bc42177cdfaf2bc9d861789f63cbda89d1e0c0a7f17595ab133bf9562da8e"
+    "0061_uso_das_contas.sql": "128bc42177cdfaf2bc9d861789f63cbda89d1e0c0a7f17595ab133bf9562da8e",
+    "0062_regra_da_conta_em_uso.sql": "f4ba02d3c407c3c7fea4644196ebfdbeda1e10d419e197653e5c28d0a576cad4"
   }
 }
