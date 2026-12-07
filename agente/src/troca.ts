@@ -991,6 +991,9 @@ export class Trocador {
       if (!ativa && !trilha) {
         c.precisaLogin = true;
         c.erro = "sem login guardado";
+        // 0.26.1: a parada que pede login volta no prazo das paradas, não a cada ciclo (com a nuvem, cada leitura é
+        // uma posse curta; o login que volta pelo cofre chega na leitura seguinte, e o Corrigir lê na hora)
+        this.ultimaLeitura[id] = t;
       }
       return;
     }
@@ -1025,6 +1028,7 @@ export class Trocador {
       if (r !== true) {
         c.precisaLogin = true;
         c.erro = "não consegui renovar o login";
+        this.ultimaLeitura[id] = t; // 0.26.1: o assistente tenta de novo no prazo das paradas, não a cada ciclo
         this.evento("erro", `${c.email}: o login venceu e não renovou; entre de novo pelo painel.`, { conta: id });
         return;
       }

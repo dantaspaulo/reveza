@@ -1431,3 +1431,94 @@ describe("0.16.4: leitura velha, login cancelado e posse vencida", () => {
     assert.equal(m.agente.trocador.principalMorta, null);
   });
 });
+
+// 0.26.1: a conta parada que pede login (sem login guardado, ou com o login morto) não marcava a hora da leitura. Cada
+// ciclo, de 15 em 15 s, pegava a posse curta, relatava e soltava de novo, em cada computador ligado: numa instalação
+// com 2 contas assim e 3 computadores, mais da metade das chamadas à nuvem, e no plano grátis do Supabase cada chamada
+// pesa no disco do banco. Com o login morto, o assistente ainda rodava duas vezes a cada ciclo para tentar renovar.
+// Agora ela volta a ser lida no prazo das contas paradas (5 min), e o login que volta pelo cofre chega nesse prazo.
+describe("conta parada que pede login: leitura no prazo das paradas", () => {
+  const MORREU = () => ({ codigo: 1, saida: "", erro: "OAuth token refresh failed: invalid_grant" });
+  const posses = (id: string) => fns("pegarPosse").filter((x) => x.args[0] === id).length;
+
+  async function comParada(): Promise<{ b: string; bId: string }> {
+    await preparar();
+    await ativaEm(m, "A", 10);
+    await m.agente.esperar();
+    await m.agente.busca();
+    m.agente.online = true;
+    const bId = await semear("B");
+    const b = contaEstacionada(m, "B", 3, { contaId: bId });
+    e().contas[b]!.versaoCofre = 2;
+    return { b, bId };
+  }
+
+  async function ciclosDe15s(n: number) {
+    for (let i = 0; i < n; i++) {
+      await m.relogio.avancar(15_000);
+      await m.agente.ciclo();
+    }
+  }
+
+  test("sem login aqui nem no cofre: uma posse curta a cada 5 min, não a cada ciclo", async () => {
+    const { b, bId } = await comParada();
+    m.cred.d.delete(pasta(b));
+    banco.contas.get(bId)!.cofre = null;
+    await m.agente.ciclo();
+    assert.equal(posses(bId), 1);
+    assert.equal(e().contas[b]!.precisaLogin, true);
+    await ciclosDe15s(4);
+    assert.equal(posses(bId), 1, "dentro dos 5 min, nenhuma posse a mais");
+    await m.relogio.avancar(241_000);
+    await m.agente.ciclo();
+    assert.equal(posses(bId), 2, "passados os 5 min, lê de novo");
+  });
+
+  test("login morto: o assistente tenta renovar uma vez a cada 5 min, não a cada ciclo", async () => {
+    const { b, bId } = await comParada();
+    const k = (await lerChave(m.guarda))!;
+    const vencido = cifrarLogin(k, aadConta(bId, 2), blob("B1", true, 30, m.relogio.agora()));
+    banco.contas.get(bId)!.cofre = { ...vencido, versao: 2, expira_em: null };
+    m.cred.d.set(pasta(b), blob("B1", true, 30, m.relogio.agora()));
+    m.cli.aoRenovar = MORREU;
+    await m.relogio.avancar(60_000);
+    await m.agente.ciclo();
+    assert.equal(e().contas[b]!.precisaLogin, true);
+    const renovacoes = m.cli.renovacoes.length;
+    assert.ok(renovacoes > 0);
+    assert.equal(posses(bId), 1);
+    await ciclosDe15s(4);
+    assert.equal(m.cli.renovacoes.length, renovacoes, "dentro dos 5 min, o assistente não roda de novo");
+    assert.equal(posses(bId), 1);
+    await m.relogio.avancar(241_000);
+    await m.agente.ciclo();
+    assert.equal(posses(bId), 2, "passados os 5 min, tenta de novo");
+  });
+
+  test("o login que volta pelo cofre (alguém entrou de novo em outro computador) chega na leitura seguinte", async () => {
+    const { b, bId } = await comParada();
+    m.cred.d.delete(pasta(b));
+    banco.contas.get(bId)!.cofre = null;
+    await m.agente.ciclo();
+    assert.equal(e().contas[b]!.precisaLogin, true);
+    const k = (await lerChave(m.guarda))!;
+    const novo = cifrarLogin(k, aadConta(bId, 3), blob("B5", true, 3600, m.relogio.agora()));
+    banco.contas.get(bId)!.cofre = { ...novo, versao: 3, expira_em: null };
+    await m.relogio.avancar(301_000);
+    await m.agente.ciclo();
+    assert.equal(e().contas[b]!.precisaLogin, false);
+    assert.equal(m.cred.token(pasta(b)), "B5");
+  });
+
+  test("a conta parada com login bom segue lida a cada 5 min (como antes)", async () => {
+    const { bId } = await comParada();
+    m.api.usos.B = 30;
+    await m.agente.ciclo();
+    assert.equal(posses(bId), 1);
+    await ciclosDe15s(4);
+    assert.equal(posses(bId), 1);
+    await m.relogio.avancar(241_000);
+    await m.agente.ciclo();
+    assert.equal(posses(bId), 2);
+  });
+});
