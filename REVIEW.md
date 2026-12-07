@@ -137,6 +137,11 @@ teste, o CHANGELOG ou a release.
   vem antes do gatilho e nunca troca para conta acima do gatilho; o aviso dele vai com `regra` e sem `pct`, e o filtro
   do aviso de uso alto o ignora. Motivo novo de troca por regra entra no `trocaPodeEsperar` do agente (espera memória);
   o simulador do painel (`lib/regra.ts`) segue a ordem de `rvz_escolher`.
+- **peso no banco** (0.26.1): o banco do plano grátis do Supabase tem pouca memória e um orçamento de disco por dia.
+  Laço novo que chama a nuvem (agente, painel, agenda) diz a frequência e o que acontece quando dá errado: todo caminho
+  que sai cedo de uma leitura (sem login, login morto, recusa) marca a hora dela (`ultimaLeitura`), senão o ciclo de
+  15 s repete a chamada. O painel não relê com a aba escondida (`dados/contexto.tsx`). Tabela que cresce sem fim (o
+  registro do pg_cron, histórico) tem limpeza agendada, numa migração `.supabase.sql` reaplicável.
 
 ## Sempre precisa de gente (risco alto)
 - login e permissão, migração da nuvem, CI, instalador e o lançador das trilhas.

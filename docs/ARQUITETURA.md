@@ -93,7 +93,11 @@ O token de renovação gira a cada uso. Dois computadores com a mesma cópia que
 - O computador renova a posse a cada busca (expira em 2 min sem renovar). Antes de soltar uma conta, ele cifra e
   devolve ao cofre o login mais novo, e só então solta.
 - Leitura de uso de conta parada: a nuvem escolhe um computador ligado, que pega a posse curta, renova se precisar,
-  lê, devolve ao cofre e solta.
+  lê, devolve ao cofre e solta. Cada computador lê cada conta parada de 5 em 5 minutos (`LER_ESTACIONADA_S`), também a
+  que pede login (sem login guardado ou com o login morto): até a 0.26.0 ela não marcava a hora da leitura e voltava a
+  cada ciclo de 15 s, com posse curta, relato e o assistente tentando renovar a cada vez (com 2 contas assim e 3
+  computadores, mais da metade das chamadas à nuvem). O login que volta pelo cofre chega na leitura seguinte; o
+  Corrigir lê na hora.
 - A cópia mais nova vence (0.16.4). Ao pegar a posse, o computador compara a cópia local com a do cofre: a local com
   token de renovação e validade mais longa é um login mais novo (entrada de novo feita aqui, renovação que não chegou a
   subir) e fica, e é ela que sobe ao cofre ao soltar; senão vale a do cofre. Antes, a do cofre sempre passava por cima:
@@ -1161,6 +1165,21 @@ Menu lateral, nada empilhado numa tela só:
 12. **Saúde**: o resultado do `doctor` de cada computador, atraso da busca, versão.
 
 Modo demonstração: `?demo=1` ou instalação `--demo` liga dados de exemplo gerados no próprio navegador, sem nuvem.
+
+### 9b. Quanto o painel e a agenda pesam no banco (0.26.1)
+
+No plano grátis do Supabase o banco tem pouca memória, e o que passa dela vai para o disco, que tem um orçamento
+diário de leitura e escrita. O tamanho dos dados pesa pouco; o que pesa é a quantidade de leituras e gravações.
+- O painel (`dados/contexto.tsx`) relê o instantâneo pelo aviso do tempo real, no máximo a cada 15 s. Com a aba
+  escondida não relê (nem pelo aviso nem pelo relógio) e relê uma vez ao voltar. A rede de segurança relê a cada 30 s com o
+  tempo real caído e a cada 5 minutos com ele ligado (ele pode perder um aviso sem cair). As consultas que dependem do
+  instantâneo (uso de hoje, conselheiro de contas) seguem a mesma regra, porque só releem quando ele muda.
+- A agenda grava uma linha por execução em `cron.job_run_details`, que o pg_cron nunca apaga (umas 5 mil por dia). A
+  tarefa `reveza-limpeza-registro` (migração 0063, só no Supabase, 04:37 UTC) apaga as execuções terminadas há mais
+  de 3 dias das tarefas do Reveza e das que já não existem; a em andamento e o registro de tarefas de outros sistemas
+  no mesmo banco ficam. Separada da `reveza-limpeza`: se uma falhar, a outra segue.
+- O "Tempo de atualização" de Troca, Ajustes (`intervalo_s`) é a frequência da busca de cada computador: 30 s pesa
+  metade de 15 s.
 
 ## 10. Instalador (no padrão do Claquete)
 

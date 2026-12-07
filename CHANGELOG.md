@@ -7,6 +7,32 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.26.1 · 07/12/2026
+
+Menos leitura e escrita no banco da nuvem. No plano grátis do Supabase o banco tem pouca memória, e cada leitura a
+mais pesa no orçamento diário de disco; uma instalação com 3 computadores e o painel aberto o dia todo recebeu o aviso
+de que esse orçamento estava acabando. O tamanho dos dados não era o problema: era a quantidade de chamadas. Mudam o
+programa dos computadores, a nuvem e o painel.
+
+### O que muda
+
+- **A conta parada que pede login é lida de 5 em 5 minutos, como as outras paradas.** Antes, a conta sem login
+  guardado (ou com o login morto) voltava a cada 15 s em cada computador ligado, pegando e soltando a posse na nuvem,
+  e com o login morto o assistente tentava renovar duas vezes a cada vez. O login que volta pelo cofre (alguém entrou
+  de novo em outro computador) chega na leitura seguinte; o Corrigir do painel lê na hora, como antes.
+- **O painel não relê a nuvem com a aba escondida.** Ele relê uma vez quando a pessoa volta para a aba. Com a aba
+  visível, o aviso do tempo real continua relendo no máximo a cada 15 s; a rede de segurança relê a cada 5 minutos com
+  o tempo real ligado (antes, a cada 30 s) e a cada 30 s com ele caído, como antes. O conselheiro de contas e o uso de
+  hoje seguem a mesma regra.
+- **O registro da agenda se limpa sozinho.** O pg_cron grava uma linha por execução e nunca apaga (umas 5 mil por dia).
+  Uma tarefa nova (`reveza-limpeza-registro`, todo dia às 04:37 UTC, migração 0063) apaga as execuções terminadas há
+  mais de 3 dias das tarefas do Reveza. O registro de tarefas de outros sistemas no mesmo banco fica.
+
+### Dica
+
+- O "Tempo de atualização" de Troca, Ajustes é a frequência com que cada computador consulta a nuvem. Em 30 s, ele
+  pesa metade de 15 s; em troca, a conta nova pode levar até 15 s a mais para entrar.
+
 ## 0.26.0 · 06/12/2026
 
 O limite da semana e a agenda de cada conta passam a valer também para a conta que já está em uso. Antes eles só
