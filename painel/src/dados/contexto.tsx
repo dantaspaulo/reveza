@@ -63,15 +63,21 @@ export function DadosProvider({ fonte, children }: { fonte: Fonte; children: Rea
     void recarregar()
     // O tempo real avisa a cada mudança (os computadores mexem de 5 em 5 s): relê no máximo a cada 15 s.
     // Depois de uma ação de quem está no painel, useAcao relê na hora.
+    // Aba escondida não relê (0.26.1): no plano grátis do Supabase cada leitura pesa no disco do banco, e o painel
+    // aberto o dia todo em segundo plano relia a cada 15 a 30 s sem ninguém olhar. A volta para a aba relê na hora.
+    const escondida = () => typeof document !== "undefined" && document.visibilityState === "hidden"
     let espera: ReturnType<typeof setTimeout> | null = null
     let ultima = Date.now()
+    const reler = () => {
+      ultima = Date.now()
+      void recarregar()
+    }
     const aoMudar = () => {
-      if (espera) return
+      if (espera || escondida()) return
       const falta = Math.max(300, ultima + 15_000 - Date.now())
       espera = setTimeout(() => {
         espera = null
-        ultima = Date.now()
-        void recarregar()
+        if (!escondida()) reler()
       }, falta)
     }
     let atual: EstadoTempoReal = "conectando"
@@ -89,20 +95,23 @@ export function DadosProvider({ fonte, children }: { fonte: Fonte; children: Rea
     const religarSePreciso = () => {
       if (atual !== "ligado" && Date.now() - desde > 10_000) ligar()
     }
-    // rede de segurança: se o tempo real cair, relê a cada 30 s e ao voltar para a aba
+    // Rede de segurança, só com a aba visível: com o tempo real caído, relê a cada 30 s; ligado, a cada 5 min (ele pode
+    // perder um aviso sem cair). E relê ao voltar para a aba.
     const intervalo = setInterval(() => {
-      void recarregar()
+      if (escondida()) return
       religarSePreciso()
+      if (atual === "ligado" && Date.now() - ultima < 300_000) return
+      reler()
     }, 30_000)
     const aoVoltar = () => {
       if (document.visibilityState !== "visible") return
-      void recarregar()
+      reler()
       religarSePreciso()
     }
     // A aba que o navegador congelou para poupar memória (ou que voltou do cache de ir e voltar) volta com o canal
     // parecendo vivo e às vezes morto: relê na hora e assina de novo.
     const aoDescongelar = () => {
-      void recarregar()
+      reler()
       ligar()
     }
     const aoMostrar = (ev: PageTransitionEvent) => {
@@ -110,8 +119,8 @@ export function DadosProvider({ fonte, children }: { fonte: Fonte; children: Rea
     }
     const aoMudarRede = () => {
       setOnline(navigator.onLine)
-      if (!navigator.onLine) return
-      void recarregar()
+      if (!navigator.onLine || escondida()) return
+      reler()
       religarSePreciso()
     }
     document.addEventListener("visibilitychange", aoVoltar)
