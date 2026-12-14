@@ -24,6 +24,8 @@ const ATRIBUICAO_OS_DOIS = {
   painel_unidade: "pela conta; o decidir do computador roda os dois passes",
   rvz_atribuir_trilha: "pela conta: ela não pode estar em outra atribuição, de nenhum provedor",
   rvz_principal_segura: "a trava só se grava na linha do Claude (agente_segurar_principal) e só o Claude a consulta",
+  rvz_pode_doar: "pela conta do doador: em outro computador por qualquer linha, ela não é cedida (0.28.0)",
+  agente_marcar_login_proprio: "pelo par computador e conta, como o agente_marcar_login (0.28.0)",
 };
 
 const OS_DOIS = {
@@ -47,6 +49,7 @@ const OS_DOIS = {
   vigiar: "o aviso de conta sem login vale para os dois",
   rvz_escolher: "as candidatas e o socorro já vêm do p_provedor; a junção com contas só lê a reserva",
   rvz_fora_da_regra: "por id: o limite da semana e a agenda de uma conta, de qualquer provedor (0.26.0)",
+  rvz_sem_login_para: "por id: o login comum de uma conta, de qualquer provedor (0.28.0)",
 };
 
 function funcoesMaisNovas() {

@@ -75,6 +75,21 @@ create table cofre (
   gravado_em timestamptz not null default now()
 );
 
+-- O login próprio de uma conta num computador (0067): o Entrar feito nele, para a mesma conta valer em dois. Nasce e
+-- fica naquele computador; só ele grava e lê a linha dele (dado associado `proprio|conta|computador|versao`). Nunca vai
+-- ao cofre comum.
+create table cofre_proprio (
+  conta_id uuid not null references contas on delete cascade,
+  computador_id uuid not null references computadores on delete cascade,
+  cifrado bytea not null,
+  nonce bytea not null check (length(nonce) = 12),
+  versao bigint not null check (versao > 0),
+  expira_em timestamptz,
+  precisa_login boolean not null default false,  -- o login próprio caiu: pede o Entrar de novo neste computador
+  gravado_em timestamptz not null default now(),
+  primary key (conta_id, computador_id)
+);
+
 create table posse (
   conta_id uuid primary key references contas on delete cascade,
   computador_id uuid not null references computadores on delete cascade,
@@ -92,6 +107,9 @@ create table atribuicao (
   decidido_em timestamptz not null default now(),
   teto_manual boolean not null default false,  -- escolhida no painel: o teto da semana não a tira (0064); some quando a conta muda
   teto_manual_ate timestamptz,                 -- até a renovação da semana lida na escolha (0064)
+  login_proprio boolean not null default false,  -- usa a conta pelo login próprio deste computador (0067; derivada
+                                                 -- por gatilho do cofre_proprio). O índice atribuicao_conta_unica
+                                                 -- (conta_id) só vale para o login comum: um computador por conta
   primary key (computador_id, provedor)
 );
 
@@ -159,7 +177,8 @@ create table comandos (
   computador_id uuid not null references computadores on delete cascade,
   acao text not null check (acao in ('conectar', 'entrar_de_novo', 'cancelar_login', 'codigo_login', 'atualizar',
                                      'diagnostico', 'retomar_sessao', 'ligar',
-                                     'conectar_agy', 'entrar_de_novo_agy', 'cancelar_login_agy', 'codigo_login_agy')),
+                                     'conectar_agy', 'entrar_de_novo_agy', 'cancelar_login_agy', 'codigo_login_agy',
+                                     'entrar_proprio')),
   corpo jsonb not null default '{}' check (pg_column_size(corpo) <= 4096),
   estado estado_comando not null default 'pendente',
   resposta jsonb,
@@ -254,6 +273,13 @@ create table auditoria (
 -- agente_soltar_posse(conta_id)                                 -> {ok}
 -- agente_registrar_conta(email, organizacao, plano, nivel, cifrado, nonce, expira_em, organizacao_id, account_uuid, provedor)
 --                                                               -> {conta_id}  (login novo; e-mail + provedor + organização é a conta, 0035/0057)
+-- agente_gravar_login_proprio(conta_id, cifrado, nonce, versao_anterior, expira_em, organizacao_id)
+--                                                               -> {ok, versao}  (0068: a linha deste computador em
+--                                                               cofre_proprio; recusa com posse viva do login comum
+--                                                               aqui ou login de outra organização; a linha da
+--                                                               atribuição deste computador vira login_proprio)
+-- agente_marcar_login_proprio(conta_id, precisa)                -> {ok}  (0068: só o login próprio deste computador;
+--                                                               caído, ele sai da conta e decide na hora)
 -- agente_relatar_uso(janelas jsonb, historico jsonb)            -> {ok}
 -- agente_relatar_tokens(linhas jsonb, sessoes jsonb)            -> {ok}
 -- agente_limite(conta_id, sessao, tipo)                         -> {ok}  (sessão bateu o limite: decide na hora)
@@ -281,19 +307,25 @@ create table auditoria (
 -- painel_conta(conta_id, campos jsonb)           cor, prioridade, reserva, pausada, agenda, teto_semana
 -- painel_trocar_agora(computador_id, conta_id)   força atribuição (respeita posse); desde a 0065 passa por cima do
 --                                               teto da semana (marca teto_manual) e a recusa por projeto traz
---                                               `projeto` com o nome
+--                                               `projeto` com o nome; desde a 0068 a conta em uso em outro
+--                                               computador passa quando o destino tem o login próprio dela (a
+--                                               recusa sem ele traz `entrar_aqui`). O rodízio nunca compartilha
 -- painel_remover_conta(conta_id)                tira a conta (0031): o computador que está nela vai antes para outra;
 --                                               sem outra para ele, recusa. Desde a 0032 a conta fica pausada com
 --                                               sai_em (10 min) e só então sai de vez (registro em contas_removidas)
 -- painel_desfazer_remocao(conta_id)            dentro do prazo, a conta volta como estava (a pausa de antes)
--- painel_comando(computador_id, acao, corpo)     enfileira para o computador (a ação ligar saiu na 0.2.0)
+-- painel_comando(computador_id, acao, corpo)     enfileira para o computador (a ação ligar saiu na 0.2.0);
+--                                               entrar_proprio ({conta_id, email} de uma conta do Claude) na 0068;
+--                                               a nuvem acrescenta a organizacao_id da conta ao pedido
 -- painel_convidar(email, papel) / painel_revogar_membro(user_id) / painel_mudar_papel(user_id, papel)
 -- painel_revogar_computador(computador_id)
 -- painel_computador_preferida(computador_id, conta_id)  conta preferida (null tira); livre agora, passa para ela
 -- painel_computador_nome(computador_id, nome)   nome dado no painel (0029); o registro do agente não o troca; vazio volta ao do sistema
 -- painel_ligacao_aprovador(computador_novo, aprovador, idioma)  em qual computador (e língua) a janela de liberar abre
 -- painel_alerta(...) / painel_webhook(...) / painel_chave_api(...)  (segredos vão ao Vault pela função)
--- Qualquer membro: painel_meu_idioma(idioma), painel_push_inscrever(endpoint, p256dh, auth)
+-- Qualquer membro: painel_meu_idioma(idioma), painel_push_inscrever(endpoint, p256dh, auth),
+--   painel_logins_proprios() -> [{conta_id, computador_id, expira_em, versao, precisa_login, gravado_em}] (0068, sem o
+--   cifrado)
 
 -- ------------------------------------------------------------------------------------------------ decisão
 -- decidir(computador_id default null) -> roda a regra da seção 6 da ARQUITETURA para um ou todos os computadores;

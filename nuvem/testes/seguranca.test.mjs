@@ -5,7 +5,8 @@ import { banco } from "./apoio.mjs";
 const TABELAS = ["membros", "convites", "computadores", "contas", "cofre", "posse", "atribuicao", "uso_janelas",
   "uso_historico", "uso_tokens", "sessoes", "eventos", "comandos", "config", "alertas", "push_inscricoes",
   "chaves_api", "webhooks_saida", "ligacoes", "ligacao_pedidos", "auditoria", "empresas", "conta_empresas",
-  "pastas_empresa", "agentes_openbot", "atribuicao_trilhas", "trilhas_sombra", "empresa_computadores", "cadastro_operacoes"];
+  "pastas_empresa", "agentes_openbot", "atribuicao_trilhas", "trilhas_sombra", "empresa_computadores", "cadastro_operacoes",
+  "cofre_proprio"];
 
 test("anon não lê nem escreve tabela nenhuma", async () => {
   const b = await banco();
@@ -39,6 +40,8 @@ test("ninguém lê o cofre direto, nem o administrador", async () => {
   const admin = { id: await b.usuario("admin"), aal: "aal2" };
   await assert.rejects(b.como(admin, "select * from public.cofre"), /permission denied/);
   await assert.rejects(b.como(pc, "select * from public.cofre"), /permission denied/);
+  await assert.rejects(b.como(admin, "select * from public.cofre_proprio"), /permission denied/);
+  await assert.rejects(b.como(pc, "select * from public.cofre_proprio"), /permission denied/);
   await assert.rejects(b.como(admin, "select * from public.ligacoes"), /permission denied/);
 });
 
