@@ -104,7 +104,7 @@ import { fmtFuturo, fmtHora, fmtPct, fmtRelativo } from "@/lib/formato"
 import { planoSemana } from "@/lib/plano"
 import { Link } from "@/lib/rota"
 import { cn } from "@/lib/utils"
-import { bloqueioManualDaConta, bloqueioUsar, computadoresParaUsar, motivoNaLista, notaTetoManual, podeUsarEmAlgum } from "@/lib/usar-agora"
+import { bloqueioManualDaConta, bloqueioUsar, computadoresParaUsar, motivoNaLista, notaTetoManual, ofereceEntrarAqui, podeUsarEmAlgum } from "@/lib/usar-agora"
 import { useDialogo } from "@/hooks/use-dialogo"
 import { useTextoBloqueio } from "@/hooks/use-texto-bloqueio"
 import { ConselhoContas } from "./conselho-contas"
@@ -404,6 +404,14 @@ function InfoConta({ conta, estado, agora }: { conta: Conta; estado: Instantaneo
   // com os dois assistentes na lista, o selo diz de quem é cada conta (o mesmo e-mail existe nos dois)
   const mistura = estado.contas.some((c) => provedorDaConta(c) === "agy")
   const pc = conta.posse ? estado.computadores.find((c) => c.id === conta.posse?.computadorId) : undefined
+  // quem usa a conta: o do login comum (pela posse de uso) e, desde a 0.28.0, os do login próprio de cada um
+  const usam = [
+    ...(pc && conta.posse?.motivo === "uso" ? [pc.nome] : []),
+    ...(conta.emUsoProprio ?? []).flatMap((id) => {
+      const q = estado.computadores.find((c) => c.id === id && c.id !== pc?.id)
+      return q ? [q.nome] : []
+    }),
+  ]
   // o ritmo da semana (era a tela Plano até a 0.12.0): só quando, nesse ritmo, a conta acaba antes de renovar
   const semana = planoSemana({ p7: p7(conta, agora), resetEm: resetDe(conta, "seven_day"), agora, teto: conta.tetoSemana })
   const esgotaEm = semana?.ritmo === "acima" && !conta.saiEm ? semana.esgotaEm : null
@@ -432,7 +440,7 @@ function InfoConta({ conta, estado, agora }: { conta: Conta; estado: Instantaneo
             ? t("contas.lido", { quando: fmtRelativo(conta.lidoEm, agora, idioma) })
             : t("contas.semLeitura")}
         </span>
-        {pc && conta.posse?.motivo === "uso" ? <span>· {t("contas.emUsoEm", { computador: pc.nome })}</span> : null}
+        {usam.length ? <span>· {t("contas.emUsoEm", { computador: usam.join(", ") })}</span> : null}
       </div>
       {conta.saiEm ? <SaindoDoReveza conta={conta} saiEm={conta.saiEm} agora={agora} /> : null}
     </div>
@@ -774,7 +782,11 @@ function DialogoUsarAgora({ conta, aberto, aoFechar }: { conta: Conta | null; ab
   const possiveis = conta ? pcs.filter((pc) => bloqueioUsar(conta, pc, estado) === null) : []
   const [escolha, setEscolha] = React.useState(possiveis.length === 1 ? possiveis[0]!.id : "")
   const [enviando, setEnviando] = React.useState(false)
+  // 0.28.0: o Entrar só num computador, para a conta em uso em outro valer também nele
+  const [entrarEm, setEntrarEm] = React.useState<string | null>(null)
   if (!conta) return null
+  if (entrarEm)
+    return <DialogoLogin key={`proprio-${entrarEm}`} aberto conta={conta} proprio={{ computadorId: entrarEm }} aoFechar={() => setEntrarEm(null)} />
   return (
     <Dialog open={aberto} onOpenChange={(v) => !v && aoFechar()}>
       <DialogContent className="sm:max-w-md">
@@ -806,6 +818,12 @@ function DialogoUsarAgora({ conta, aberto, aoFechar }: { conta: Conta | null; ab
                       </span>
                     </div>
                   </Field>
+                  {ofereceEntrarAqui(bloqueio) && situacao === "online" ? (
+                    <Button variant="outline" size="sm" className="self-start" onClick={() => setEntrarEm(pc.id)}>
+                      <KeyRoundIcon data-icon="inline-start" />
+                      {t("contas.usarAgora.entrarAqui")}
+                    </Button>
+                  ) : null}
                 </FieldLabel>
               )
             })}

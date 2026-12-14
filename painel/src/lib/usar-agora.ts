@@ -4,9 +4,13 @@
 // 0.16.0 (Paulo, 09/11/2026: "Contas esgotadas não podem ser usadas, o botão de usar agora nem deve ficar ativo").
 // Desde a 0.26.0, também fora da agenda dela (a nuvem recusa e a decisão a tiraria). O limite da semana dela (o teto)
 // recusou da 0.26.0 à 0.26.1; desde a 0.27.0 (0065, pedido do Paulo em 14/12/2026: "se eu usar o painel, não tem regra
-// disso") a escolha à mão passa por cima dele, sem mudá-lo, e a tela só avisa (passouDoTeto).
+// disso") a escolha à mão passa por cima dele, sem mudá-lo, e a tela só avisa (passouDoTeto). Desde a 0.28.0 (0068,
+// pedido do Paulo em 14/12/2026: a mesma conta em dois computadores), a conta em uso em outro computador pode ir também
+// a este quando ele tem o login próprio dela (o Entrar feito nele); sem ele, a tela oferece esse Entrar. O login que
+// vale num computador é o próprio dele quando a linha existe (valendo ou caído), senão o comum, como a nuvem
+// (rvz_sem_login_para): o próprio caído pede o Entrar ali de novo, e o comum caído não pesa para quem usa o próprio.
 
-import { agendaAgora, atribuicaoDe, cheia, p7, provedorDaConta } from "@/dados/derivados"
+import { agendaAgora, atribuicaoDe, cheia, compararVersao, p7, provedorDaConta } from "@/dados/derivados"
 import type { Computador, Conta, Instantaneo } from "@/dados/tipos"
 
 export type BloqueioUsar =
@@ -15,9 +19,12 @@ export type BloqueioUsar =
   | { motivo: "esgotada" }
   | { motivo: "teto" }
   | { motivo: "foraDaAgenda" }
-  | { motivo: "ocupada"; computador: string }
+  /** `entrarAqui`: este computador pode ter o login próprio dela (0.28.0 ou mais nova), e o Entrar nele resolve. */
+  | { motivo: "ocupada"; computador: string; entrarAqui?: boolean }
   | { motivo: "jaUsa" }
   | { motivo: "semAgy" }
+  /** 0.28.0: este computador usa a conta pelo login próprio dele, e ele caiu: o Entrar neste computador resolve. */
+  | { motivo: "proprioCaiu" }
 
 /** O estado que a escolha lê: os computadores e, quando há, o fuso da agenda. */
 type EstadoUsar = Pick<Instantaneo, "computadores"> & { config?: Pick<Instantaneo["config"], "fuso"> }
@@ -72,16 +79,37 @@ export function bloqueioUsar(
   estado: EstadoUsar,
   agora: Date = new Date(),
 ): BloqueioUsar | null {
-  const daConta = bloqueioManualDaConta(conta, agora, estado.config?.fuso)
-  if (daConta) return daConta
+  // o login que vale aqui: o próprio deste computador, quando a linha dele existe; senão, o comum da conta
+  const meu = provedorDaConta(conta) === "claude" ? pc.loginsProprios?.find((l) => l.contaId === conta.id) : undefined
+  const daConta = bloqueioManualDaConta(meu ? { ...conta, precisaLogin: meu.precisaLogin } : conta, agora, estado.config?.fuso)
+  if (daConta) return daConta.motivo === "semLogin" && meu ? { motivo: "proprioCaiu" } : daConta
   // a ocupação é dentro do provedor da conta (v3): a atribuição do outro provedor no mesmo computador não é ela
   const provedor = provedorDaConta(conta)
   // 0.25.0: conta do agy só em computador que roda o agy (a nuvem recusa nos outros)
   if (provedor === "agy" && !pc.provedores?.includes("agy")) return { motivo: "semAgy" }
   if (atribuicaoDe(pc, provedor)?.contaId === conta.id) return { motivo: "jaUsa" }
-  // como a nuvem: qualquer outro computador com a conta (o revogado perde a dele ao ser revogado)
-  const outro = estado.computadores.find((q) => q.id !== pc.id && atribuicaoDe(q, provedor)?.contaId === conta.id)
-  return outro ? { motivo: "ocupada", computador: outro.nome } : null
+  // como a nuvem: outro computador com a conta pelo login comum (o revogado perde a dele ao ser revogado). Com o login
+  // próprio dela aqui (0.28.0), a conta vai aos dois; a linha própria de outro computador não ocupa o login comum.
+  const outro = estado.computadores.find(
+    (q) => q.id !== pc.id && atribuicaoDe(q, provedor)?.contaId === conta.id && !atribuicaoDe(q, provedor)?.loginProprio
+  )
+  if (!outro || temLoginProprio(pc, conta)) return null
+  return { motivo: "ocupada", computador: outro.nome, ...(aceitaLoginProprio(pc, conta) ? { entrarAqui: true } : {}) }
+}
+
+/** O bloqueio que o Entrar neste computador resolve (0.28.0): a conta em uso em outro, ou o login próprio daqui caído. */
+export function ofereceEntrarAqui(b: BloqueioUsar | null): boolean {
+  return (b?.motivo === "ocupada" && !!b.entrarAqui) || b?.motivo === "proprioCaiu"
+}
+
+/** O computador tem o login próprio da conta, valendo (0.28.0): ela pode ir a ele mesmo em uso em outro. */
+export function temLoginProprio(pc: Computador, conta: Conta): boolean {
+  return provedorDaConta(conta) === "claude" && !!pc.loginsProprios?.some((l) => l.contaId === conta.id && !l.precisaLogin)
+}
+
+/** O computador aceita o Entrar só nele (o comando entrar_proprio): conta do Claude e o agente na 0.28.0 ou mais nova. */
+export function aceitaLoginProprio(pc: Computador, conta: Conta): boolean {
+  return provedorDaConta(conta) === "claude" && !!pc.loginsProprios && compararVersao(pc.versao || "0", "0.28.0") >= 0
 }
 
 /** O botão "Usar agora" da conta faz sentido: há algum computador em que ela pode entrar agora. */

@@ -100,7 +100,8 @@ export function estadoConta(c: Conta, config: ConfigTroca, agora: Date): EstadoC
   if (c.pausada) return "pausada"
   const v = cheia(c, agora)
   if (v !== null && v >= 100) return "esgotada"
-  if (c.posse?.motivo === "uso") return v !== null && v >= config.aviso ? "aviso" : "em_uso"
+  // 0.28.0: em uso também quando algum computador a usa pelo login próprio dele (sem a posse, que é do login comum)
+  if (c.posse?.motivo === "uso" || (c.emUsoProprio?.length ?? 0) > 0) return v !== null && v >= config.aviso ? "aviso" : "em_uso"
   if (v !== null && v >= config.troca) return "aviso"
   if (c.reserva) return "reserva"
   return "livre"

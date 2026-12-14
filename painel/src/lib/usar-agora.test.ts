@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { Computador, Conta } from "@/dados/tipos"
-import { bloqueioDaConta, bloqueioUsar, computadoresParaUsar, motivoNaLista, notaTetoManual, passouDoTeto, podeUsarEmAlgum } from "./usar-agora"
+import { bloqueioDaConta, bloqueioUsar, computadoresParaUsar, motivoNaLista, notaTetoManual, ofereceEntrarAqui, passouDoTeto, podeUsarEmAlgum } from "./usar-agora"
 
 const conta = (id: string, extra: Partial<Conta> = {}): Conta =>
   ({ id, email: `${id}@exemplo.com`, pausada: false, precisaLogin: false, janelas: [], ...extra }) as Conta
@@ -208,5 +208,63 @@ describe("0.27.0: o motivo junto do estado da conta", () => {
 
   it("sem computador na lista: nada a dizer (a tela já mostra que não há computador)", () => {
     expect(motivoNaLista(conta("x"), { computadores: [] }, agora)).toBe(null)
+  })
+})
+
+describe("0.28.0: a mesma conta em dois computadores (login próprio)", () => {
+  const proprio = (contaId: string, precisaLogin = false) => ({ contaId, precisaLogin, expiraEm: null, gravadoEm: "2026-12-14T20:00:00.000Z" })
+
+  it("P1: em uso em outro e sem o login próprio aqui, ocupada; o Entrar aqui só aparece com agente e nuvem na 0.28.0", () => {
+    const a = pc("a", "x")
+    const nova = pc("b", null, { versao: "0.28.0", loginsProprios: [] })
+    const velha = pc("c", null, { versao: "0.27.0", loginsProprios: [] })
+    const nuvemVelha = pc("d", null, { versao: "0.28.0" })
+    const estado = { computadores: [a, nova, velha, nuvemVelha] }
+    expect(bloqueioUsar(conta("x"), nova, estado)).toEqual({ motivo: "ocupada", computador: "PC a", entrarAqui: true })
+    expect(bloqueioUsar(conta("x"), velha, estado)).toEqual({ motivo: "ocupada", computador: "PC a" })
+    expect(bloqueioUsar(conta("x"), nuvemVelha, estado)).toEqual({ motivo: "ocupada", computador: "PC a" })
+    expect(bloqueioUsar(conta("x", { provedor: "agy" } as Partial<Conta>), nova, estado)).not.toMatchObject({ entrarAqui: true })
+  })
+
+  it("P2: com o login próprio valendo aqui, a conta em uso em outro pode vir também; caído, não", () => {
+    const a = pc("a", "x")
+    const b = pc("b", null, { versao: "0.28.0", loginsProprios: [proprio("x")] })
+    const caido = pc("c", null, { versao: "0.28.0", loginsProprios: [proprio("x", true)] })
+    const estado = { computadores: [a, b, caido] }
+    expect(bloqueioUsar(conta("x"), b, estado)).toBe(null)
+    // o login que vale aqui é o próprio (a linha existe): caído, só o Entrar aqui de novo resolve (como a nuvem)
+    expect(bloqueioUsar(conta("x"), caido, estado)).toEqual({ motivo: "proprioCaiu" })
+    expect(podeUsarEmAlgum(conta("x"), estado)).toBe(true)
+    // o login comum caído não pesa para quem usa o próprio valendo (rvz_sem_login_para, N16); para os outros, sim
+    expect(bloqueioUsar(conta("x", { precisaLogin: true }), b, estado)).toBe(null)
+    const semNada = pc("d", null, { versao: "0.28.0", loginsProprios: [] })
+    expect(bloqueioUsar(conta("x", { precisaLogin: true }), semNada, { computadores: [a, b, semNada] })).toEqual({ motivo: "semLogin" })
+  })
+
+  it("P6: o login próprio daqui caído, com a conta livre: proprioCaiu, e o Entrar neste computador aparece", () => {
+    const caido = pc("b", null, { versao: "0.28.0", loginsProprios: [proprio("x", true)] })
+    const estado = { computadores: [caido] }
+    const b = bloqueioUsar(conta("x"), caido, estado)
+    expect(b).toEqual({ motivo: "proprioCaiu" })
+    expect(ofereceEntrarAqui(b)).toBe(true)
+    expect(ofereceEntrarAqui({ motivo: "ocupada", computador: "PC a", entrarAqui: true })).toBe(true)
+    expect(ofereceEntrarAqui({ motivo: "ocupada", computador: "PC a" })).toBe(false)
+    expect(ofereceEntrarAqui({ motivo: "semLogin" })).toBe(false)
+    expect(ofereceEntrarAqui(null)).toBe(false)
+    // pausada vem antes, como na nuvem
+    expect(bloqueioUsar(conta("x", { pausada: true }), caido, estado)).toEqual({ motivo: "pausada" })
+  })
+
+  it("P2b: a conta em outro só pelo login próprio dele não ocupa o login comum deste", () => {
+    const a = pc("a", null, { versao: "0.28.0", loginsProprios: [proprio("x")] })
+    a.atribuicao = { contaId: "x", motivo: "pedido pelo painel", decididoEm: "2026-12-14T20:00:00.000Z", loginProprio: true }
+    const b = pc("b", null, { versao: "0.28.0", loginsProprios: [] })
+    expect(bloqueioUsar(conta("x"), b, { computadores: [a, b] })).toBe(null)
+  })
+
+  it("P3: nuvem sem a lista de logins próprios: tudo como antes", () => {
+    const a = pc("a", "x")
+    const b = pc("b", null, { versao: "0.28.0" })
+    expect(bloqueioUsar(conta("x"), b, { computadores: [a, b] })).toEqual({ motivo: "ocupada", computador: "PC a" })
   })
 })

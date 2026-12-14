@@ -22,5 +22,9 @@ export function useTextoBloqueio() {
                 ? t("contas.usarAgora.jaUsa")
                 : b.motivo === "semAgy"
                   ? t("contas.usarAgora.semAgy")
-                  : t("contas.usarAgora.ocupada", { computador: b.computador })
+                  : b.motivo === "proprioCaiu"
+                    ? t("contas.usarAgora.proprioCaiu")
+                  : b.entrarAqui
+                    ? t("contas.usarAgora.ocupadaEntrar", { computador: b.computador })
+                    : t("contas.usarAgora.ocupada", { computador: b.computador })
 }

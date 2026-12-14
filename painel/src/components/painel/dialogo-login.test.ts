@@ -131,4 +131,11 @@ describe("computadoresDoLogin (0.25.0)", () => {
   it("no do AGY, só quem diz rodar o agy (o de nuvem antiga não diz: fica fora)", () => {
     expect(computadoresDoLogin(ligados, true).map((c) => c.id)).toEqual(["vps"])
   })
+  it("P5 (0.28.0): o Entrar de novo do login comum não oferece quem usa a conta pelo login próprio", () => {
+    const comProprio = { ...pc("air", ["claude"]), loginsProprios: [{ contaId: "x", precisaLogin: true, expiraEm: null, gravadoEm: null }] } as unknown as Computador
+    const todos = [...ligados, comProprio]
+    expect(computadoresDoLogin(todos, false, "x").map((c) => c.id)).toEqual(["mac", "vps", "antigo"])
+    expect(computadoresDoLogin(todos, false, "y").map((c) => c.id)).toEqual(["mac", "vps", "antigo", "air"])
+    expect(computadoresDoLogin(todos, false).map((c) => c.id)).toEqual(["mac", "vps", "antigo", "air"])
+  })
 })

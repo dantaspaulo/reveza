@@ -7,6 +7,10 @@
 // O fluxo é o mesmo na tela — endereço, código, estados — mas o endereço do agy é o do login do Google, o
 // computador não abre janela anônima para ele (quem abre o navegador é o próprio agy, quando há um) e a conta
 // que confirma o sucesso é a do provedor escolhido: o mesmo e-mail existe nos dois, e um não prova o outro.
+//
+// Desde a 0.28.0, também o Entrar numa conta só para um computador ("entrar_proprio"): a mesma conta em dois
+// computadores, cada um com o próprio login. O computador é o pedido, sem escolha, e o sucesso é o login próprio dele
+// aparecer (ou voltar a valer) na lista da nuvem.
 
 import * as React from "react"
 import { CheckCircle2Icon, ExternalLinkIcon, Loader2Icon, XCircleIcon } from "lucide-react"
@@ -45,9 +49,14 @@ export function urlDeLogin(v: unknown): string | null {
  * próprio Antigravity (antigravity.google/oauth-callback). */
 const DOMINIOS_DO_LOGIN_AGY = ["google.com", "antigravity.google"]
 
-/** Os computadores do login: no do AGY, só os que dizem rodar o agy (0.25.0; nuvem de antes não diz: nenhum). */
-export function computadoresDoLogin(ligados: Computador[], agy: boolean): Computador[] {
-  return agy ? ligados.filter((c) => c.provedores?.includes("agy")) : ligados
+/**
+ * Os computadores do login: no do AGY, só os que dizem rodar o agy (0.25.0; nuvem de antes não diz: nenhum). No Entrar
+ * de novo do login comum de uma conta (`contaComum`), sem os que a usam pelo login próprio (0.28.0): lá o Entrar
+ * renovaria o próprio, e o comum seguiria caído.
+ */
+export function computadoresDoLogin(ligados: Computador[], agy: boolean, contaComum?: string): Computador[] {
+  const doProvedor = agy ? ligados.filter((c) => c.provedores?.includes("agy")) : ligados
+  return contaComum ? doProvedor.filter((c) => !c.loginsProprios?.some((l) => l.contaId === contaComum)) : doProvedor
 }
 
 export function urlDeLoginAgy(v: unknown): string | null {
@@ -134,15 +143,23 @@ function textoDaJanela(
     : t("contas.login.janela.anonima", { computador, email })
 }
 
+/** O login próprio de uma conta num computador, na lista da nuvem (0.28.0). */
+export function loginProprioDe(computadores: Computador[], computadorId: string, contaId: string) {
+  return computadores.find((c) => c.id === computadorId)?.loginsProprios?.find((l) => l.contaId === contaId)
+}
+
 export function DialogoLogin({
   aberto,
   aoFechar,
   conta,
+  proprio,
 }: {
   aberto: boolean
   aoFechar: () => void
   /** Sem conta: conectar uma nova. Com conta: entrar de novo nela. */
   conta?: Conta
+  /** 0.28.0, com conta: o Entrar só neste computador (o login próprio dele), para a conta valer também nele. */
+  proprio?: { computadorId: string }
 }) {
   const { t } = useT()
   const { fonte, atualizadoEm } = useDados()
@@ -152,7 +169,7 @@ export function DialogoLogin({
   const ligados = estado.computadores.filter((c) => estadoComputador(c, agora, atualizadoEm) === "online")
   // quem abre passa key={chave da abertura}: o formulário nasce limpo a cada vez
   const [email, setEmail] = React.useState(conta?.email ?? "")
-  const [pc, setPc] = React.useState<string>(() => ligados[0]?.id ?? "")
+  const [pc, setPc] = React.useState<string>(() => proprio?.computadorId ?? ligados[0]?.id ?? "")
   const [cmdId, setCmdId] = React.useState<number | null>(null)
   const [codigo, setCodigo] = React.useState("")
   const [enviando, setEnviando] = React.useState(false)
@@ -161,7 +178,7 @@ export function DialogoLogin({
   const provedor: Provedor = conta ? provedorDaConta(conta) : provedorSel
   const agy = provedor === "agy"
   // 0.25.0: o login do agy só serve num computador que tem o agy (a nuvem só dá conta do agy a quem o roda)
-  const opcoes = computadoresDoLogin(ligados, agy)
+  const opcoes = proprio ? ligados.filter((c) => c.id === proprio.computadorId) : computadoresDoLogin(ligados, agy, conta?.id)
   const chaveOpcoes = opcoes.map((c) => c.id).join(",")
   React.useEffect(() => {
     if (!opcoes.some((c) => c.id === pc)) setPc(opcoes[0]?.id ?? "")
@@ -179,14 +196,26 @@ export function DialogoLogin({
   const nomePc = estado.computadores.find((c) => c.id === pc)?.nome ?? ""
   // Conectada de verdade: a conta nova apareceu, ou a que pedia login deixou de pedir (comparando com o pedido).
   // A conta que prova é a do provedor do pedido: o mesmo e-mail no outro provedor não prova nada.
-  const [antes, setAntes] = React.useState<{ existia: boolean; precisava: boolean } | null>(null)
+  const [antes, setAntes] = React.useState<{ existia: boolean; precisava: boolean; proprio?: string | null } | null>(null)
   const alvo = estado.contas.find((c) => c.email === email.trim().toLowerCase() && provedorDaConta(c) === provedor)
-  const conectada = !!cmdId && !!antes && !!alvo && !alvo.precisaLogin && (antes.existia ? antes.precisava : true)
+  // no login próprio, a prova é a linha dele na nuvem: nova, ou gravada de novo e valendo
+  const loginProprio = proprio && conta ? loginProprioDe(estado.computadores, proprio.computadorId, conta.id) : undefined
+  const conectada = proprio
+    ? !!cmdId && !!antes && !!loginProprio && !loginProprio.precisaLogin && loginProprio.gravadoEm !== antes.proprio
+    : !!cmdId && !!antes && !!alvo && !alvo.precisaLogin && (antes.existia ? antes.precisava : true)
 
   const pedir = async () => {
     const atual = estado.contas.find((c) => c.email === email.trim().toLowerCase() && provedorDaConta(c) === provedor)
-    setAntes({ existia: !!atual, precisava: !!atual?.precisaLogin })
+    setAntes({ existia: !!atual, precisava: !!atual?.precisaLogin, proprio: loginProprio?.gravadoEm ?? null })
     setEnviando(true)
+    if (proprio && conta) {
+      const [ok, c] = await acao(() =>
+        fonte.comando(proprio.computadorId, "entrar_proprio", { conta_id: conta.id, email: conta.email })
+      )
+      setEnviando(false)
+      if (ok) setCmdId(c.id)
+      return
+    }
     const acaoConectar: AcaoComando = conta
       ? agy
         ? "entrar_de_novo_agy"
@@ -205,9 +234,19 @@ export function DialogoLogin({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {conta ? t("contas.login.tituloEntrar", { conta: conta.email }) : t("contas.login.tituloConectar")}
+            {proprio && conta
+              ? t("contas.login.tituloProprio", { conta: conta.email, computador: nomePc })
+              : conta
+                ? t("contas.login.tituloEntrar", { conta: conta.email })
+                : t("contas.login.tituloConectar")}
           </DialogTitle>
-          <DialogDescription>{agy ? t("contas.login.descricaoAgy") : t("contas.login.descricao")}</DialogDescription>
+          <DialogDescription>
+            {proprio
+              ? t("contas.login.descricaoProprio", { computador: nomePc })
+              : agy
+                ? t("contas.login.descricaoAgy")
+                : t("contas.login.descricao")}
+          </DialogDescription>
         </DialogHeader>
         {!cmdId ? (
           <form

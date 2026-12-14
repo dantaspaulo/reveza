@@ -80,6 +80,9 @@ export default secao({
         foraDaAgenda: "Fora da agenda dela agora",
         tetoManual: "Passou do limite da semana dela: a troca automática não a escolhe, mas você pode escolher à mão até a semana renovar.",
         ocupada: "Em uso em {computador}",
+        ocupadaEntrar: "Em uso em {computador}: entre nela também aqui para usar nos dois",
+        entrarAqui: "Entrar neste computador",
+        proprioCaiu: "O login dela neste computador caiu: entre de novo aqui",
         jaUsa: "Já é a conta deste computador",
         semAgy: "Este computador não tem o AGY",
         semComputador: "Nenhum computador ligado agora para usar esta conta.",
@@ -154,6 +157,9 @@ export default secao({
       login: {
         tituloConectar: "Conectar uma conta",
         tituloEntrar: "Entrar de novo em {conta}",
+        tituloProprio: "Entrar em {conta} só em {computador}",
+        descricaoProprio:
+          "A conta continua no outro computador. {computador} abre o login oficial no navegador dele e guarda um login só dele, que nunca vai para o outro computador. O uso dos dois soma na mesma conta.",
         descricao:
           "O computador escolhido abre o login oficial no navegador dele. O login fica cifrado com a chave do cofre, que só existe nos seus computadores.",
         descricaoAgy:
@@ -287,6 +293,9 @@ export default secao({
         foraDaAgenda: "Outside its schedule now",
         tetoManual: "Past its weekly cap: automatic switching won't pick it, but you can pick it by hand until the week resets.",
         ocupada: "In use on {computador}",
+        ocupadaEntrar: "In use on {computador}: sign in to it here too to use it on both",
+        entrarAqui: "Sign in on this computer",
+        proprioCaiu: "Its sign-in on this computer expired: sign in here again",
         jaUsa: "Already this computer's account",
         semAgy: "This computer does not have AGY",
         semComputador: "No computer is online now to use this account.",
@@ -362,6 +371,9 @@ export default secao({
       login: {
         tituloConectar: "Connect an account",
         tituloEntrar: "Sign in to {conta} again",
+        tituloProprio: "Sign in to {conta} on {computador} only",
+        descricaoProprio:
+          "The account stays on the other computer. {computador} opens the official sign-in in its browser and keeps a sign-in of its own, which never goes to the other computer. Usage on both adds up on the same account.",
         descricao:
           "The chosen computer opens the official sign-in in its browser. The sign-in stays encrypted with the vault key, which only exists on your computers.",
         descricaoAgy:

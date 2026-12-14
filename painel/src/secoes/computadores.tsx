@@ -17,6 +17,7 @@ import {
 } from "lucide-react"
 
 import { BarraUso, NomeConta, SeloEstado } from "@/components/painel/conta"
+import { DialogoLogin } from "@/components/painel/dialogo-login"
 import { BotaoAtualizar, CartaoAtualizacoes, LinhaAtualizacao, useAtualizar } from "@/components/painel/atualizar"
 import { CartaoAssistente } from "@/components/painel/assistente"
 import { BotaoCorrigir, ResultadoConserto, useCorrigir, useDiagnostico } from "@/components/painel/conserto"
@@ -45,14 +46,14 @@ import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { useAcao, useAgora, useDados, useEstado, usePermissao } from "@/dados/contexto"
 import { compararVersao, estadoComputador, estadoConta, p5, p7, provedorDaConta, versaoMaisNova } from "@/dados/derivados"
-import type { Computador, EstadoLigacao, FaseLigacao, Instantaneo } from "@/dados/tipos"
+import type { Computador, Conta, EstadoLigacao, FaseLigacao, Instantaneo } from "@/dados/tipos"
 import { useDialogo } from "@/hooks/use-dialogo"
 import { useT } from "@/i18n"
 import { fmtDuracao, fmtPct, fmtRelativo } from "@/lib/formato"
 import { comDemo } from "@/lib/demo"
 import { comandoInstalador, sistemaDoNavegador, type SistemaDoNavegador } from "@/lib/instalador"
 import { VERSAO_MINIMA_PARA_LIBERAR } from "@/lib/ligacao"
-import { bloqueioUsar, passouDoTeto } from "@/lib/usar-agora"
+import { bloqueioUsar, ofereceEntrarAqui, passouDoTeto } from "@/lib/usar-agora"
 import { useTextoBloqueio } from "@/hooks/use-texto-bloqueio"
 import { Link } from "@/lib/rota"
 import { cn } from "@/lib/utils"
@@ -462,15 +463,19 @@ function DialogoRenomear({ pc, aberto, aoFechar }: { pc: Computador; aberto: boo
 function DialogoTrocar({ pc, aberto, aoFechar }: { pc: Computador; aberto: boolean; aoFechar: () => void }) {
   // quem abre passa key={chave da abertura}: a escolha nasce vazia a cada vez
   const { t, idioma } = useT()
-  const { fonte } = useDados()
+  const { fonte, atualizadoEm } = useDados()
   const estado = useEstado()
   const agora = useAgora(15_000)
   const acao = useAcao()
   const textoBloqueio = useTextoBloqueio()
   const [escolha, setEscolha] = React.useState("")
   const [enviando, setEnviando] = React.useState(false)
+  // 0.28.0: o Entrar só neste computador, para a conta em uso em outro valer também nele
+  const [entrar, setEntrar] = React.useState<Conta | null>(null)
   // esta troca é a da conta do Claude do computador; a do agy se troca pela tela Contas ("Usar agora" dela)
   const opcoes = estado.contas.filter((c) => provedorDaConta(c) === "claude" && c.id !== pc.atribuicao?.contaId)
+  if (entrar)
+    return <DialogoLogin key={`proprio-${entrar.id}`} aberto conta={entrar} proprio={{ computadorId: pc.id }} aoFechar={() => setEntrar(null)} />
   return (
     <Dialog open={aberto} onOpenChange={(v) => !v && aoFechar()}>
       <DialogContent className="sm:max-w-md">
@@ -502,6 +507,12 @@ function DialogoTrocar({ pc, aberto, aoFechar }: { pc: Computador; aberto: boole
                 </Field>
                 {!bloqueio && passouDoTeto(c, agora) ? (
                   <span className="text-xs text-muted-foreground">{t("contas.usarAgora.tetoManual")}</span>
+                ) : null}
+                {ofereceEntrarAqui(bloqueio) && estadoComputador(pc, agora, atualizadoEm) === "online" ? (
+                  <Button variant="outline" size="sm" className="self-start" onClick={() => setEntrar(c)}>
+                    <KeyRoundIcon data-icon="inline-start" />
+                    {t("contas.usarAgora.entrarAqui")}
+                  </Button>
                 ) : null}
               </FieldLabel>
             )

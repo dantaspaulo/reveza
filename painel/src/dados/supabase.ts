@@ -647,10 +647,15 @@ export class FonteSupabase implements Fonte {
       const { data, error } = await sb.rpc(nome)
       return error || !Array.isArray(data) ? [] : (data as T[])
     }
-    const [resultadoLogins, membrosComEmail] = await Promise.all([
+    const [resultadoLogins, membrosComEmail, resultadoProprios] = await Promise.all([
       sb.rpc("painel_validade_logins"),
       extra<{ user_id: string; email: string }>("painel_membros", admin && eu.aal === "aal2"),
+      // 0.28.0 (0068): os logins próprios de cada computador. Nuvem antiga (sem a função) ou falha: sem a lista, e a
+      // tela segue como antes (a nuvem é quem confere na troca)
+      sb.rpc("painel_logins_proprios"),
     ])
+    const proprios =
+      !resultadoProprios.error && Array.isArray(resultadoProprios.data) ? (resultadoProprios.data as Linha[]) : null
     const logins = idsComLogin(resultadoLogins.data, !!resultadoLogins.error)
     const validades = logins ? (resultadoLogins.data as { conta_id: string; expira_em: string | null }[]) : []
     const validadeDe = new Map(validades.map((v) => [String(v.conta_id), v.expira_em ? String(v.expira_em) : null]))
@@ -678,8 +683,8 @@ export class FonteSupabase implements Fonte {
     return {
       agora: new Date().toISOString(),
       eu,
-      contas: contas.map((c) =>
-        paraConta(
+      contas: contas.map((c) => {
+        const conta = paraConta(
           c,
           janelas.filter((j) => j.conta_id === c.id),
           posses.find((p) => p.conta_id === c.id),
@@ -688,7 +693,10 @@ export class FonteSupabase implements Fonte {
           logins === null ? null : logins.has(String(c.id)),
           !erroSemModelo && Array.isArray(dadosSemModelo)
         )
-      ),
+        // 0.28.0: quem usa a conta pelo login próprio não tem a posse (ela é do login comum)
+        const proprio = atribs.filter((a) => a.conta_id === c.id && a.login_proprio === true).map((a) => String(a.computador_id))
+        return proprio.length ? { ...conta, emUsoProprio: proprio } : conta
+      }),
       computadores: computadores.map((c): Computador => {
         // desde a v3 há uma linha de atribuição por provedor: a do Claude é a de sempre (linha sem provedor, numa
         // nuvem de antes da 0056, é a do Claude) e a do agy vive ao lado, sem tocar nela
@@ -696,6 +704,7 @@ export class FonteSupabase implements Fonte {
           contaId: texto(x.conta_id),
           motivo: String(x.motivo),
           decididoEm: String(x.decidido_em),
+          ...(x.login_proprio === true ? { loginProprio: true } : {}),
         })
         const a = atribs.find((x) => x.computador_id === c.id && x.provedor !== "agy")
         const aAgy = atribs.find((x) => x.computador_id === c.id && x.provedor === "agy")
@@ -710,6 +719,18 @@ export class FonteSupabase implements Fonte {
           diagnostico: paraDiagnostico(c.diagnostico, String(c.versao)),
           atribuicao: a ? daLinha(a) : null,
           atribuicaoAgy: aAgy ? daLinha(aAgy) : null,
+          ...(proprios
+            ? {
+                loginsProprios: proprios
+                  .filter((p) => p.computador_id === c.id)
+                  .map((p) => ({
+                    contaId: String(p.conta_id),
+                    precisaLogin: p.precisa_login === true,
+                    expiraEm: texto(p.expira_em),
+                    gravadoEm: String(p.gravado_em),
+                  })),
+              }
+            : {}),
           ...(Array.isArray(c.provedores) ? { provedores: c.provedores.map(String) } : {}),
           contaPreferidaId: texto(c.conta_preferida),
           enxugar: c.enxugar === true,

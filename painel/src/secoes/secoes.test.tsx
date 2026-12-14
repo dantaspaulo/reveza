@@ -148,6 +148,8 @@ const linhas = vi.hoisted(() => {
   ]
   return {
     agora,
+    // o que uma função da nuvem devolve, quando um teste precisa (as outras devolvem lista vazia)
+    rpcs: {} as Record<string, unknown[]>,
     tabelas: {
       contas,
       uso_janelas,
@@ -212,7 +214,7 @@ vi.mock("@/dados/cliente", () => {
       data:
         nome === "painel_validade_logins"
           ? [{ conta_id: "c1", expira_em: new Date(linhas.agora + 3 * 864e5).toISOString() }]
-          : [],
+          : (linhas.rpcs[nome] ?? []),
       error: null,
     }),
     auth: {
@@ -244,6 +246,7 @@ import { SessaoProvider } from "@/auth/sessao"
 import { ThemeProvider } from "@/components/theme-provider"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { DadosFixos } from "@/dados/contexto"
+import { estadoConta } from "@/dados/derivados"
 import { FonteSupabase } from "@/dados/supabase"
 import type { AgenteOpenBot, Instantaneo } from "@/dados/tipos"
 import { I18nProvider } from "@/i18n"
@@ -1171,5 +1174,50 @@ describe("Projetos: os agentes do OpenBot de cada computador (0.21.1, pedido do 
     const Tela = () => <AvisoContasLivres aviso={{ tipo: "nenhuma", fora: 0, livres: 0 }} />
     const { html } = await desenhar(Tela, fonte, estado)
     expect(html).toContain("Nenhuma conta fica livre para conversas fora dos projetos")
+  })
+})
+
+describe("0.28.0: a mesma conta em dois computadores (login próprio)", () => {
+  const iso = (msAtras: number) => new Date(Date.now() - msAtras).toISOString()
+  async function comDois(posse: Record<string, unknown>[]) {
+    const antes = { atribuicao: linhas.tabelas.atribuicao, posse: linhas.tabelas.posse }
+    linhas.tabelas.atribuicao = [
+      ...(posse.length ? [{ computador_id: "pc1", conta_id: "c1", motivo: "limiar", decidido_em: iso(5 * 60_000) }] : []),
+      { computador_id: "pc2", conta_id: "c1", motivo: "escolhida no painel", decidido_em: iso(60_000), login_proprio: true },
+    ]
+    linhas.tabelas.posse = posse
+    linhas.rpcs.painel_logins_proprios = [
+      { conta_id: "c1", computador_id: "pc2", versao: 1, precisa_login: false, expira_em: null, gravado_em: iso(2 * 60_000) },
+    ]
+    try {
+      const lido = await fonte.carregar()
+      const { default: Tela } = await TELAS.contas()
+      return { lido, ...(await desenhar(Tela, fonte, { ...lido, contas: pintarPorWorkspace(lido.contas) })) }
+    } finally {
+      linhas.tabelas.atribuicao = antes.atribuicao
+      linhas.tabelas.posse = antes.posse
+      delete linhas.rpcs.painel_logins_proprios
+    }
+  }
+
+  it("P4: a nuvem diz quem usa pelo login próprio; a Contas mostra os dois computadores", async () => {
+    const { lido, html, erros } = await comDois([{ conta_id: "c1", computador_id: "pc1", motivo: "uso", expira_em: iso(-60_000) }])
+    expect(erros).toEqual([])
+    const pc2 = lido.computadores.find((c) => c.id === "pc2")!
+    expect(pc2.atribuicao?.loginProprio).toBe(true)
+    expect(pc2.loginsProprios).toEqual([{ contaId: "c1", precisaLogin: false, expiraEm: null, gravadoEm: expect.any(String) }])
+    expect(lido.computadores.find((c) => c.id === "pc1")!.atribuicao?.loginProprio).toBeUndefined()
+    expect(lido.contas.find((c) => c.id === "c1")!.emUsoProprio).toEqual(["pc2"])
+    expect(lido.contas.find((c) => c.id === "c2")!.emUsoProprio).toBeUndefined()
+    expect(html).toContain("em uso em Mac mini, MacBook")
+  })
+
+  it("P4b: só pelo login próprio de um computador (sem a posse do comum), a conta está em uso nele, não livre", async () => {
+    const { lido, html, erros } = await comDois([])
+    expect(erros).toEqual([])
+    const c1 = lido.contas.find((c) => c.id === "c1")!
+    expect(c1.posse).toBeNull()
+    expect(estadoConta(c1, lido.config, new Date())).toBe("em_uso")
+    expect(html).toContain("em uso em MacBook")
   })
 })

@@ -93,6 +93,11 @@ export interface Conta {
   cofreDisponivel?: boolean | null
   posse: Posse | null
   /**
+   * 0.28.0: os computadores que usam a conta pelo login próprio deles (a posse é só do login comum). Ausente quando
+   * nenhum usa assim, ou com a nuvem de antes da 0067.
+   */
+  emUsoProprio?: string[]
+  /**
    * A conta não roda o modelo das sessões destes computadores (sem créditos de uso), até a hora marcada (0028): nesse
    * tempo ela não é escolhida para eles. Nuvem de antes da 0.9.0: lista vazia.
    */
@@ -150,6 +155,20 @@ export interface Atribuicao {
   contaId: string | null
   motivo: string
   decididoEm: string
+  /**
+   * 0.28.0 (0067): este computador usa a conta pelo login próprio dele (o Entrar nele), e não pelo login comum. Só
+   * assim a mesma conta fica em dois computadores. Ausente: nuvem de antes da 0.28.0 (é o login comum).
+   */
+  loginProprio?: boolean
+}
+
+/** 0.28.0: o login próprio de uma conta num computador (o Entrar feito nele), sem nada do login em si. */
+export interface LoginProprio {
+  contaId: string
+  /** O login próprio caiu: a conta não serve mais neste computador até um novo Entrar nele. */
+  precisaLogin: boolean
+  expiraEm: string | null
+  gravadoEm: string
 }
 
 export interface Computador {
@@ -168,6 +187,8 @@ export interface Computador {
    * Ausente: nuvem de antes da v3 (aí não há atribuição do agy para ler).
    */
   atribuicaoAgy?: Atribuicao | null
+  /** 0.28.0: os logins próprios deste computador (painel_logins_proprios). Ausente: nuvem de antes da 0.28.0. */
+  loginsProprios?: LoginProprio[]
   /**
    * O que o computador roda (0.25.0, o agente diz na busca): "claude" sempre, "agy" se ele tem o agy. Só quem tem o
    * agy recebe e conecta conta do agy. Ausente: nuvem de antes da 0.25.0.
@@ -455,6 +476,8 @@ export type AcaoComando =
   | "entrar_de_novo_agy"
   | "cancelar_login_agy"
   | "codigo_login_agy"
+  // 0.28.0: o Entrar numa conta só para um computador (o login próprio dele), para a mesma conta valer em dois
+  | "entrar_proprio"
 
 export type EstadoComando = "pendente" | "reservado" | "feito" | "recusado" | "expirado"
 
