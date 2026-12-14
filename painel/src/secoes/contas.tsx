@@ -104,8 +104,9 @@ import { fmtFuturo, fmtHora, fmtPct, fmtRelativo } from "@/lib/formato"
 import { planoSemana } from "@/lib/plano"
 import { Link } from "@/lib/rota"
 import { cn } from "@/lib/utils"
-import { bloqueioDaConta, bloqueioUsar, computadoresParaUsar, podeUsarEmAlgum, type BloqueioUsar } from "@/lib/usar-agora"
+import { bloqueioManualDaConta, bloqueioUsar, computadoresParaUsar, motivoNaLista, notaTetoManual, podeUsarEmAlgum } from "@/lib/usar-agora"
 import { useDialogo } from "@/hooks/use-dialogo"
+import { useTextoBloqueio } from "@/hooks/use-texto-bloqueio"
 import { ConselhoContas } from "./conselho-contas"
 
 /** Pôr ou tirar uma conta de um projeto, esperando a confirmação quando algum computador sai da conta. */
@@ -292,6 +293,7 @@ export default function Contas() {
                     </TableCell>
                     <TableCell>
                       <SeloEstado estado={estadoConta(c, estado.config, agora)} />
+                      <NotaConta conta={c} estado={estado} agora={agora} />
                     </TableCell>
                     <TableCell>
                       <Janela conta={c} tipo="five_hour" estado={estado} agora={agora} />
@@ -340,6 +342,7 @@ export default function Contas() {
                     />
                   </div>
                   <SeloEstado estado={estadoConta(c, estado.config, agora)} className="self-start" />
+                  <NotaConta conta={c} estado={estado} agora={agora} />
                   <Janela conta={c} tipo="five_hour" estado={estado} agora={agora} comRotulo />
                   <Janela conta={c} tipo="seven_day" estado={estado} agora={agora} comRotulo />
                   <BarraFable conta={c} agora={agora} comRotulo />
@@ -720,25 +723,22 @@ function MenuConta({
   )
 }
 
-/** O motivo de a conta não poder entrar, no texto da tela. */
-function useTextoBloqueio() {
+/**
+ * Junto do estado da conta (0.27.0): o motivo de ela não poder ser escolhida quando o selo não diz (motivoNaLista), e o
+ * aviso de que passou do limite da semana dela, que a escolha à mão ignora. Sem nada a dizer, nada aparece.
+ */
+function NotaConta({ conta, estado, agora }: { conta: Conta; estado: Instantaneo; agora: Date }) {
   const { t } = useT()
-  return (b: BloqueioUsar) =>
-    b.motivo === "pausada"
-      ? t("contas.usarAgora.pausada")
-      : b.motivo === "semLogin"
-        ? t("contas.usarAgora.semLogin")
-        : b.motivo === "esgotada"
-          ? t("contas.usarAgora.esgotada")
-          : b.motivo === "teto"
-            ? t("contas.usarAgora.teto")
-            : b.motivo === "foraDaAgenda"
-              ? t("contas.usarAgora.foraDaAgenda")
-              : b.motivo === "jaUsa"
-                ? t("contas.usarAgora.jaUsa")
-                : b.motivo === "semAgy"
-                  ? t("contas.usarAgora.semAgy")
-                  : t("contas.usarAgora.ocupada", { computador: b.computador })
+  const textoBloqueio = useTextoBloqueio()
+  const motivo = motivoNaLista(conta, estado, agora)
+  const teto = notaTetoManual(conta, agora)
+  if (!motivo && !teto) return null
+  return (
+    <>
+      {motivo ? <p className="text-xs text-muted-foreground">{textoBloqueio(motivo)}</p> : null}
+      {teto ? <p className="text-xs text-muted-foreground">{t("contas.usarAgora.tetoManual")}</p> : null}
+    </>
+  )
 }
 
 /** O "Usar agora" à vista em cada conta: um clique abre a escolha do computador (com um só, já vem escolhido). */
@@ -746,7 +746,7 @@ function BotaoUsar({ conta, estado, aoUsar, className }: { conta: Conta; estado:
   const { t } = useT()
   const { pode } = usePermissao()
   const textoBloqueio = useTextoBloqueio()
-  const daConta = bloqueioDaConta(conta, new Date(), estado.config.fuso)
+  const daConta = bloqueioManualDaConta(conta, new Date(), estado.config.fuso)
   const livre = podeUsarEmAlgum(conta, estado)
   const pcs = computadoresParaUsar(estado)
   // sem nenhum computador onde ela possa entrar: o motivo do primeiro (já é a dele, ou está noutro) vai na dica
@@ -785,6 +785,9 @@ function DialogoUsarAgora({ conta, aberto, aoFechar }: { conta: Conta | null; ab
         <p className="text-sm text-muted-foreground tabular-nums">
           {t("contas.usarAgora.uso", { cinco: fmtPct(p5(conta, agora), idioma), semana: fmtPct(p7(conta, agora), idioma) })}
         </p>
+        {notaTetoManual(conta, agora) ? (
+          <p className="text-xs text-muted-foreground">{t("contas.usarAgora.tetoManual")}</p>
+        ) : null}
         {pcs.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("contas.usarAgora.semComputador")}</p>
         ) : (

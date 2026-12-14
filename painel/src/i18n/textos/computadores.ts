@@ -230,7 +230,6 @@ export default secao({
         conta: "Conta",
         botao: "Trocar agora",
         feito: "{computador} vai trocar para {conta}",
-        ocupada: "em outro computador",
       },
       revogar: {
         titulo: "Revogar {computador}?",
@@ -528,7 +527,6 @@ export default secao({
         conta: "Account",
         botao: "Switch now",
         feito: "{computador} will switch to {conta}",
-        ocupada: "on another computer",
       },
       revogar: {
         titulo: "Revoke {computador}?",

@@ -207,10 +207,13 @@ export interface Fonte {
 export class ErroPainel extends Error {
   readonly codigo: string
   readonly recusaConfirmada: boolean
-  constructor(codigo: string, mensagem?: string, recusaConfirmada = false) {
+  /** O que o texto do código completa (0.27.0: o nome do projeto que segura a conta). */
+  readonly vars?: Record<string, string>
+  constructor(codigo: string, mensagem?: string, recusaConfirmada = false, vars?: Record<string, string>) {
     super(mensagem ?? codigo)
     this.codigo = codigo
     this.recusaConfirmada = recusaConfirmada
+    this.vars = vars
     this.name = "ErroPainel"
   }
 }

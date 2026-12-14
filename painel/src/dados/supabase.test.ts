@@ -15,6 +15,7 @@ import {
   paraNuvem,
   paraEtapa,
   paraVez,
+  recusaDaNuvem,
   valorDoModo,
 } from "./supabase"
 
@@ -71,6 +72,24 @@ describe("FonteSupabase (partes puras)", () => {
     expect(codigoDoErro("a conta é só de projetos separados ou está na trilha de um projeto")).toBe("conta_reservada")
     expect(codigoDoErro("uma sessão de projeto está rodando na conta em uso: feche essa sessão antes de trocar"))
       .toBe("conta_segurada")
+  })
+
+  it("0.27.0 (0065): a recusa por projeto diz o nome dele; a nuvem de antes, sem o campo, segue como antes", () => {
+    const texto = "a conta é só de projetos separados ou está na trilha de um projeto"
+    const comNome = recusaDaNuvem({ ok: false, erro: texto, projeto: "Alfa / Site" })
+    expect(comNome.codigo).toBe("conta_reservada_projeto")
+    expect(comNome.vars).toEqual({ projeto: "Alfa / Site" })
+    expect(comNome.recusaConfirmada).toBe(true)
+    expect(comNome.message, "o texto da nuvem fica guardado").toBe(texto)
+    for (const semNome of [{ ok: false, erro: texto }, { ok: false, erro: texto, projeto: null }, { ok: false, erro: texto, projeto: "  " }]) {
+      const e = recusaDaNuvem(semNome)
+      expect(e.codigo).toBe("conta_reservada")
+      expect(e.vars).toBe(undefined)
+    }
+    // o campo só vale na recusa por projeto
+    expect(recusaDaNuvem({ ok: false, erro: "conta sem login guardado", projeto: "Alfa" }).codigo).toBe("conta_precisa_login")
+    expect(recusaDaNuvem({ ok: false }).codigo).toBe("falha")
+    expect(codigoDoErro("a conta não pôde ser atribuída")).toBe("conta_nao_atribuida")
   })
 
   it("chaves de configuração e padrões iguais aos do banco", () => {

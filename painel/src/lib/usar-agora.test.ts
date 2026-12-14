@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { Computador, Conta } from "@/dados/tipos"
-import { bloqueioDaConta, bloqueioUsar, computadoresParaUsar, podeUsarEmAlgum } from "./usar-agora"
+import { bloqueioDaConta, bloqueioUsar, computadoresParaUsar, motivoNaLista, notaTetoManual, passouDoTeto, podeUsarEmAlgum } from "./usar-agora"
 
 const conta = (id: string, extra: Partial<Conta> = {}): Conta =>
   ({ id, email: `${id}@exemplo.com`, pausada: false, precisaLogin: false, janelas: [], ...extra }) as Conta
@@ -64,8 +64,8 @@ describe("usar agora", () => {
     const semana = (pct: number, resetEm = depois) => [{ tipo: "seven_day", pct, resetEm }] as Conta["janelas"]
     const noTeto = conta("t", { tetoSemana: 50, agenda: [], janelas: semana(50) })
     expect(bloqueioDaConta(noTeto, agora, fuso)).toEqual({ motivo: "teto" })
-    expect(bloqueioUsar(noTeto, so.computadores[0]!, so, agora)).toEqual({ motivo: "teto" })
-    expect(podeUsarEmAlgum(noTeto, so, agora), "o botão fica desativado").toBe(false)
+    expect(bloqueioUsar(noTeto, so.computadores[0]!, so, agora)).toBe(null)
+    expect(podeUsarEmAlgum(noTeto, so, agora), "a escolha manual está disponível").toBe(true)
     expect(bloqueioDaConta(conta("u", { tetoSemana: 50, agenda: [], janelas: semana(49) }), agora, fuso)).toBe(null)
     expect(bloqueioDaConta(conta("r", { tetoSemana: 50, agenda: [], janelas: semana(80, antes) }), agora, fuso), "a semana já renovou").toBe(null)
     expect(bloqueioDaConta(conta("s", { tetoSemana: null, agenda: [], janelas: semana(99) }), agora, fuso), "sem limite definido").toBe(null)
@@ -138,5 +138,75 @@ describe("usar agora", () => {
     expect(podeUsarEmAlgum(conta("y", { pausada: true }), so)).toBe(false)
     expect(podeUsarEmAlgum(conta("y"), { computadores: [pc("a", null, { revogado: true })] })).toBe(false)
     expect(podeUsarEmAlgum(conta("y"), { computadores: [] })).toBe(false)
+  })
+})
+
+describe("escolha manual acima do teto", () => {
+  it("permite o teto sem desrespeitar agenda, limite real, login ou ocupação", async () => {
+    const { bloqueioManualDaConta } = await import("./usar-agora")
+    const agora = new Date("2026-12-06T12:00:00.000Z")
+    const janela = [{ tipo: "seven_day", pct: 59, resetEm: "2026-12-10T00:00:00Z" }] as Conta["janelas"]
+    const acima = conta("x", { tetoSemana: 50, agenda: [], janelas: janela })
+    expect(bloqueioDaConta(acima, agora, "America/Sao_Paulo")).toEqual({ motivo: "teto" })
+    expect(bloqueioManualDaConta(acima, agora, "America/Sao_Paulo")).toBe(null)
+    expect(bloqueioManualDaConta({ ...acima, agenda: [{ dias: [1], de: "00:00", ate: "00:00" }] }, agora, "America/Sao_Paulo")).toEqual({ motivo: "foraDaAgenda" })
+    expect(bloqueioManualDaConta({ ...acima, precisaLogin: true }, agora)).toEqual({ motivo: "semLogin" })
+    expect(bloqueioManualDaConta({ ...acima, janelas: [{ tipo: "five_hour", pct: 100, resetEm: "2026-12-10T00:00:00Z" }] as Conta["janelas"] }, agora)).toEqual({ motivo: "esgotada" })
+    const a = pc("a", "x")
+    const b = pc("b", null)
+    expect(bloqueioUsar(acima, b, { computadores: [a, b], config: { fuso: "America/Sao_Paulo" } }, agora)).toEqual({ motivo: "ocupada", computador: "PC a" })
+  })
+})
+
+describe("0.27.0: o motivo junto do estado da conta", () => {
+  const agora = new Date("2026-12-06T12:00:00.000Z") // domingo, 09:00 em São Paulo
+  const fuso = "America/Sao_Paulo"
+  const semana = (pct: number) => [{ tipo: "seven_day", pct, resetEm: "2026-12-10T00:00:00.000Z" }] as Conta["janelas"]
+
+  it("acima do teto: avisa, mas a conta segue escolhível (nenhum motivo de bloqueio)", () => {
+    const so = { computadores: [pc("a", null)], config: { fuso } }
+    const acima = conta("x", { tetoSemana: 50, agenda: [], janelas: semana(59) })
+    expect(passouDoTeto(acima, agora)).toBe(true)
+    expect(passouDoTeto(conta("y", { tetoSemana: 50, agenda: [], janelas: semana(49) }), agora)).toBe(false)
+    expect(passouDoTeto(conta("z", { tetoSemana: null, agenda: [], janelas: semana(99) }), agora), "sem limite").toBe(false)
+    expect(motivoNaLista(acima, so, agora)).toBe(null)
+  })
+
+  it("a nota da escolha à mão só aparece quando o limite da semana é o único impedimento da conta", () => {
+    const acima = conta("x", { tetoSemana: 50, agenda: [], janelas: semana(59) })
+    expect(notaTetoManual(acima, agora)).toBe(true)
+    expect(notaTetoManual({ ...acima, janelas: semana(100) }, agora), "esgotada: não dá para escolher").toBe(false)
+    expect(notaTetoManual({ ...acima, pausada: true }, agora), "pausada").toBe(false)
+    expect(notaTetoManual({ ...acima, precisaLogin: true }, agora), "sem login").toBe(false)
+    expect(notaTetoManual({ ...acima, tetoSemana: 60 }, agora), "abaixo do limite").toBe(false)
+  })
+
+  it("fora da agenda: o selo diz livre, a lista diz o motivo", () => {
+    const so = { computadores: [pc("a", null), pc("b", null)], config: { fuso } }
+    const diasUteis = conta("d", { tetoSemana: 50, janelas: semana(59), agenda: [{ dias: [1, 2, 3, 4, 5], de: "08:00", ate: "18:00" }] })
+    expect(motivoNaLista(diasUteis, so, agora)).toEqual({ motivo: "foraDaAgenda" })
+  })
+
+  it("em uso num computador da lista, pausada, sem login ou esgotada: o selo já diz, a lista não repete", () => {
+    const a = pc("a", "x")
+    const so = { computadores: [a, pc("b", null)], config: { fuso } }
+    expect(motivoNaLista(conta("x"), so, agora)).toBe(null)
+    expect(motivoNaLista(conta("p", { pausada: true }), so, agora)).toBe(null)
+    expect(motivoNaLista(conta("l", { precisaLogin: true }), so, agora)).toBe(null)
+    expect(motivoNaLista(conta("e", { janelas: [{ tipo: "five_hour", pct: 100, resetEm: "2026-12-10T00:00:00.000Z" }] as Conta["janelas"] }), so, agora)).toBe(null)
+  })
+
+  it("com um computador que saiu da lista (revogado ou ainda sem entrar), diz em qual está", () => {
+    const so = { computadores: [pc("a", null), pc("v", "x", { sistema: "pendente" })], config: { fuso } }
+    expect(motivoNaLista(conta("x"), so, agora)).toEqual({ motivo: "ocupada", computador: "PC v" })
+  })
+
+  it("conta do agy sem computador com o agy: diz por quê", () => {
+    const so = { computadores: [pc("a", null)], config: { fuso } }
+    expect(motivoNaLista(conta("g", { provedor: "agy" }), so, agora)).toEqual({ motivo: "semAgy" })
+  })
+
+  it("sem computador na lista: nada a dizer (a tela já mostra que não há computador)", () => {
+    expect(motivoNaLista(conta("x"), { computadores: [] }, agora)).toBe(null)
   })
 })

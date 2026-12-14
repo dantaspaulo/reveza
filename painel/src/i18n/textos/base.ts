@@ -301,6 +301,9 @@ export default secao({
       conta_no_teto: "Essa conta chegou ao limite da semana definido para ela. Suba o limite dela para usá-la agora.",
       conta_fora_da_agenda: "Essa conta está fora da agenda dela agora. Mude a agenda ou escolha outra conta.",
       conta_reservada: "Essa conta está reservada a um projeto ligado ou em uso por ele. Escolha uma conta livre para este computador.",
+      conta_reservada_projeto:
+        "Essa conta está reservada ao projeto {projeto} ou em uso por ele. Tire a conta do projeto, ou escolha uma conta livre para este computador.",
+      conta_nao_atribuida: "Outra troca chegou antes e a nuvem não pôs essa conta neste computador. Veja a lista de novo e escolha outra vez.",
       conta_segurada: "Uma sessão de projeto está usando a conta atual. Feche essa sessão antes de trocar a conta do computador.",
       remover_sem_outra: "O computador que usa esta conta agora não tem outra para ir: conecte ou retome outra conta antes.",
       conta_saindo: "Esta conta está saindo do Reveza: desfaça a remoção antes.",
@@ -652,6 +655,9 @@ export default secao({
       conta_no_teto: "That account reached the weekly limit set for it. Raise its limit to use it now.",
       conta_fora_da_agenda: "That account is outside its schedule now. Change the schedule or pick another account.",
       conta_reservada: "That account is reserved for or used by an active project. Choose an available account for this computer.",
+      conta_reservada_projeto:
+        "That account is reserved for or used by the project {projeto}. Take it out of the project, or choose an available account for this computer.",
+      conta_nao_atribuida: "Another switch got there first and the cloud did not put that account on this computer. Check the list again and pick once more.",
       conta_segurada: "A project session is using the current account. Close that session before switching the computer's account.",
       remover_sem_outra: "The computer using this account has no other one to go to: connect or resume another account first.",
       conta_saindo: "This account is leaving Reveza: undo the removal first.",

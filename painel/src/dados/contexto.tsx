@@ -280,7 +280,7 @@ export function useAcao() {
 export function mensagemErro(e: unknown, t: ReturnType<typeof useT>["t"], tx: ReturnType<typeof useT>["tx"]): string {
   const codigo = e instanceof ErroPainel ? e.codigo : e instanceof Error ? e.message : "falha"
   const chave = `erros.${codigo}`
-  const msg = tx(chave)
+  const msg = tx(chave, e instanceof ErroPainel ? e.vars : undefined)
   if (msg !== chave) return msg
   // Sem código conhecido: a mensagem que o banco escreveu (ex.: "o endereço precisa ser https público") é a mais útil.
   if (e instanceof ErroPainel && e.message && e.message !== e.codigo && !/fetch|network/i.test(e.message))

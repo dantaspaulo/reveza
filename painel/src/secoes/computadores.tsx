@@ -52,7 +52,8 @@ import { fmtDuracao, fmtPct, fmtRelativo } from "@/lib/formato"
 import { comDemo } from "@/lib/demo"
 import { comandoInstalador, sistemaDoNavegador, type SistemaDoNavegador } from "@/lib/instalador"
 import { VERSAO_MINIMA_PARA_LIBERAR } from "@/lib/ligacao"
-import { bloqueioDaConta } from "@/lib/usar-agora"
+import { bloqueioUsar, passouDoTeto } from "@/lib/usar-agora"
+import { useTextoBloqueio } from "@/hooks/use-texto-bloqueio"
 import { Link } from "@/lib/rota"
 import { cn } from "@/lib/utils"
 import { ICONE_SISTEMA } from "./visao-geral"
@@ -465,12 +466,11 @@ function DialogoTrocar({ pc, aberto, aoFechar }: { pc: Computador; aberto: boole
   const estado = useEstado()
   const agora = useAgora(15_000)
   const acao = useAcao()
+  const textoBloqueio = useTextoBloqueio()
   const [escolha, setEscolha] = React.useState("")
   const [enviando, setEnviando] = React.useState(false)
   // esta troca é a da conta do Claude do computador; a do agy se troca pela tela Contas ("Usar agora" dela)
   const opcoes = estado.contas.filter((c) => provedorDaConta(c) === "claude" && c.id !== pc.atribuicao?.contaId)
-  const ocupada = (id: string) =>
-    estado.computadores.some((x) => x.id !== pc.id && !x.revogado && x.atribuicao?.contaId === id)
   return (
     <Dialog open={aberto} onOpenChange={(v) => !v && aoFechar()}>
       <DialogContent className="sm:max-w-md">
@@ -480,12 +480,10 @@ function DialogoTrocar({ pc, aberto, aoFechar }: { pc: Computador; aberto: boole
         </DialogHeader>
         <RadioGroup value={escolha} onValueChange={setEscolha} aria-label={t("computadores.trocar.conta")}>
           {opcoes.map((c) => {
-            // como na nuvem (painel_trocar_agora): pausada, sem login, esgotada e, desde a 0.26.0, no limite da semana
-            // dela ou fora da agenda dela não entram à mão
-            const esgotada = estadoConta(c, estado.config, agora) === "esgotada"
-            const regra = bloqueioDaConta(c, agora, estado.config.fuso)?.motivo
-            const foraDaRegra = regra === "teto" || regra === "foraDaAgenda"
-            const bloqueada = ocupada(c.id) || c.precisaLogin || c.pausada || esgotada || foraDaRegra
+            // como na nuvem (painel_trocar_agora da 0065) e na tela Contas: pausada, sem login, esgotada, fora da agenda
+            // dela ou em uso em outro computador não entram à mão; o limite da semana dela, desde a 0.27.0, só avisa
+            const bloqueio = bloqueioUsar(c, pc, estado, agora)
+            const bloqueada = !!bloqueio
             return (
               <FieldLabel key={c.id} htmlFor={`trocar-${c.id}`} className={cn(bloqueada && "opacity-60")}>
                 <Field orientation="horizontal">
@@ -493,25 +491,18 @@ function DialogoTrocar({ pc, aberto, aoFechar }: { pc: Computador; aberto: boole
                   <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
                     <NomeConta conta={c} />
                     <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                      {ocupada(c.id)
-                        ? t("computadores.trocar.ocupada")
-                        : c.precisaLogin
-                          ? t("estadoConta.precisa_login")
-                          : c.pausada
-                            ? t("estadoConta.pausada")
-                            : esgotada
-                              ? t("contas.usarAgora.esgotada")
-                              : regra === "teto"
-                                ? t("contas.usarAgora.teto")
-                                : regra === "foraDaAgenda"
-                                  ? t("contas.usarAgora.foraDaAgenda")
-                                  : `${t(`estadoConta.${estadoConta(c, estado.config, agora)}`)} · ${t("contas.usarAgora.uso", {
-                                cinco: fmtPct(p5(c, agora), idioma),
-                                semana: fmtPct(p7(c, agora), idioma),
-                              })}`}
+                      {bloqueio
+                        ? textoBloqueio(bloqueio)
+                        : `${t(`estadoConta.${estadoConta(c, estado.config, agora)}`)} · ${t("contas.usarAgora.uso", {
+                            cinco: fmtPct(p5(c, agora), idioma),
+                            semana: fmtPct(p7(c, agora), idioma),
+                          })}`}
                     </span>
                   </div>
                 </Field>
+                {!bloqueio && passouDoTeto(c, agora) ? (
+                  <span className="text-xs text-muted-foreground">{t("contas.usarAgora.tetoManual")}</span>
+                ) : null}
               </FieldLabel>
             )
           })}

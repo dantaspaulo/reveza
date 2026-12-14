@@ -256,6 +256,8 @@ const MENSAGENS: [RegExp, string][] = [
   [/^a conta passou do limite da semana dela: suba o limite para usar$/i, "conta_no_teto"],
   [/^a conta está fora da agenda dela agora$/i, "conta_fora_da_agenda"],
   [/^conta esgotada: espere a janela renovar$/i, "conta_esgotada"],
+  // 0.27.0 (0065): a escolha que o rvz_atribuir não fez (outra troca chegou antes) não é mais sucesso calado
+  [/^a conta não pôde ser atribuída$/i, "conta_nao_atribuida"],
   [/^a conta é só de (empresas separadas ou está na trilha de uma empresa|projetos separados ou está na trilha de um projeto)$/i, "conta_reservada"],
   [/^uma sessão de (empresa ou projeto|projeto) está rodando na conta em uso: feche essa sessão antes de trocar$/i, "conta_segurada"],
   [/não tem outra para ir/i, "remover_sem_outra"],
@@ -353,11 +355,21 @@ async function rpc<T extends Linha = Linha>(nome: string, args: Record<string, u
   const { data, error } = await supabase().rpc(nome, args)
   if (error) erro(error)
   const r = (data ?? {}) as T
-  if (r && r.ok === false) {
-    const msg = String(r.erro ?? "")
-    throw new ErroPainel(msg ? codigoDoErro(msg) : "falha", msg, true)
-  }
+  if (r && r.ok === false) throw recusaDaNuvem(r)
   return r
+}
+
+/**
+ * A recusa que a função da nuvem devolve ({ ok: false, erro }) como erro da tela. Desde a 0.27.0 (0065) a recusa por
+ * projeto traz também o nome dele em `projeto`, com o texto de antes em `erro` (o painel de antes segue reconhecendo);
+ * com o nome, a tela diz qual projeto segura a conta. A nuvem de antes não manda o campo: fica o texto de sempre.
+ */
+export function recusaDaNuvem(r: Linha): ErroPainel {
+  const msg = String(r.erro ?? "")
+  const codigo = msg ? codigoDoErro(msg) : "falha"
+  const projeto = typeof r.projeto === "string" ? r.projeto.trim() : ""
+  if (codigo === "conta_reservada" && projeto) return new ErroPainel("conta_reservada_projeto", msg, true, { projeto })
+  return new ErroPainel(codigo, msg, true)
 }
 
 /**

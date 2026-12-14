@@ -2,7 +2,9 @@
 // usar agora... eu teria resolvido isso com um clique"): o que impede uma conta de ir para um computador, pelas mesmas
 // regras da nuvem (painel_trocar_agora): pausada, sem login, esgotada, em uso em outro computador. Esgotada desde a
 // 0.16.0 (Paulo, 09/11/2026: "Contas esgotadas não podem ser usadas, o botão de usar agora nem deve ficar ativo").
-// Desde a 0.26.0, também no limite da semana dela ou fora da agenda dela (a nuvem recusa e a decisão a tiraria).
+// Desde a 0.26.0, também fora da agenda dela (a nuvem recusa e a decisão a tiraria). O limite da semana dela (o teto)
+// recusou da 0.26.0 à 0.26.1; desde a 0.27.0 (0065, pedido do Paulo em 14/12/2026: "se eu usar o painel, não tem regra
+// disso") a escolha à mão passa por cima dele, sem mudá-lo, e a tela só avisa (passouDoTeto).
 
 import { agendaAgora, atribuicaoDe, cheia, p7, provedorDaConta } from "@/dados/derivados"
 import type { Computador, Conta, Instantaneo } from "@/dados/tipos"
@@ -35,10 +37,32 @@ export function bloqueioDaConta(conta: Conta, agora: Date = new Date(), fuso?: s
   if (conta.precisaLogin) return { motivo: "semLogin" }
   const v = cheia(conta, agora)
   if (v !== null && v >= 100) return { motivo: "esgotada" }
-  // como rvz_fora_da_regra: sem leitura da semana conta zero; a semana já renovada também
-  if (conta.tetoSemana != null && (p7(conta, agora) ?? 0) >= conta.tetoSemana) return { motivo: "teto" }
+  if (passouDoTeto(conta, agora)) return { motivo: "teto" }
   if (fuso && agendaAgora(conta.agenda, agora, fuso) === false) return { motivo: "foraDaAgenda" }
   return null
+}
+
+/** A semana da conta chegou ao limite definido para ela (como rvz_fora_da_regra: sem leitura, ou já renovada, é zero). */
+export function passouDoTeto(conta: Conta, agora: Date = new Date()): boolean {
+  return conta.tetoSemana != null && (p7(conta, agora) ?? 0) >= conta.tetoSemana
+}
+
+/**
+ * A nota "passou do limite da semana, a escolha à mão passa por cima" vale só quando o limite é o que pegaria: a conta
+ * pausada, sem login ou esgotada não pode ser escolhida nem à mão, e a nota ali diria o contrário do selo.
+ */
+export function notaTetoManual(conta: Conta, agora: Date = new Date()): boolean {
+  return bloqueioDaConta(conta, agora)?.motivo === "teto"
+}
+
+/**
+ * O que impede a ESCOLHA À MÃO da conta (painel_trocar_agora da 0065): o mesmo que bloqueioDaConta, menos o limite da
+ * semana, que só vale para a escolha automática. A agenda continua valendo, também quando os dois pegam juntos.
+ */
+export function bloqueioManualDaConta(conta: Conta, agora: Date = new Date(), fuso?: string): BloqueioUsar | null {
+  const bloqueio = bloqueioDaConta(conta, agora, fuso)
+  if (bloqueio?.motivo !== "teto") return bloqueio
+  return fuso && agendaAgora(conta.agenda, agora, fuso) === false ? { motivo: "foraDaAgenda" } : null
 }
 
 /** O que impede a conta neste computador (null: dá para usar agora). */
@@ -48,7 +72,7 @@ export function bloqueioUsar(
   estado: EstadoUsar,
   agora: Date = new Date(),
 ): BloqueioUsar | null {
-  const daConta = bloqueioDaConta(conta, agora, estado.config?.fuso)
+  const daConta = bloqueioManualDaConta(conta, agora, estado.config?.fuso)
   if (daConta) return daConta
   // a ocupação é dentro do provedor da conta (v3): a atribuição do outro provedor no mesmo computador não é ela
   const provedor = provedorDaConta(conta)
@@ -63,4 +87,18 @@ export function bloqueioUsar(
 /** O botão "Usar agora" da conta faz sentido: há algum computador em que ela pode entrar agora. */
 export function podeUsarEmAlgum(conta: Conta, estado: EstadoUsar, agora: Date = new Date()): boolean {
   return computadoresParaUsar(estado).some((pc) => bloqueioUsar(conta, pc, estado, agora) === null)
+}
+
+/**
+ * O motivo para mostrar junto do estado da conta na lista quando ela não pode ser escolhida em computador nenhum e o
+ * estado não diz por quê (o selo diz "Livre" e a agenda fechou, por exemplo). Pausada, sem login e esgotada o selo já
+ * diz; a conta que já é de um computador da lista aparece em uso. Null: dá para escolher, ou o selo já explica.
+ */
+export function motivoNaLista(conta: Conta, estado: EstadoUsar, agora: Date = new Date()): BloqueioUsar | null {
+  const pcs = computadoresParaUsar(estado)
+  if (pcs.length === 0) return null
+  const motivos = pcs.map((pc) => bloqueioUsar(conta, pc, estado, agora))
+  if (motivos.some((m) => m === null || m.motivo === "jaUsa")) return null
+  const m = motivos[0]!
+  return m.motivo === "pausada" || m.motivo === "semLogin" || m.motivo === "esgotada" ? null : m
 }

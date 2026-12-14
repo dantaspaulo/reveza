@@ -76,8 +76,9 @@ export default secao({
         pausada: "Pausada: retome antes de usar",
         semLogin: "Precisa entrar de novo antes",
         esgotada: "Esgotada: espere a janela renovar",
-        teto: "No limite da semana dela: suba o limite para usar",
+        teto: "No limite da semana dela",
         foraDaAgenda: "Fora da agenda dela agora",
+        tetoManual: "Passou do limite da semana dela: a troca automática não a escolhe, mas você pode escolher à mão até a semana renovar.",
         ocupada: "Em uso em {computador}",
         jaUsa: "Já é a conta deste computador",
         semAgy: "Este computador não tem o AGY",
@@ -126,7 +127,7 @@ export default secao({
         pausadaDica: "Fica fora do revezamento até você retomar.",
         teto: "Teto da semana",
         tetoDica:
-          "Com a semana neste ponto, a conta deixa de ser escolhida e, com a troca automática ligada, sai de uso quando houver outra livre.",
+          "Com a semana neste ponto, a troca automática deixa de escolher a conta e, ligada, a tira de uso quando houver outra livre. A escolha à mão (Usar agora) passa por cima do limite até a semana renovar, sem mudá-lo.",
         modelo: "Modelo do assistente",
         modeloDica:
           "Quando um computador passa para esta conta, o Reveza grava este modelo no assistente de código dele, para as sessões abertas depois. Quem trocar pelo /model fica com o seu até a próxima troca de conta. Precisa do agente 0.6.0.",
@@ -282,8 +283,9 @@ export default secao({
         pausada: "Paused: resume it first",
         semLogin: "Needs to sign in again first",
         esgotada: "Used up: wait for the window to reset",
-        teto: "At its weekly limit: raise the limit to use it",
+        teto: "At its weekly cap",
         foraDaAgenda: "Outside its schedule now",
+        tetoManual: "Past its weekly cap: automatic switching won't pick it, but you can pick it by hand until the week resets.",
         ocupada: "In use on {computador}",
         jaUsa: "Already this computer's account",
         semAgy: "This computer does not have AGY",
@@ -333,7 +335,7 @@ export default secao({
         pausadaDica: "Stays out of rotation until you resume it.",
         teto: "Weekly cap",
         tetoDica:
-          "Once the week reaches this point, the account stops being chosen and, with automatic switching on, leaves use when another one is free.",
+          "Once the week reaches this point, automatic switching stops picking the account and, when on, takes it out of use when another one is free. Picking it by hand (Use now) goes past the cap until the week resets, without changing it.",
         modelo: "Assistant model",
         modeloDica:
           "When a computer switches to this account, Reveza writes this model into its coding assistant, for sessions opened afterwards. Anyone who changes it with /model keeps theirs until the next account switch. Needs agent 0.6.0.",
