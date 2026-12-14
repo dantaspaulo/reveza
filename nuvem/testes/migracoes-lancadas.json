@@ -1,5 +1,5 @@
 {
-  "ate": "0.26.1",
+  "ate": "0.27.0",
   "migracoes": {
     "0001_base.sql": "40e90c5da0e27cdf1bf333aae7f29c0f73866c44662b74b79214b9e9d5fda51a",
     "0002_agente.sql": "ce8fc7fe2007c8d3e5144ccab41c443fc4e96a97f1d9c995c3f0b86fc25efdc4",
@@ -63,6 +63,9 @@
     "0060_provedor_nas_trilhas_e_alertas.sql": "de9d7efd3883b87207b5f8070305d202daed9ca96c068126389a3edfb37699e7",
     "0061_uso_das_contas.sql": "128bc42177cdfaf2bc9d861789f63cbda89d1e0c0a7f17595ab133bf9562da8e",
     "0062_regra_da_conta_em_uso.sql": "f4ba02d3c407c3c7fea4644196ebfdbeda1e10d419e197653e5c28d0a576cad4",
-    "0063_limpeza_do_registro.supabase.sql": "91f90b280fef1266bf13047ab0f67cf909b9f31d6071a23d5222506b87a66d15"
+    "0063_limpeza_do_registro.supabase.sql": "91f90b280fef1266bf13047ab0f67cf909b9f31d6071a23d5222506b87a66d15",
+    "0064_teto_manual.sql": "21fe471f717672abeebfa157f7fe317511be839697ffb4fd9edb23d60e8a2803",
+    "0065_teto_manual_funcoes.sql": "de6b7f10ec712454a8472f3dc5d67362ec037b8bcf49da770aebab79ff25b1bf",
+    "0066_socorro_com_folga.sql": "258f3541e4bd01f97f43cebe2d9c9c20855c7c1e61ab9fe37c0ee33d2e265bdc"
   }
 }
