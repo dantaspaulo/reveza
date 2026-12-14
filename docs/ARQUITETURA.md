@@ -128,8 +128,11 @@ aviso de limite. Para cada computador ligado:
 - espera mínima de 90 s entre trocas do mesmo computador, menos quando a sessão bateu o limite ou a conta em uso
   chegou a 100%;
 - na hora de trocar, sem conta abaixo do aviso (0.12.0, `rvz_escolher`): a com mais folga abaixo do gatilho e com
-  menos uso que a em uso; depois as de reserva; com a em uso cheia (100% ou a sessão no limite), a com mais folga
-  abaixo de 100%. Relato de 06/11/2026: com as outras entre 85% e 93%, a nuvem respondia "nenhuma conta livre" e o
+  menos uso que a em uso; depois as de reserva; com a em uso cheia (100% ou a sessão no limite), pausada ou sem
+  login, a com mais folga abaixo de 95% (0.27.0, migração 0066; antes, abaixo de 100%: com o gatilho em 99, a cheia ia
+  para uma conta em 99%, que enchia em 1 minuto, e cada troca cortava sessões). Os 5 pontos são a `FOLGA_DO_SOCORRO`
+  do agente, a mesma na trilha (`rvz_escolher_trilha`) e na sombra (`rvz_escolher_sombra`); sem conta assim, fica e
+  avisa que não há conta livre. Com o gatilho em 95 ou mais, essa terceira opção não acrescenta conta. Relato de 06/11/2026: com as outras entre 85% e 93%, a nuvem respondia "nenhuma conta livre" e o
   computador ficou 47 minutos na conta em 100%. Pausada, agenda, teto da semana e conta sem o modelo valem também
   aqui; a conta sem o modelo da sessão não conta como cheia (sem outra abaixo do gatilho, a sessão segue no modelo
   padrão nela);
@@ -152,6 +155,19 @@ aviso de limite. Para cada computador ligado:
   conta só de projeto e sessão de projeto segurando). O agente sem nuvem não tem teto nem agenda; com a nuvem, a troca
   com os dois motivos novos espera memória livre como a de uso alto (`trocaPodeEsperar`, até 15 min), e o agente de
   antes da 0.26.0 não os reconhece e troca na hora;
+- a escolha à mão passa por cima do teto da semana (0.27.0, migrações 0064 e 0065): o teto organiza só a escolha
+  automática. O `painel_trocar_agora` (Usar agora, em Contas, e Trocar, em Computadores) aceita a conta acima do teto
+  dela, sem mudar o teto, e marca a atribuição (`teto_manual` e `teto_manual_ate`, a renovação da semana lida na hora
+  da escolha, ou 7 dias sem leitura); com a marca valendo, a decisão não tira a conta por causa do teto (a agenda segue
+  valendo). Toda escolha pelo painel marca, também abaixo do teto: a conta escolhida à mão não sai quando passa do teto
+  na mesma semana. A marca é da conta escolhida: um gatilho na `atribuicao` (`rvz_limpar_teto_manual`) a apaga quando a
+  conta da linha muda (a troca automática seguinte não a herda) e a mantém quando a mesma conta é gravada de novo. A
+  agenda, a janela real esgotada, a pausa, o login, o projeto, o administrador (aal2) e a conta em uso em outro
+  computador continuam recusando; a `api_trocar` segue recusando o teto. A recusa por projeto diz o nome
+  (`rvz_projetos_da_conta`, campo `projeto`; o texto de antes não mudou, para o painel velho), e a recusa calada da
+  `rvz_atribuir` (conta presa numa trilha) vira "a conta não pôde ser atribuída". A auditoria do `trocar` leva
+  `acima_do_teto`. O painel mostra o motivo de cada conta que não pode ser escolhida (`motivoNaLista`) e a nota de que a
+  conta passou do teto e só sai à mão;
 - conta preferida de cada computador (uma conta é preferida de um computador só): para ele vem antes das outras
   candidatas; com a troca automática ligada, ele volta para ela quando ela fica livre, depois da espera, menos se a
   conta atual foi pedida à mão (painel ou API), que fica até a próxima troca da regra; no rodízio ele fica nela; no
@@ -546,7 +562,12 @@ de menos importância esperar antes. Quem decide é o agente de cada computador;
 - **Limites conhecidos:** sessões de projeto separado leem `/api/trilha/ativa` e não esperam pela prioridade (o painel
   diz); `folgaAbaixo` conta todas as contas que o agente conhece, inclusive as das trilhas (já era assim nas críticas);
   `painel_prioridade` não confere a revisão (dois administradores ao mesmo tempo: vale a última); o `/reveza` e o
-  `/api/estado` ainda não mostram a espera pela prioridade.
+  `/api/estado` ainda não mostram a espera pela prioridade. O `painel_unidade` (gravar um projeto) chama a `decidir` dos
+  computadores cuja conta deixou de valer, e ela pode entregar a outro computador a conta que um pedido à mão logo
+  depois queria (revisão da 0.27.0). Fica anotado, sem correção: essa `decidir` roda só onde a conta deixou de valer e,
+  sem ela, a de minuto em minuto faria o mesmo; segurar a conta para o pedido à mão é transferir conta entre
+  computadores (posse e cofre dos dois, conta do meio), outro desenho. O caminho de hoje: trocar antes a conta do
+  computador que pegou a liberada e depois escolher.
 
 ## 6j. Segundo assistente: o agy (0.25.0)
 

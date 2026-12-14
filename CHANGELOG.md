@@ -7,6 +7,30 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.27.0 · 14/12/2026
+
+Quem escolhe uma conta pelo painel passa por cima do limite da semana definido para ela, e a troca de socorro deixa de
+ir para uma conta quase cheia. Mudam a nuvem, o painel e o programa dos computadores.
+
+### O que muda
+
+- **A escolha à mão passa do limite da semana.** O limite da semana de uma conta organiza a escolha automática. Quem
+  escolhe a conta pelo painel (Usar agora, em Contas, ou Trocar, em Computadores) agora pode escolher a conta acima
+  desse limite, sem mudar o limite. A troca automática não a desfaz por causa dele até a semana dela renovar; quando o
+  computador troca de conta, a exceção fica para trás. A agenda da conta, a janela de 100% esgotada, a pausa, o login,
+  o projeto e a conta em uso em outro computador continuam valendo. A troca pela API segue respeitando o limite.
+- **O painel diz por que uma conta não pode ser escolhida.** Quando a conta aparece livre mas não pode ir para
+  computador nenhum, a lista de contas mostra o motivo (fora da agenda, em uso em outro computador, computador sem o
+  agy), e a conta que passou do limite da semana ganha a nota de que a troca automática não a escolhe, mas a escolha à
+  mão sim. A tela de Computadores usa as mesmas regras na escolha da conta.
+- **A recusa por projeto diz qual projeto.** Quando a conta é só de projetos separados ou está na trilha de um projeto,
+  o painel mostra o nome dele.
+- **A troca de socorro pede 5 pontos de folga.** Com a conta em uso cheia (ou pausada, ou sem login) e nenhuma outra
+  abaixo do gatilho de troca, a conta nova precisa estar abaixo de 95%. Antes valia qualquer uma abaixo de 100%: com o
+  gatilho em 99, um computador trocou para uma conta em 99%, que encheu em 1 minuto, e de novo; cada troca cortava
+  sessões. Sem conta com essa folga, o computador fica na conta e o painel avisa que não há conta livre. Vale na nuvem
+  e no programa dos computadores (o mesmo número nos dois).
+
 ## 0.26.1 · 07/12/2026
 
 Menos leitura e escrita no banco da nuvem. No plano grátis do Supabase o banco tem pouca memória, e cada leitura a

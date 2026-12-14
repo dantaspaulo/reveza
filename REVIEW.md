@@ -142,6 +142,12 @@ teste, o CHANGELOG ou a release.
   que sai cedo de uma leitura (sem login, login morto, recusa) marca a hora dela (`ultimaLeitura`), senão o ciclo de
   15 s repete a chamada. O painel não relê com a aba escondida (`dados/contexto.tsx`). Tabela que cresce sem fim (o
   registro do pg_cron, histórico) tem limpeza agendada, numa migração `.supabase.sql` reaplicável.
+- **escolha à mão e socorro** (0.27.0, 0064 a 0066): a exceção ao teto da semana é só da escolha pelo painel
+  (`painel_trocar_agora`), mora na linha da atribuição (`teto_manual`) e some quando a conta da linha muda (gatilho com
+  `is distinct from`: o upsert do `rvz_atribuir` regrava a mesma conta). A API, o rodízio e a escolha automática seguem
+  o teto; agenda, janela esgotada, pausa, login, projeto e aal2 seguem recusando. Destino de troca de socorro precisa
+  de 5 pontos de folga (`FOLGA_DO_SOCORRO` no agente, `least(p_ate, 95)` nas três escolhas da nuvem): número novo de
+  folga muda nos dois lados juntos. Migração com tabela não leva "-- reaplicável" no cabeçalho; a de funções, leva.
 
 ## Sempre precisa de gente (risco alto)
 - login e permissão, migração da nuvem, CI, instalador e o lançador das trilhas.
