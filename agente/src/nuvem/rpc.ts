@@ -353,6 +353,24 @@ export class NuvemRpc implements Nuvem {
     return { ok: r.ok === true };
   }
 
+  async gravarLoginProprio(contaId: string, cifrado: Buffer, nonce: Buffer, versaoAnterior: number, expiraEm: string | null,
+                           organizacaoId: string | null = null) {
+    const r = await this.chamar("agente_gravar_login_proprio", {
+      p_conta: contaId,
+      p_cifrado: paraB64(cifrado),
+      p_nonce: paraB64(nonce),
+      p_versao_anterior: versaoAnterior,
+      p_expira_em: expiraEm,
+      p_organizacao_id: organizacaoId,
+    });
+    return { ok: r.ok === true, versao: numero(r.versao), erro: texto(r.erro) };
+  }
+
+  async marcarLoginProprio(contaId: string, precisa: boolean) {
+    const r = await this.chamar("agente_marcar_login_proprio", { p_conta: contaId, p_precisa: precisa });
+    return { ok: r.ok === true, erro: texto(r.erro) };
+  }
+
   async ligacaoPublicar(embrulho: Buffer, sal: Buffer) {
     const r = await this.chamar("agente_ligacao_publicar", { p_embrulho: paraB64(embrulho), p_sal: paraB64(sal) });
     return { ok: r.ok === true, expira_em: texto(r.expira_em) };

@@ -10,9 +10,15 @@
 // Dado associado do cofre: `conta_id|versao`, com a versão NOVA (anterior + 1), que o banco grava exatamente assim.
 // No registro (`agente_registrar_conta`) o agente ainda não sabe o conta_id nem a versão: cifra com
 // `<email>|registro` e, assim que a nuvem responde, regrava com `conta_id|versao` (posse curta + devolver).
+//
+// Login próprio (0.28.0, `ContaLocal.proprio`): o "Entrar neste computador" de uma conta que outro computador também
+// usa. O login nasce aqui e fica aqui: a conta nunca pega a posse, a cópia do cofre comum nunca entra na pasta dela e
+// a cópia daqui nunca vai ao cofre comum. A cópia cifrada vai só ao cofre próprio (conta, computador), com o dado
+// associado `proprio|conta_id|computador_id|versao`. Toda saída para a nuvem passa por `devolver`, `com`,
+// `processarSaida`, `subirAtivaSePreciso` e `registrarNaNuvem`: cada um desvia para o cofre próprio.
 
 import * as path from "node:path";
-import { aadConta, aadRegistro, cifrarLoginDe, decifrarLoginDe } from "./cofre/cifra.js";
+import { aadConta, aadProprio, aadRegistro, cifrarLoginDe, decifrarLoginDe } from "./cofre/cifra.js";
 import {
   comLoginDe,
   expiraEmDe,
@@ -241,6 +247,11 @@ export class PosseCofre {
     return this.posses.has(id);
   }
 
+  /** A conta está na mão deste computador pelo login comum (posse, saída pendente ou posse curta rodando). */
+  ocupada(id: string): boolean {
+    return this.posses.has(id) || this.saidas[id] !== undefined || this.emCom.has(id);
+  }
+
   /** Lê o login do cofre; null quando não dá (sem chave, cifrado de outra conta, chave errada). */
   abrir(c: ContaLocal, cofre: CofreNuvem): Blob | null {
     const k = this.chave();
@@ -266,6 +277,8 @@ export class PosseCofre {
   async sincronizar(id: string, cofre: CofreNuvem | null, principalSemConta = false): Promise<boolean> {
     const c = this.conta(id);
     if (!c || !cofre) return false;
+    // login próprio: a cópia do cofre comum é o login de outro computador e nunca entra aqui
+    if (c.proprio) return false;
     const prov = this.prov(c);
     this.versaoServidor.set(id, cofre.versao);
     if (id === this.trocador.ativaAtual && !principalSemConta) return false;
@@ -301,6 +314,8 @@ export class PosseCofre {
   async pegar(id: string, motivo: MotivoPosse, segundos = POSSE_S): Promise<{ ok: boolean; erro: string | null; cofre: CofreNuvem | null }> {
     const c = this.conta(id);
     if (!c?.contaId) return { ok: false, erro: "conta fora da nuvem", cofre: null };
+    // login próprio: a posse é do login comum, que este computador não usa nesta conta
+    if (c.proprio) return { ok: false, erro: "este computador usa o login próprio desta conta", cofre: null };
     const r = await this.nuvem.pegarPosse(c.contaId, motivo, segundos);
     if (r.ok) {
       if (this.posses.get(id) !== "uso") this.posses.set(id, motivo);
@@ -313,6 +328,7 @@ export class PosseCofre {
   /** `silencioso`: na faxina da partida, "sem posse" é o esperado (a posse de antes já venceu) e não é erro. */
   async devolver(id: string, { silencioso = false }: { silencioso?: boolean } = {}): Promise<boolean> {
     const c = this.conta(id);
+    if (c?.proprio) return this.devolverProprio(id);
     const k = this.chave();
     if (!c?.contaId || !k || !this.posses.has(id) || this.recusarEscrita()) return false;
     const prov = this.prov(c);
@@ -343,6 +359,48 @@ export class PosseCofre {
     if (r.versao !== nova) this.log.erro(`o cofre gravou ${c.email} na versão ${r.versao}, e não ${nova}: o cifrado não vai abrir`);
     c.versaoCofre = r.versao ?? nova;
     this.versaoServidor.set(id, c.versaoCofre);
+    this.salvar();
+    return true;
+  }
+
+  /**
+   * Login próprio (0.28.0): cifra o login vivo desta conta e grava no cofre próprio (conta, computador), sem posse.
+   * Nunca no cofre comum. Recusa de versão: guarda a da nuvem e a próxima tentativa parte dela.
+   */
+  async devolverProprio(id: string, refeita = false): Promise<boolean> {
+    const c = this.conta(id);
+    const k = this.chave();
+    const pc = this.estado().nuvem.computadorId;
+    if (!c?.proprio || !c.contaId || !k || !pc || !this.nuvem.gravarLoginProprio || this.recusarEscrita()) return false;
+    // o login próprio caído nunca sobe: a gravação o daria por válido na nuvem; só o Entrar neste computador o põe de pé
+    if (c.precisaLogin) return false;
+    const prov = this.prov(c);
+    const blob = await this.cred.ler(this.trocador.entradaDe(id));
+    if (!oauthDe(blob, prov).refreshToken) return false;
+    const anterior = c.versaoProprio ?? 0;
+    const nova = anterior + 1;
+    const { cifrado, nonce } = cifrarLoginDe(k, aadProprio(c.contaId, pc, nova), blob!, prov);
+    const exp = expiraEmDe(blob, prov);
+    const r = await this.nuvem.gravarLoginProprio(c.contaId, cifrado, nonce, anterior, exp ? epochParaIso(exp) : null, c.orgUuid ?? null);
+    // Só este computador grava o login próprio dele: versão diferente na nuvem é o estado daqui que se perdeu (cópia
+    // restaurada, agente reinstalado). A cópia local é a fonte; refaz uma vez a partir da versão da nuvem.
+    if (!r.ok && !refeita && r.versao !== null && r.versao !== anterior) {
+      c.versaoProprio = r.versao;
+      return this.devolverProprio(id, true);
+    }
+    if (!r.ok) {
+      if (!this.recusaAvisada.has(id)) {
+        this.log.erro(`a nuvem recusou o login próprio de ${c.email}: ${r.erro ?? "sem motivo"}`);
+        this.recusaAvisada.add(id);
+      }
+      if (r.versao !== null) {
+        c.versaoProprio = r.versao;
+        this.salvar();
+      }
+      return false;
+    }
+    this.recusaAvisada.delete(id);
+    c.versaoProprio = r.versao ?? nova;
     this.salvar();
     return true;
   }
@@ -378,6 +436,19 @@ export class PosseCofre {
     fn: () => Promise<T>,
     opcoes: { sincronizar?: boolean; devolverSempre?: boolean },
   ): Promise<T | null> {
+    const cp = this.conta(id);
+    if (cp?.proprio) {
+      // login próprio: o trabalho roda sem posse (o login é só deste computador); se ele mudou, a cópia vai ao cofre
+      // próprio
+      const prov = this.prov(cp);
+      const antes = hashTokenDe(await this.cred.ler(cp.pasta), prov);
+      try {
+        return await fn();
+      } finally {
+        const depois = hashTokenDe(await this.cred.ler(cp.pasta), prov);
+        if (opcoes.devolverSempre || antes !== depois) await this.devolverProprio(id).catch(() => false);
+      }
+    }
     const jaTinha = this.posses.has(id);
     let subir = false;
     if (!jaTinha) {
@@ -424,6 +495,12 @@ export class PosseCofre {
       return null;
     }
     const existente = this.trocador.contaDoPerfil(perfil);
+    // o login comum nunca entra na pasta de um login próprio daqui (renovar um derrubaria o outro)
+    if (existente && this.conta(existente)?.proprio) {
+      this.trocador.evento("erro", `O login do cofre de ${email ?? "uma conta"} abriu como uma conta que este computador usa pelo login próprio; não entrou.`, { contaId });
+      await this.cred.apagar(pasta);
+      return null;
+    }
     const final = existente ?? this.trocador.registrar(perfil, pasta, login, id);
     const c = this.conta(final)!;
     if (existente) {
@@ -456,6 +533,8 @@ export class PosseCofre {
    */
   async registrarNaNuvem(id: string): Promise<boolean> {
     const c = this.conta(id);
+    // login próprio: nunca pelo registro (que grava no cofre comum); a conta já existe na nuvem
+    if (c?.proprio) return this.devolverProprio(id);
     const k = this.chave();
     if (!c || !k || this.recusarEscrita()) return false;
     const prov = this.prov(c);
@@ -525,6 +604,13 @@ export class PosseCofre {
     const c = this.conta(id)!;
     // uma posse curta da mesma conta rodando agora: a posse e o login são dela; tenta na próxima busca
     if (this.emCom.has(id)) return;
+    if (c.proprio) {
+      // login próprio: não há posse a soltar nem cofre comum; a cópia daqui vai ao cofre próprio (a da pasta segue a
+      // fonte, então a recusa não segura a saída)
+      await this.devolverProprio(id).catch(() => false);
+      this.tirarDaSaida(id);
+      return;
+    }
     const copia = await this.lerCopia(id);
     if (copia === undefined) return; // a leitura falhou: tenta na próxima busca, sem mexer no cofre
     // a posse curta pode ter começado durante a leitura (e trazido o login do cofre): a cópia lida já não vale
@@ -581,7 +667,8 @@ export class PosseCofre {
   /** As sessões renovaram a conta em uso: sobe a cópia nova ao cofre (no máximo uma vez por minuto). */
   async subirAtivaSePreciso(): Promise<void> {
     const ativa = this.trocador.ativaAtual;
-    if (!this.subirAtiva || !ativa || this.posses.get(ativa) !== "uso") return;
+    if (!this.subirAtiva || !ativa) return;
+    if (!this.conta(ativa)?.proprio && this.posses.get(ativa) !== "uso") return;
     if (this.relogio.agora() - this.ultimaSubidaAtiva < 60) return;
     this.subirAtiva = false;
     this.ultimaSubidaAtiva = this.relogio.agora();

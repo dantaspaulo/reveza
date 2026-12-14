@@ -281,6 +281,21 @@ export interface Nuvem {
   evento(tipo: string, texto: string, dados: Record<string, unknown>): Promise<{ ok: boolean }>;
   /** Avisa a nuvem que a conta perdeu (ou recuperou) o login neste computador; só vale para conta na mão. */
   marcarLogin(contaId: string, precisa: boolean): Promise<{ ok: boolean }>;
+  /**
+   * 0.28.0: grava a cópia cifrada do login próprio deste computador (cofre próprio da conta e do computador), com a
+   * versão anterior. Opcional: quem não tem (um falso antigo) não grava, e a conta segue só com a cópia local.
+   */
+  gravarLoginProprio?(
+    contaId: string,
+    cifrado: Buffer,
+    nonce: Buffer,
+    versaoAnterior: number,
+    expiraEm: string | null,
+    /** a organização do login (a nuvem recusa o de outra organização da conta) */
+    organizacaoId?: string | null,
+  ): Promise<{ ok: boolean; versao: number | null; erro: string | null }>;
+  /** 0.28.0: o login próprio deste computador caiu (ou voltou); nunca marca a conta para os outros computadores. */
+  marcarLoginProprio?(contaId: string, precisa: boolean): Promise<{ ok: boolean; erro: string | null }>;
   /** Frase de emergência (computador já ativo que perdeu a chave): quem tem a chave publica, o outro busca. */
   ligacaoPublicar(embrulho: Buffer, sal: Buffer): Promise<{ ok: boolean; expira_em: string | null }>;
   ligacaoBuscar(): Promise<{ embrulho: Buffer; sal: Buffer } | null>;

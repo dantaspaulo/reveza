@@ -36,6 +36,14 @@ export interface ContaLocal {
   erro: string | null;
   /** Versão do cofre a que a cópia local corresponde (null: a cópia local nunca foi ao cofre). */
   versaoCofre: number | null;
+  /**
+   * 0.28.0: o login desta pasta é o próprio deste computador (o "Entrar neste computador"), e não o comum que viaja pelo
+   * cofre. Com ele, a conta nunca pega a posse, nunca recebe a cópia do cofre comum e nunca manda o login para lá: a
+   * cópia cifrada vai só ao cofre próprio (conta, computador). Campo novo: sem ele, a conta é do login comum.
+   */
+  proprio?: boolean;
+  /** Versão do cofre próprio a que a cópia local corresponde (0.28.0). */
+  versaoProprio?: number | null;
 }
 
 export type TipoEvento = "troca" | "aviso" | "limite" | "retomada" | "conexao" | "erro" | "info" | "alerta";

@@ -5,9 +5,11 @@ import * as fs from "node:fs";
 import { randomBytes } from "node:crypto";
 import * as path from "node:path";
 import type { Abertura } from "./abrir-login.js";
+import type { Perfil } from "./anthropic.js";
 import type { Cli } from "./claudecli.js";
 import { t } from "./i18n.js";
 import { enderecoDoLogin } from "./navegador.js";
+import type { Blob } from "./credenciais/blob.js";
 import type { Credenciais } from "./credenciais/tipos.js";
 import type { Trocador } from "./troca.js";
 import type { Processo } from "./util/executor.js";
@@ -33,6 +35,17 @@ export interface Login {
   proc: Processo;
   /** Resolve quando o login terminou e foi conferido. */
   concluido: Promise<void>;
+  /** O Entrar só deste computador (0.28.0): a conta da nuvem pedida. null = o login comum de sempre. */
+  proprio: PedidoProprio | null;
+}
+
+/** O pedido de login próprio (0.28.0): a conta da nuvem e quem diz se a conta local pode passar a ele agora. */
+export interface PedidoProprio {
+  contaId: string;
+  /** A organização da conta, que a nuvem pôs no pedido: o login que volta de outra é descartado (null = não confere). */
+  organizacaoId: string | null;
+  /** Por que a conta local não pode virar login próprio agora (null = pode). Conferido de novo no fim do login. */
+  bloqueio: (id: string) => string | null;
 }
 
 /**
@@ -116,8 +129,9 @@ export class Logins {
       .map(({ id, email, estado, url, janela, mensagem, iniciadaEm }) => ({ id, email, estado, url, janela, mensagem, iniciadaEm }));
   }
 
-  iniciar(email: string | null): Login {
+  iniciar(email: string | null, proprio: PedidoProprio | null = null): Login {
     if (email !== null && !EMAIL_VALIDO.test(email)) throw new Error(t("e-mail inválido", "invalid email"));
+    if (proprio && !email) throw new Error(t("o login próprio precisa do e-mail da conta", "the own sign-in needs the account email"));
     const id = randomBytes(16).toString("hex");
     const pasta = this.trocador.novaPasta();
     const proc = this.cli.login(pasta, email);
@@ -135,6 +149,7 @@ export class Logins {
       vistas: 0,
       proc,
       concluido: Promise.resolve(),
+      proprio,
     };
     this.mapa.set(id, login);
     proc.aoLinha((linha) => {
@@ -312,6 +327,7 @@ export class Logins {
       await this.aoTerminar(login, null);
       return;
     }
+    if (login.proprio) return this.finalizarProprio(login, login.proprio, perfil, blob);
     const id = await this.trocador.geral.com(async () => {
       const existente = this.trocador.contaDoPerfil(perfil);
       let id: string;
@@ -334,5 +350,53 @@ export class Logins {
       return id;
     });
     await this.aoTerminar(login, id);
+  }
+
+  /**
+   * O fim do Entrar só deste computador (0.28.0). A conta local passa a usar o login novo como login próprio: ele
+   * nunca vai ao cofre comum (o registro da nuvem não é chamado; quem sobe é o cofre próprio, no aoTerminar) e o login
+   * comum que outro computador usa segue intocado. Recusa se o login voltou de outra conta da nuvem (mesmo e-mail,
+   * outra organização) ou se o login comum da conta está em uso aqui agora.
+   */
+  private async finalizarProprio(login: Login, pedido: PedidoProprio, perfil: Perfil, blob: Blob): Promise<void> {
+    const r = await this.trocador.geral.com(async (): Promise<{ id: string } | { erro: string }> => {
+      const existente = this.trocador.contaDoPerfil(perfil);
+      const contas = this.trocador.estado.contas;
+      const c = existente ? contas[existente]! : null;
+      // provedor: os dois (o conta_id da nuvem é um só entre os provedores)
+      const outra = Object.values(contas).find((x) => x.contaId === pedido.contaId && x.id !== existente);
+      const outraOrg = !!pedido.organizacaoId && !!perfil.orgUuid && perfil.orgUuid !== pedido.organizacaoId;
+      if ((c?.contaId && c.contaId !== pedido.contaId) || outra || outraOrg) {
+        return { erro: t("O login voltou de outra conta (mesmo e-mail, outra organização). Tente de novo e escolha a organização da conta pedida.", "The sign-in came back from another account (same email, another organization). Try again and choose the organization of the requested account.") };
+      }
+      const b = existente ? pedido.bloqueio(existente) : null;
+      if (b) return { erro: b };
+      let id: string;
+      if (c) {
+        const antiga = c.pasta;
+        const versaoProprio = c.proprio ? c.versaoProprio ?? null : null;
+        Object.assign(c, { pasta: login.pasta, precisaLogin: false, erro: null, contaId: pedido.contaId, proprio: true, versaoProprio });
+        if (antiga !== login.pasta) await this.cred.apagar(antiga);
+        id = c.id;
+      } else {
+        id = this.trocador.registrar(perfil, login.pasta, blob);
+        Object.assign(contas[id]!, { contaId: pedido.contaId, proprio: true, versaoProprio: null });
+      }
+      return { id };
+    });
+    if ("erro" in r) {
+      await this.cred.apagar(login.pasta);
+      fs.rmSync(login.pasta, { recursive: true, force: true });
+      login.estado = "erro";
+      login.mensagem = r.erro;
+      this.trocador.evento("erro", `Login próprio de ${login.email} não ficou: ${r.erro}`, { login: login.id });
+      await this.aoTerminar(login, null);
+      return;
+    }
+    login.estado = "ok";
+    login.mensagem = t(`${perfil.email} entrou neste computador (login próprio).`, `${perfil.email} signed in on this computer (own sign-in).`);
+    login.conta = r.id;
+    this.trocador.evento("conexao", login.mensagem, { conta: r.id, login: login.id });
+    await this.aoTerminar(login, r.id);
   }
 }

@@ -140,8 +140,10 @@ export const PUBLICACAO_OCUPADA = 75;
 
 const ACOES = new Set([
   "conectar", "entrar_de_novo", "cancelar_login", "codigo_login", "atualizar", "diagnostico", "retomar_sessao", "ligar",
-  "conectar_agy", "entrar_de_novo_agy", "cancelar_login_agy", "codigo_login_agy",
+  "conectar_agy", "entrar_de_novo_agy", "cancelar_login_agy", "codigo_login_agy", "entrar_proprio",
 ]);
+
+const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** O registro da atualização em andamento, com o que o agente já contou dela. */
 type Pendente = AtualizacaoPendente & {
@@ -364,7 +366,10 @@ export class Agente {
     this.cred = d.sombra ? new CredenciaisSombra(d.cred, d.log) : d.cred;
     this.cj = new ClaudeJson(d.relogio, d.sombra, d.log);
     this.trocador = new Trocador(this.estado, this.cred, d.api, d.cli, this.cj, d.c, d.relogio, d.log, {
-      podeRenovar: (id) => !d.sombra && (!d.nuvem || !!this.posse?.temPosse(id)),
+      // o login próprio (0.28.0) é só deste computador: renova sem posse; caído, não (a cópia pode ser de origem incerta,
+      // e renovar uma cópia do login comum derrubaria o computador que o usa)
+      podeRenovar: (id) => !d.sombra && (!d.nuvem || !!this.posse?.temPosse(id)
+        || (this.estado.contas[id]?.proprio === true && !this.estado.contas[id]?.precisaLogin)),
       aoConectar: (id) => this.fundo(this.registrarNaNuvem(id)),
       aoEvento: (tipo, texto, dados) => {
         // A nuvem gera os próprios alertas; daqui vai o resto (alerta local chega lá como aviso).
@@ -779,6 +784,9 @@ export class Agente {
           // Conta de outro provedor (agy): quem lê é o ciclo dela (cicloAgy). O Trocador do Claude não acha
           // o login dela no formato dele e a marcaria "sem login guardado" à toa, entre uma leitura e outra.
           if (provedorDe(c) !== "claude") continue;
+          // o login próprio caído (0.28.0) só volta pelo Entrar neste computador: uma leitura que desse certo o daria
+          // por vivo, e a cópia na pasta pode ser de origem incerta (a do login comum, depois de um estado perdido)
+          if (c.proprio && c.precisaLogin) continue;
           const ultima = this.trocador.ultimaLeitura[id] ?? 0;
           if (id === ativa) {
             const fresca = c.fonte === "sessao" && t - (c.lidoEm ?? 0) < MEDIDA_FRESCA_S;
@@ -1837,7 +1845,8 @@ export class Agente {
     for (const c of Object.values(this.estado.contas)) {
       if (provedorDe(c) !== "claude") continue;
       // a conta numa trilha (0.18.0) está em uso pelas sessões da empresa: a busca das trilhas retoma a posse dela
-      if (!c.contaId || c.id === this.estado.ativa || this.trocador.trilhaDe(c.id) || this.posse!.temPosse(c.id) || saindo.has(c.id)) continue;
+      // o login próprio (0.28.0) não tem posse a limpar
+      if (!c.contaId || c.proprio || c.id === this.estado.ativa || this.trocador.trilhaDe(c.id) || this.posse!.temPosse(c.id) || saindo.has(c.id)) continue;
       this.posse!.posses.set(c.id, "renovacao");
       await this.posse!.devolver(c.id, { silencioso: true }).catch(() => false);
       await this.posse!.soltar(c.id).catch(() => undefined);
@@ -1863,7 +1872,9 @@ export class Agente {
     const t = this.d.relogio.agora();
     // provedor: os dois (registrarNaNuvem usa a posse do provedor da conta)
     for (const c of Object.values(this.estado.contas)) {
-      if (c.contaId || c.precisaLogin || t - (this.registroTentado.get(c.id) ?? 0) < 300) continue;
+      // o login próprio que nunca chegou à nuvem (0.28.0): sem a linha dele lá, o painel não deixa escolher a conta aqui
+      const proprioPendente = c.proprio === true && !!c.contaId && c.versaoProprio == null;
+      if ((c.contaId && !proprioPendente) || c.precisaLogin || t - (this.registroTentado.get(c.id) ?? 0) < 300) continue;
       this.registroTentado.set(c.id, t);
       if (await this.registrarNaNuvem(c.id)) this.reconciliadas.add(c.id);
     }
@@ -1911,7 +1922,7 @@ export class Agente {
       const sabido = this.loginInformado.get(c.id);
       const naMao = provedorDe(c) === "agy"
         ? (this.posseAgy?.temPosse(c.id) ?? false) || this.estado.nuvem.atribuicaoContaAgy === c.contaId
-        : this.posse!.temPosse(c.id) || this.estado.nuvem.atribuicaoConta === c.contaId;
+        : this.posse!.temPosse(c.id) || this.estado.nuvem.atribuicaoConta === c.contaId || c.proprio === true;
       if (sabido === c.precisaLogin || (sabido === undefined && !c.precisaLogin && !naMao)) continue;
       // "voltou a ter login" só com prova: sem ela, a conta na mão com o login morto apagava a marca posta por outro
       // computador (09/11/2026: o AIR desmarcou uma conta morta, e a nuvem a mandou ao Mac mini, que ficou sem login)
@@ -1939,7 +1950,10 @@ export class Agente {
     const nuvem = this.d.nuvem;
     if (!nuvem || !c.contaId || this.d.sombra) return false;
     const precisa = c.precisaLogin === true;
-    const r = await nuvem.marcarLogin(c.contaId, precisa).catch(() => ({ ok: false }));
+    // o login próprio (0.28.0) caído ou de volta é só deste computador: nunca marca o login comum da conta
+    const r = c.proprio
+      ? await (nuvem.marcarLoginProprio?.(c.contaId, precisa) ?? Promise.resolve({ ok: false })).catch(() => ({ ok: false }))
+      : await nuvem.marcarLogin(c.contaId, precisa).catch(() => ({ ok: false }));
     if (r.ok) {
       this.loginInformado.set(c.id, precisa);
       this.loginTentado.delete(c.id);
@@ -1983,6 +1997,8 @@ export class Agente {
     const ativa = this.estado.ativa;
     const c = ativa ? this.estado.contas[ativa] : null;
     if (!ativa || !c?.contaId || this.posse!.posses.get(ativa) === "uso") return;
+    // o login próprio (0.28.0) não usa posse: a posse é do login comum, que segue com outro computador
+    if (c.proprio) return;
     // A nuvem só dá posse de uso da conta que ela atribuiu a este computador; se atribuiu outra, a troca vem já.
     if (this.estado.nuvem.atribuicaoConta && this.estado.nuvem.atribuicaoConta !== c.contaId) return;
     const r = await this.posse!.pegar(ativa, "uso");
@@ -2053,7 +2069,8 @@ export class Agente {
    */
   private async manterAtivaDuranteEspera(): Promise<boolean> {
     const c = this.estado.ativa ? this.estado.contas[this.estado.ativa] : undefined;
-    if (!c?.contaId || !this.d.nuvem) return true;
+    // o login próprio (0.28.0) é só deste computador: ninguém o tira daqui durante a espera
+    if (!c?.contaId || !this.d.nuvem || c.proprio) return true;
     const r = await this.d.nuvem.pegarPosse(c.contaId, "renovacao", POSSE_S).catch(() => null);
     return r?.ok === true;
   }
@@ -2102,9 +2119,24 @@ export class Agente {
     }
     const chave = `${a.conta_id}#${a.versao}`;
     if (!principalSemConta && (this.falhaAtribuicao.get(chave) ?? 0) > this.d.relogio.agora()) return { ok: false, erro: "tento de novo em 1 minuto" };
+    if (destino && this.estado.contas[destino]?.proprio) return this.aplicarProprio(a, destino, chave, principalSemConta, repor);
     const nuvem = this.d.nuvem!;
     const r = await nuvem.pegarPosse(a.conta_id, "uso", POSSE_S);
     if (!r.ok) {
+      // A nuvem tem um login próprio desta conta neste computador que o estado daqui não conhece (cópia do estado
+      // restaurada, agente reinstalado): sem ele, a conta não serve aqui. A nuvem o dá por caído e escolhe outra; quem
+      // resolve é o Entrar neste computador. A cópia local da conta, se houver, não se sabe de qual login é: fica como o
+      // próprio caído, que não pede posse, não vai ao cofre comum e não se renova (renovar uma cópia do login comum
+      // derrubaria o computador que o usa).
+      if (r.erro === "este computador usa o login próprio desta conta" && !this.d.sombra) {
+        const local = this.posse?.porContaId(a.conta_id);
+        const c = local ? this.estado.contas[local] : undefined;
+        if (c && !c.proprio) {
+          Object.assign(c, { proprio: true, versaoProprio: null, precisaLogin: true });
+          this.salvar();
+        }
+        await this.d.nuvem!.marcarLoginProprio?.(a.conta_id, true).catch(() => undefined);
+      }
       this.d.log.info(`a conta atribuída (${a.email ?? a.conta_id}) não veio: ${r.erro ?? "sem motivo"}; espero a nuvem`);
       return this.falhouAtribuir(a, principalSemConta, `a nuvem não entregou a conta atribuída (${r.erro ?? "sem motivo"})`);
     }
@@ -2143,6 +2175,42 @@ export class Agente {
     this.estado.nuvem.atribuicaoConta = a.conta_id;
     if (res.de && res.de !== id && this.estado.contas[res.de]?.contaId) {
       // A que saiu volta ao cofre depois da conferência da troca (5 s, até 3 refeitas).
+      this.posse!.marcarParaSair(res.de, this.d.relogio.agora() + 20);
+    }
+    this.retomarHeadless();
+    this.salvar();
+    return { ok: true };
+  }
+
+  /**
+   * A nuvem atribuiu uma conta que este computador usa pelo login próprio (0.28.0, escolha à mão no painel): a troca
+   * usa o login da pasta dela, sem posse e sem o cofre comum (que é o login de outro computador, e nunca entra aqui).
+   * Login próprio caído: a nuvem fica sabendo já e tira a conta deste computador; quem resolve é o Entrar neste
+   * computador.
+   */
+  private async aplicarProprio(a: Atribuicao, id: string, chave: string, principalSemConta: boolean, repor: boolean): Promise<{ ok: boolean; erro?: string }> {
+    const c = this.estado.contas[id]!;
+    const caiu = "o login próprio desta conta neste computador caiu: entre nela de novo neste computador pelo painel";
+    if (c.precisaLogin) {
+      await this.informarLogin(c);
+      return this.falhouAtribuir(a, principalSemConta, caiu);
+    }
+    const res = await this.trocador.trocar(id, repor ? "o assistente estava sem login" : a.motivo || "escolha à mão (login próprio)");
+    if (!res.ok) {
+      this.falhaAtribuicao.set(chave, this.d.relogio.agora() + 60);
+      if (res.erro === ERRO_LOGIN_MORTO || this.estado.contas[id]?.precisaLogin) {
+        await this.informarLogin(this.estado.contas[id]!);
+        return this.falhouAtribuir(a, principalSemConta, caiu);
+      }
+      return this.falhouAtribuir(a, principalSemConta, res.erro);
+    }
+    this.falhaAtribuicao.delete(chave);
+    this.trocaQueNaoSai = null;
+    this.esperaMemoria = null;
+    this.estado.nuvem.atribuicaoVersao = a.versao;
+    this.estado.nuvem.atribuicaoConta = a.conta_id;
+    if (res.de && res.de !== id && this.estado.contas[res.de]?.contaId) {
+      // a que saiu (do login comum) volta ao cofre comum pelo caminho de sempre
       this.posse!.marcarParaSair(res.de, this.d.relogio.agora() + 20);
     }
     this.retomarHeadless();
@@ -3089,6 +3157,24 @@ export class Agente {
         await this.logins.aguardarEndereco(l);
         return { status: 200, corpo: { ok: true, login_id: l.id, url: l.url, janela: l.janela, estado: l.estado, mensagem: l.mensagem } };
       }
+      case "entrar_proprio": {
+        // 0.28.0: o login desta conta só para este computador (a mesma conta em dois computadores, cada um com o seu
+        // Entrar). Nunca vai ao cofre comum nem toma o login comum de quem já usa a conta.
+        const contaId = typeof corpo.conta_id === "string" ? corpo.conta_id.trim().toLowerCase() : "";
+        const email = typeof corpo.email === "string" ? corpo.email.trim().toLowerCase() : "";
+        if (!UUID_VALIDO.test(contaId)) return recusa(400, "conta inválida");
+        if (!EMAIL_VALIDO.test(email)) return recusa(400, "e-mail inválido");
+        const lista = this.permitidas();
+        if (lista && !lista.has(email)) return recusa(403, "este computador só conecta as contas da lista dele (contas-permitidas.txt)");
+        if (!this.d.nuvem?.gravarLoginProprio || !this.chave) return recusa(409, "este computador não guarda login próprio (sem nuvem ou sem a chave do cofre)");
+        const local = this.posse?.porContaId(contaId);
+        const bloqueio = local ? this.bloqueioProprio(local) : null;
+        if (bloqueio) return recusa(409, bloqueio);
+        const organizacaoId = typeof corpo.organizacao_id === "string" && corpo.organizacao_id ? corpo.organizacao_id : null;
+        const l = this.logins.iniciar(email, { contaId, organizacaoId, bloqueio: (id) => this.bloqueioProprio(id) });
+        await this.logins.aguardarEndereco(l);
+        return { status: 200, corpo: { ok: true, login_id: l.id, url: l.url, janela: l.janela, estado: l.estado, mensagem: l.mensagem } };
+      }
       case "codigo_login": {
         // espera a resposta do login (até 4 s): o painel mostra a recusa do Claude Code em vez de só "enviado"
         const r = await this.logins.enviarCodigo(String(corpo.login_id ?? ""), String(corpo.codigo ?? ""));
@@ -3268,6 +3354,21 @@ export class Agente {
     this.salvar();
   }
 
+  /**
+   * Por que a conta local `id` não pode passar ao login próprio agora (null = pode). Já própria, pode (é o Entrar de
+   * novo dela). Com o login comum em uso aqui (a principal, uma trilha, posse, saída ou posse curta), não: o login novo
+   * tomaria o lugar do comum que a nuvem acha que está aqui, e o cofre comum ficaria com uma cópia que ninguém renova.
+   */
+  bloqueioProprio(id: string): string | null {
+    const c = this.estado.contas[id];
+    if (!c || c.proprio) return null;
+    if (provedorDe(c) !== "claude") return "o login próprio é só para contas do Claude";
+    if (id === this.estado.ativa) return "a conta está em uso aqui pelo login comum: este computador já tem o login dela";
+    if (this.trocador.trilhaDe(id)) return "a conta está numa sessão de projeto deste computador: feche a sessão antes";
+    if (this.posse?.ocupada(id)) return "a conta está na mão deste computador agora: tente de novo em alguns minutos";
+    return null;
+  }
+
   async registrarNaNuvem(id: string): Promise<boolean> {
     if (!this.posse || this.d.sombra) return false;
     if (!this.chave) {
@@ -3294,7 +3395,9 @@ export class Agente {
     const janelas: JanelaNuvem[] = [];
     const historico: PontoNuvem[] = [];
     // A posse é a do provedor da conta (v3): a do agy mora na posseAgy.
-    const temPosse = (c: ContaLocal) => (provedorDe(c) === "agy" ? this.posseAgy : this.posse)?.temPosse(c.id) ?? false;
+    // O login próprio (0.28.0) vivo também conta: o uso dele é da mesma conta, e a nuvem aceita de quem o tem.
+    const temPosse = (c: ContaLocal) =>
+      (c.proprio === true && !c.precisaLogin) || ((provedorDe(c) === "agy" ? this.posseAgy : this.posse)?.temPosse(c.id) ?? false);
     // provedor: os dois (temPosse olha a posse do provedor da conta)
     for (const c of Object.values(this.estado.contas)) {
       if (!c.contaId || !c.lidoEm || !temPosse(c)) continue;

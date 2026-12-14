@@ -24,6 +24,14 @@ export function aadRegistro(email: string): string {
   return `${email.trim().toLowerCase()}|registro`;
 }
 
+/**
+ * Login próprio (0.28.0): a cópia do login que só este computador usa, no cofre próprio (conta, computador). O dado
+ * associado leva o computador: a cópia de um não serve no lugar da de outro, nem no cofre comum.
+ */
+export function aadProprio(contaId: string, computadorId: string, versao: number): string {
+  return `proprio|${contaId}|${computadorId}|${versao}`;
+}
+
 export function cifrar(chave: Buffer, aad: string, dados: Buffer): { cifrado: Buffer; nonce: Buffer } {
   if (chave.length !== TAMANHO_CHAVE) throw new Error("chave do cofre com tamanho errado");
   const nonce = randomBytes(TAMANHO_NONCE);

@@ -373,6 +373,15 @@ export class BancoFalso {
     const p = this.posse.get(conta);
     return p && p.expira > this.agora() ? p.pc : null;
   }
+
+  /** O cofre próprio (0.28.0), por `${conta}|${pc}`: o login próprio de cada computador. */
+  proprios = new Map<string, { cifrado: Buffer; nonce: Buffer; versao: number; expira_em: string | null; precisa: boolean }>();
+
+  /** Como a rvz_tem_login_proprio (0067): o computador tem login próprio válido da conta. */
+  temProprio(conta: string, pc: string): boolean {
+    const p = this.proprios.get(`${conta}|${pc}`);
+    return !!p && !p.precisa;
+  }
 }
 
 export interface PedidoFalso {
@@ -588,12 +597,14 @@ export class NuvemFalsa implements Nuvem {
     const b = this.banco;
     // como a 0039: a conta da principal ou a de uma trilha deste computador
     const naTrilha = (pc: string) => [...(b.trilhas.get(pc)?.values() ?? [])].some((x) => x.conta === contaId);
+    // como a 0068: quem tem o login próprio da conta nunca pega a posse do comum; a linha própria de outro não barra
+    if (b.temProprio(contaId, this.pc)) return { ok: false, erro: "este computador usa o login próprio desta conta", cofre: null };
     if (motivo === "uso" && b.atribuicao.get(this.pc)?.conta !== contaId && b.atribuicaoAgy.get(this.pc)?.conta !== contaId && !naTrilha(this.pc)) {
       return { ok: false, erro: "a nuvem não atribuiu esta conta a este computador", cofre: null };
     }
     if (
       motivo !== "uso" &&
-      ([...b.atribuicao.entries()].some(([pc, a]) => pc !== this.pc && a.conta === contaId) ||
+      ([...b.atribuicao.entries()].some(([pc, a]) => pc !== this.pc && a.conta === contaId && !b.temProprio(contaId, pc)) ||
         [...b.trilhas.keys()].some((pc) => pc !== this.pc && naTrilha(pc)))
     ) {
       return { ok: false, erro: "conta em uso por outro computador", cofre: null };
@@ -639,7 +650,8 @@ export class NuvemFalsa implements Nuvem {
     this.registrarChamada("relatarUso", janelas);
     for (const j of janelas) {
       const p = this.banco.posse.get(j.conta_id);
-      if (p?.pc === this.pc && p.expira > this.banco.agora() - 60) this.banco.janelas.push({ ...j, pc: this.pc });
+      const proprio = this.banco.temProprio(j.conta_id, this.pc);
+      if (proprio || (p?.pc === this.pc && p.expira > this.banco.agora() - 60)) this.banco.janelas.push({ ...j, pc: this.pc });
     }
     return { ok: true };
   }
@@ -707,11 +719,48 @@ export class NuvemFalsa implements Nuvem {
   async marcarLogin(contaId: string, precisa: boolean) {
     this.registrarChamada("marcarLogin", contaId, precisa);
     const b = this.banco;
+    // como a 0068: sem a posse e com o login próprio desta conta aqui, só marca o próprio (o comum é de outro computador)
+    const proprio = b.proprios.get(`${contaId}|${this.pc}`);
+    if (b.donoDaPosse(contaId) !== this.pc && proprio) {
+      proprio.precisa = precisa;
+      const a = b.atribuicao.get(this.pc);
+      if (precisa && a?.conta === contaId) b.atribuicao.set(this.pc, { conta: null, versao: a.versao + 1, motivo: "o login próprio desta conta caiu" });
+      return { ok: true };
+    }
     const naMao = b.donoDaPosse(contaId) === this.pc || b.atribuicao.get(this.pc)?.conta === contaId;
     const c = b.contas.get(contaId);
     if (!naMao || !c) return { ok: false };
     c.precisaLogin = precisa;
     return { ok: true };
+  }
+
+  async gravarLoginProprio(contaId: string, cifrado: Buffer, nonce: Buffer, versaoAnterior: number, expiraEm: string | null,
+                           organizacaoId: string | null = null) {
+    this.registrarChamada("gravarLoginProprio", contaId, versaoAnterior, organizacaoId);
+    const b = this.banco;
+    // como a agente_gravar_login_proprio (0068)
+    const conta = b.contas.get(contaId);
+    if (!conta) return { ok: false, versao: null, erro: "conta desconhecida" };
+    if (conta.organizacaoId && organizacaoId && conta.organizacaoId !== organizacaoId) {
+      return { ok: false, versao: null, erro: "o login é de outra organização" };
+    }
+    if (b.donoDaPosse(contaId) === this.pc) return { ok: false, versao: null, erro: "a conta está em uso aqui pelo login comum" };
+    const chave = `${contaId}|${this.pc}`;
+    const atual = b.proprios.get(chave)?.versao ?? 0;
+    if (atual !== versaoAnterior) return { ok: false, versao: atual, erro: "versão do login próprio mudou" };
+    b.proprios.set(chave, { cifrado, nonce, versao: versaoAnterior + 1, expira_em: expiraEm, precisa: false });
+    return { ok: true, versao: versaoAnterior + 1, erro: null };
+  }
+
+  async marcarLoginProprio(contaId: string, precisa: boolean) {
+    this.registrarChamada("marcarLoginProprio", contaId, precisa);
+    const p = this.banco.proprios.get(`${contaId}|${this.pc}`);
+    if (!p) return { ok: false, erro: "sem login próprio desta conta neste computador" };
+    p.precisa = precisa;
+    // como a 0068: caído e em uso aqui, a conta sai deste computador (a decisão escolhe outra)
+    const a = this.banco.atribuicao.get(this.pc);
+    if (precisa && a?.conta === contaId) this.banco.atribuicao.set(this.pc, { conta: null, versao: a.versao + 1, motivo: "o login próprio desta conta caiu" });
+    return { ok: true, erro: null };
   }
 
   async ligacaoPublicar(embrulho: Buffer, sal: Buffer) {
