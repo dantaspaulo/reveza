@@ -7,6 +7,31 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.28.0 · 14/12/2026
+
+A mesma conta pode ficar em uso em dois computadores ao mesmo tempo, quando a pessoa escolhe isso pelo painel. Cada
+computador faz o próprio login da conta; o login de um nunca é copiado para o outro. Mudam a nuvem, o painel e o
+programa dos computadores.
+
+### O que muda
+
+- **Entrar numa conta só neste computador.** Quando a conta escolhida no painel (Usar agora, em Contas, ou Trocar, em
+  Computadores) já está em uso em outro computador, o painel oferece "Entrar neste computador". O login feito ali fica
+  só naquele computador: a cópia cifrada dele mora num cofre separado, por conta e por computador, que só ele grava e
+  que nenhum outro computador recebe. O login de sempre da conta, o que viaja entre os computadores, não muda.
+- **A escolha à mão põe a conta nos dois.** Com esse login feito, o Usar agora e o Trocar aceitam a conta mesmo em uso
+  em outro computador. O uso dos dois soma na mesma cota da conta, que segue uma só.
+- **A troca automática nunca compartilha.** O rodízio, o socorro, a cessão e a troca pela API continuam como antes:
+  uma conta em uso num computador fica fora da escolha automática dos outros.
+- **Login que cai fica no computador dele.** Se o login próprio de um computador cai, só ele sai da conta e o painel
+  pede o Entrar de novo ali (a troca automática não volta a dar a conta a ele até lá); o outro computador segue usando
+  a conta. Se o login de sempre da conta cai, quem usa o login próprio dela continua nela. O "Entrar de novo" do login
+  de sempre não aparece no computador que usa o login próprio da conta.
+- **Login de outra organização não entra.** O login próprio que volta de outra organização com o mesmo e-mail é
+  descartado, no computador e na nuvem.
+- **Compatível com o que já está instalado.** Sem nenhum login próprio feito, tudo funciona como na 0.27.0. O botão
+  "Entrar neste computador" só aparece para computadores com o programa na 0.28.0 ou mais nova.
+
 ## 0.27.0 · 14/12/2026
 
 Quem escolhe uma conta pelo painel passa por cima do limite da semana definido para ela, e a troca de socorro deixa de

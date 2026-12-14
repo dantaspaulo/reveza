@@ -105,6 +105,51 @@ O token de renovação gira a cada uso. Dois computadores com a mesma cópia que
   A devolução recusada por "sem posse" (a posse venceu e outro pegou) larga a posse local e avisa uma vez, sem repetir
   a cada busca; a retomada para devolver na saída que a nuvem recusa volta a tentar 5 minutos depois.
 
+### 5b. A mesma conta em dois computadores: o login próprio (0.28.0)
+
+A posse segue valendo para o login comum (o que viaja pelo cofre). Para a mesma conta ficar em uso em dois
+computadores, cada um faz o próprio login dela, e esse login nunca sai dele.
+- **Regra central:** um login nunca sai do computador em que nasceu, e nada que um computador faça com o login próprio
+  dele tira a conta de outro. Só a escolha à mão (`painel_trocar_agora`) põe uma conta em dois computadores; o rodízio
+  (`rvz_atribuir`, candidatas, socorro, cessão, API, olá) segue nunca compartilhando.
+- **Qual login vale (regra única):** a EXISTÊNCIA da linha em `cofre_proprio` (computador não revogado) diz que o
+  computador usa a conta pelo login próprio dele, valendo ou caído (`rvz_usa_login_proprio`); o `precisa_login` dela
+  só diz se dá para usar agora. Quem decide, escolhe à mão ou pela API pergunta por `rvz_sem_login_para(conta, pc)`
+  (o próprio, quando a linha existe; senão o comum), e não por `contas.precisa_login`. Assim o próprio caído nunca
+  volta a ser comum (o login dele subiria ao cofre comum) nem volta à candidata do mesmo computador (laço), e o comum
+  caído não tira quem usa o próprio valendo.
+- **Nuvem (0067, 0068, 0069):** `cofre_proprio(conta_id, computador_id)`, que só o próprio computador grava
+  (`agente_gravar_login_proprio`, com a versão anterior; recusa com a posse viva do comum ali ou com o login de outra
+  organização; a linha da atribuição daquele computador passa a ser do próprio) e marca (`agente_marcar_login_proprio`:
+  caído, ele sai da conta e decide na hora). `atribuicao.login_proprio` é derivada por gatilho (a linha própria
+  existe), e o índice `atribuicao_conta_unica` vale só para o login comum. Com a linha própria, o computador nunca
+  pega a posse do comum nem grava o cofre comum; a linha própria de outro computador não barra o comum; a conta em
+  dois não é cedida; a trilha de projeto (que usa o comum pela posse) não leva a conta com a linha própria do
+  computador. A 0069 troca o filtro de login nas candidatas, socorro, conta do meio, `rvz_serve_principal`,
+  `rvz_decidir_passe`, `api_trocar` e nas funções da trilha. O painel lê a lista sem o cifrado
+  (`painel_logins_proprios`) e manda o Entrar pela ação `entrar_proprio` ({conta_id, email}); a nuvem acrescenta a
+  `organizacao_id` da conta ao pedido, e o agente descarta o login que volta de outra.
+- **Agente:** o Entrar (`entrar_proprio`) é recusado com a conta em uso aqui pelo login comum, numa trilha ou na mão
+  deste computador; o login que volta de outra conta (mesmo e-mail, outra organização) é descartado. A conta fica
+  marcada `proprio` no estado local: a posse curta roda sem a nuvem, a devolução vai ao cofre próprio (dado associado
+  `proprio|conta|computador|versao`, nunca o do comum), o relato de uso vai à nuvem (soma na mesma cota) e a troca
+  para ela usa a pasta dela, sem posse.
+- **Login próprio que cai** continua próprio naquele computador e pede o Entrar ali de novo. Ele nunca volta ao login
+  comum, porque voltar subiria o login morto para o cofre comum. Caído, ele não se lê, não se renova e não sobe ao
+  cofre próprio (a gravação o daria por válido): só o Entrar ali o põe de pé. O "Entrar de novo" comum do painel não
+  oferece o computador que usa a conta pelo login próprio (lá ele renovaria o próprio, e o comum seguiria caído).
+- **Estado local perdido:** a nuvem recusa a posse ("este computador usa o login próprio desta conta"); a cópia local
+  da conta, se houver, não se sabe de qual login é e fica como o próprio caído (não pede posse, não sobe ao cofre
+  comum, não se renova: renovar uma cópia do comum derrubaria o outro computador), até o Entrar ali. O login do cofre
+  comum que abre como uma conta própria daqui nunca entra na pasta dela.
+- **Limites conhecidos:** o login próprio não volta do cofre sozinho (a reposição usa a cópia da pasta; morta, pede o
+  Entrar); a primeira atribuição pelo olá e as contas de folga (`rvz_folga_contas`), a sombra e os alertas seguem
+  pelo login comum; o modo de demonstração do painel não simula login próprio. Anotados na revisão da 0.28.0: o
+  `agente_marcar_login_proprio` caído tira a conta do computador sem olhar a `rvz_principal_segura`; qualquer
+  computador ativo pode criar a própria linha no `cofre_proprio` (mesmo dono, sem fronteira); o Conectar comum que
+  acha uma conta própria daqui renova o próprio; o diálogo do Entrar confirma pelo `gravado_em` e não mostra a recusa
+  da gravação; a recusa permanente da gravação se tenta de novo a cada 5 min.
+
 ## 6. Decisão (na nuvem)
 
 Função `decidir()` em Postgres, chamada pelo pg_cron a cada minuto e na hora por gatilho quando chega uso novo ou
@@ -619,8 +664,9 @@ pública (`Trocador.publico()`: ponte, `reveza status`, barra) troca essa leitur
 | `computadores(id, user_id, nome, sistema, versao, visto_em, revogado, conta_preferida)` | membro | o próprio computador (seu registro); admin revoga e escolhe a conta preferida |
 | `contas(id, email, organizacao, plano, cor, prioridade, reserva, pausada, agenda, teto_semana)` | membro | admin; computador grava plano e organização |
 | `cofre(conta_id, cifrado, nonce, versao, gravado_por, gravado_em)` | só computador | só computador com posse |
+| `cofre_proprio(conta_id, computador_id, cifrado, nonce, versao, expira_em, precisa_login, gravado_em)` (0.28.0) o login próprio de uma conta num computador | ninguém direto; o painel lê sem o cifrado (`painel_logins_proprios`) | só o próprio computador, pela função |
 | `posse(conta_id, computador_id, expira_em)` | membro | só por função (`pegar_posse`, `soltar_posse`) |
-| `atribuicao(computador_id, conta_id, motivo, versao)` | membro | só a função `decidir` |
+| `atribuicao(computador_id, conta_id, motivo, versao, login_proprio)` (`login_proprio` derivada por gatilho, 0.28.0) | membro | só a função `decidir` |
 | `uso_janelas(conta_id, tipo, pct, reset_em, lido_em, fonte)` | membro | computador |
 | `uso_tokens(dia, hora, conta_id, computador_id, projeto, pasta, modelo, entrada, saida, cache_escrita, cache_leitura, usd, respostas, agentes)` | membro | computador |
 | `sessoes(id, computador_id, projeto, pasta, inicio, fim, agentes, usd, contas)` | membro | computador |

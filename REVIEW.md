@@ -11,8 +11,12 @@ ser público, um dado de quem usa (e-mail, nome de empresa ou de cliente, caminh
 teste, o CHANGELOG ou a release.
 
 ## Sempre olhar
-- **login e cofre**: `agente/src` (troca, cofre, posse) e `painel/src/auth`. A mesma conta nunca fica ativa em dois
+- **login e cofre**: `agente/src` (troca, cofre, posse) e `painel/src/auth`. O mesmo login nunca fica ativo em dois
   lugares; o token de renovação gira a cada uso.
+- **login próprio** (0.28.0): a 0067, a 0068, `posse.ts` (`devolverProprio`), `logins.ts` (`finalizarProprio`) e
+  `aplicarProprio` no `agente.ts`. O login próprio nunca vai ao cofre comum nem a outro computador; quem o tem nunca
+  pega a posse do comum; só a escolha à mão põe a conta em dois computadores, e todo caminho automático segue
+  recusando conta em uso em outro; o índice da atribuição continua segurando um só pelo login comum.
 - **nuvem**: `nuvem/migracoes`. Migração só acrescenta (nada de drop, truncate ou update que zere dado); toda tabela
   nova com RLS e na lista do teste de segurança; toda função de escrita confere o papel, valida a entrada e grava a
   auditoria; permissões novas no `0099_permissoes.sql`. Trocar um índice (criar o novo, que aceita tudo o que o velho
