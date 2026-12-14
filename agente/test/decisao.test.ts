@@ -87,13 +87,72 @@ describe("decisão", () => {
     assert.deepEqual(decidir(e(), agora()), ["trocar", c]);
   });
 
-  test("em uso cheia: vai para a com mais folga abaixo de 100%, sem esperar a espera entre trocas", async () => {
+  test("em uso cheia: vai para a com mais folga com 5 pontos de folga, sem esperar a espera entre trocas", async () => {
     m = await montar();
+    e().config.aviso = 85;
+    e().config.troca = 90;
     await ativaEm(m, "A", 100);
-    const b = contaEstacionada(m, "B", 97);
-    contaEstacionada(m, "C", 98);
+    const b = contaEstacionada(m, "B", 93);
+    contaEstacionada(m, "C", 94);
     contaEstacionada(m, "D", 100);
     e().trocadaEm = agora();
+    assert.deepEqual(decidir(e(), agora()), ["trocar", b]);
+  });
+
+  // 0.27.0 (registro do Mac, 14/12/2026 12:43 e 12:44): com o gatilho em 99, a cheia ia para uma conta em 99%, que
+  // enchia em 1 minuto e cortava as sessões na troca seguinte. A 3ª opção só aceita conta com 5 pontos de folga.
+  test("cheia a 100% e as outras em 99% (gatilho 99): sem livre, sem troca", async () => {
+    m = await montar();
+    e().config.aviso = 90;
+    e().config.troca = 99;
+    await ativaEm(m, "A", 100);
+    contaEstacionada(m, "B", 99);
+    contaEstacionada(m, "C", 99.5);
+    assert.deepEqual(decidir(e(), agora()), ["sem_livre", null]);
+    assert.deepEqual(decidir(e(), agora(), true), ["sem_livre", null], "a sessão no limite também não vai para 99%");
+  });
+
+  test("cheia com gatilho 90 e outra a 93%: troca para ela; a 96%, não", async () => {
+    m = await montar();
+    e().config.aviso = 85;
+    e().config.troca = 90;
+    await ativaEm(m, "A", 100);
+    const b = contaEstacionada(m, "B", 96);
+    assert.deepEqual(decidir(e(), agora()), ["sem_livre", null]);
+    e().contas[b]!.janelas[0]!.pct = 93;
+    assert.deepEqual(decidir(e(), agora()), ["trocar", b]);
+  });
+
+  test("cheia com uma conta abaixo do gatilho: troca como antes (1ª e 2ª opções sem a folga nova)", async () => {
+    m = await montar();
+    e().config.aviso = 90;
+    e().config.troca = 99;
+    await ativaEm(m, "A", 100);
+    const b = contaEstacionada(m, "B", 98);
+    assert.deepEqual(decidir(e(), agora()), ["trocar", b], "98% está abaixo do gatilho 99: 2ª opção, igual a antes");
+    e().contas[b]!.janelas[0]!.pct = 40;
+    assert.deepEqual(decidir(e(), agora()), ["trocar", b], "a livre de sempre");
+  });
+
+  test("o caso de 06/11: em uso parada em 100% com as outras acima do aviso, mas com folga real: troca", async () => {
+    m = await montar();
+    e().config.aviso = 85;
+    e().config.troca = 90;
+    await ativaEm(m, "A", 100);
+    contaEstacionada(m, "B", 91);
+    const c = contaEstacionada(m, "C", 87);
+    assert.deepEqual(decidir(e(), agora()), ["trocar", c]);
+  });
+
+  test("em uso pausada: a 3ª opção pede a mesma folga de 5 pontos", async () => {
+    m = await montar();
+    e().config.aviso = 85;
+    e().config.troca = 90;
+    const a = await ativaEm(m, "A", 30);
+    const b = contaEstacionada(m, "B", 97);
+    e().contas[a]!.pausada = true;
+    assert.deepEqual(decidir(e(), agora()), ["sem_livre", null]);
+    e().contas[b]!.janelas[0]!.pct = 93;
     assert.deepEqual(decidir(e(), agora()), ["trocar", b]);
   });
 

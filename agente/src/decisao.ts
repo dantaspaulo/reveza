@@ -163,15 +163,23 @@ function comMaisFolga(estado: EstadoLocal, t: number, teto: number, atual: numbe
 }
 
 /**
+ * A folga mínima da 3ª opção da troca (0.27.0): com a em uso cheia, pausada ou sem login, a conta de destino acima do
+ * gatilho precisa de 5 pontos até 100%. Com 1 ponto ela enchia em 1 minuto e cortava as sessões na troca seguinte
+ * (registro de 14/12/2026, gatilho em 99). O mesmo número da nuvem (0066, `rvz_escolher`).
+ */
+export const FOLGA_DO_SOCORRO = 5;
+
+/**
  * Para onde ir quando a conta em uso precisa sair (relato do Paulo, 06/11/2026: com todas as outras acima do aviso, a
  * em uso ficou 47 minutos em 100%): a livre de sempre; sem ela, a com mais folga abaixo do gatilho; com a em uso cheia,
- * pausada ou sem login (`cheia`), a com mais folga abaixo de 100%. `atual`: o uso da em uso (a nova tem menos).
+ * pausada ou sem login (`cheia`), a com mais folga abaixo de 100% menos a `FOLGA_DO_SOCORRO`. `atual`: o uso da em uso
+ * (a nova tem menos).
  */
 export function destinoDaTroca(estado: EstadoLocal, t: number, atual: number | null, cheia: boolean): string | null {
   return (
     candidata(estado, t) ??
     comMaisFolga(estado, t, gatilhoDeTroca(estado), atual) ??
-    (cheia ? comMaisFolga(estado, t, 100, atual) : null)
+    (cheia ? comMaisFolga(estado, t, 100 - FOLGA_DO_SOCORRO, atual) : null)
   );
 }
 
