@@ -90,6 +90,8 @@ create table atribuicao (
   motivo text not null,
   versao bigint not null default 1,
   decidido_em timestamptz not null default now(),
+  teto_manual boolean not null default false,  -- escolhida no painel: o teto da semana não a tira (0064); some quando a conta muda
+  teto_manual_ate timestamptz,                 -- até a renovação da semana lida na escolha (0064)
   primary key (computador_id, provedor)
 );
 
@@ -277,7 +279,9 @@ create table auditoria (
 -- Escrita (admin + aal2, gravam auditoria):
 -- painel_config(chave, valor)
 -- painel_conta(conta_id, campos jsonb)           cor, prioridade, reserva, pausada, agenda, teto_semana
--- painel_trocar_agora(computador_id, conta_id)   força atribuição (respeita posse)
+-- painel_trocar_agora(computador_id, conta_id)   força atribuição (respeita posse); desde a 0065 passa por cima do
+--                                               teto da semana (marca teto_manual) e a recusa por projeto traz
+--                                               `projeto` com o nome
 -- painel_remover_conta(conta_id)                tira a conta (0031): o computador que está nela vai antes para outra;
 --                                               sem outra para ele, recusa. Desde a 0032 a conta fica pausada com
 --                                               sai_em (10 min) e só então sai de vez (registro em contas_removidas)

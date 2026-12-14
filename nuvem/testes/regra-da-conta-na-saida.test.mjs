@@ -281,7 +281,7 @@ test("sombra: mostra a troca pelo limite da semana, sem trocar nada", async () =
   assert.equal((await b.sql("select count(*)::int n from public.atribuicao_trilhas"))[0].n, 0, "nenhuma trilha de verdade");
 });
 
-test("troca à mão: o painel e a API recusam a conta no limite da semana ou fora da agenda; a boa entra", async () => {
+test("troca à mão: painel ignora o teto, API respeita e ambos recusam fora da agenda", async () => {
   const { b, admin, pc } = await cenario();
   const a = await b.conta(pc, "a@exemplo.com", 10);
   const g = await b.conta(pc, "g@exemplo.com", 10);
@@ -291,8 +291,10 @@ test("troca à mão: o painel e a API recusam a conta no limite da semana ou for
   await agenda(b, g, NUNCA);
   const painel = (conta) => b.rpc(admin, "painel_trocar_agora", { p_computador: pc.pc, p_conta: conta });
   const api = (conta) => b.rpc("servico", "api_trocar", { p_user: admin.id, p_computador: pc.pc, p_conta: conta });
+  // A 0064 permite ultrapassar o teto só pela escolha explícita no painel; a API ainda respeita o teto.
+  assert.equal((await painel(a)).ok, true);
+  assert.deepEqual(await api(a), { ok: false, erro: "a conta passou do limite da semana dela: suba o limite para usar" });
   for (const trocar of [painel, api]) {
-    assert.deepEqual(await trocar(a), { ok: false, erro: "a conta passou do limite da semana dela: suba o limite para usar" });
     assert.deepEqual(await trocar(g), { ok: false, erro: "a conta está fora da agenda dela agora" });
   }
   assert.equal((await painel(boa)).ok, true);
