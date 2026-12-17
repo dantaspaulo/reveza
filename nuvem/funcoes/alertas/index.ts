@@ -13,6 +13,14 @@ export function chaveDoEvento(e: Evento): string {
   return e.tipo; // troca, limite
 }
 
+// 0.28.1: avisos que chegam a quem assina o assunto deles, sem evento novo na lista dos canais. As conversas de um
+// projeto fora da conta dele são uma causa da falta de conta; a troca pedida que não saiu é uma troca que não deu certo.
+// Só nos canais: o webhook recebe o nome do evento, e quem o programou espera só os que escolheu (ou todos, com "*").
+const JUNTO_COM: Record<string, string> = { fora_da_trilha: "sem_livre", troca_pedida_saiu: "troca_falhou" };
+export function assina(eventos: string[], chave: string): boolean {
+  return eventos.includes(chave) || (Object.hasOwn(JUNTO_COM, chave) && eventos.includes(JUNTO_COM[chave]!));
+}
+
 export async function assinatura(corpo: string, segredo: string): Promise<string> {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(segredo), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return "sha256=" + hex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(corpo)));
@@ -193,7 +201,7 @@ export async function enviarPendentes(amb: Ambiente, f: typeof fetch = fetch): P
     const chave = chaveDoEvento(e);
     const texto = textoDoEvento(e, idioma);
     for (const c of p.canais as Canal[]) {
-      if (c.eventos.includes(chave) && (await tentar(() => enviarCanal(amb, c, "Reveza AI", texto, f)))) envios++;
+      if (assina(c.eventos, chave) && (await tentar(() => enviarCanal(amb, c, "Reveza AI", texto, f)))) envios++;
     }
     for (const w of p.webhooks as { id: string; url: string; eventos: string[] }[]) {
       if (!w.eventos.includes(chave) && !w.eventos.includes("*")) continue;

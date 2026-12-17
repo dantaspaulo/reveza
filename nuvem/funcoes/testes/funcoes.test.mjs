@@ -122,6 +122,34 @@ test("alertas: envia ao telegram e ao webhook assinado só o que cada um quer", 
   assert.equal(wh.headers["X-Reveza-Assinatura"], esperado);
 });
 
+test("alertas (0.28.1): o aviso novo chega ao canal que assina o assunto dele; o webhook só recebe o que escolheu", async () => {
+  const cron = "c".repeat(64);
+  const { amb, chamadas } = supabaseFalso([
+    ["rpc/vigiar", 0],
+    ["alertas_pendentes", {
+      eventos: [{ id: 1, tipo: "alerta", texto: "As conversas de Alfa...", dados: { motivo: "fora_da_trilha" } },
+                { id: 2, tipo: "alerta", texto: "A troca pedida...", dados: { motivo: "troca_pedida_saiu", porque: "venceu" } }],
+      canais: [{ id: "t1", canal: "telegram", destino: { chat_id: "livre" }, tem_segredo: true, eventos: ["sem_livre"] },
+               { id: "t2", canal: "telegram", destino: { chat_id: "troca" }, tem_segredo: true, eventos: ["troca_falhou"] },
+               { id: "t3", canal: "telegram", destino: { chat_id: "nada" }, tem_segredo: true, eventos: ["precisa_login", "troca"] }],
+      webhooks: [{ id: "w1", url: "https://um.exemplo.com/h", eventos: ["sem_livre", "troca_falhou"] },
+                 { id: "w2", url: "https://todos.exemplo.com/h", eventos: ["*"] }],
+    }],
+    ["servico_segredo_alerta", "TOKEN-BOT"],
+    ["servico_segredo_webhook", "segredo-do-webhook"],
+    ["api.telegram.org", { ok: true }],
+    ["exemplo.com", { ok: true }],
+  ]);
+  const r = await alertas.tratar(req("https://x", { method: "POST", headers: { "x-reveza-cron": cron }, body: JSON.stringify({ acao: "enviar" }) }), amb, cron);
+  assert.deepEqual(await r.json(), { ok: true, eventos: 2, envios: 4 });
+  const tg = chamadas.filter((c) => c.url.includes("api.telegram.org")).map((c) => [c.corpo.chat_id, /conversas/.test(c.corpo.text)]);
+  assert.deepEqual(tg, [["livre", true], ["troca", false]]);
+  assert.equal(chamadas.some((c) => c.url.includes("um.exemplo.com")), false, "quem programou o webhook só recebe os nomes que escolheu");
+  assert.deepEqual(chamadas.filter((c) => c.url.includes("todos.exemplo.com")).map((c) => c.corpo.evento), ["fora_da_trilha", "troca_pedida_saiu"]);
+  // nome de evento que existe em todo objeto não vira assinatura
+  assert.equal(alertas.assina(["sem_livre"], "constructor"), false);
+});
+
 test("VAPID: o JWT é ES256 válido para a chave pública", async () => {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const t = await alertas.vapidJwt("https://push.exemplo.com/abc", privateKey.export({ format: "jwk" }), "mailto:a@exemplo.com");

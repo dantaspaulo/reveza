@@ -309,7 +309,10 @@ create table auditoria (
 --                                               teto da semana (marca teto_manual) e a recusa por projeto traz
 --                                               `projeto` com o nome; desde a 0068 a conta em uso em outro
 --                                               computador passa quando o destino tem o login próprio dela (a
---                                               recusa sem ele traz `entrar_aqui`). O rodízio nunca compartilha
+--                                               recusa sem ele traz `entrar_aqui`). O rodízio nunca compartilha.
+--                                               Desde a 0071, com a conta ainda na trilha de um projeto deste
+--                                               computador, e não mais dele: {ok: false, erro, projeto, pendente: true,
+--                                               ate}; o pedido fica em trocas_pedidas (30 min) e a nuvem o faz sozinha
 -- painel_remover_conta(conta_id)                tira a conta (0031): o computador que está nela vai antes para outra;
 --                                               sem outra para ele, recusa. Desde a 0032 a conta fica pausada com
 --                                               sai_em (10 min) e só então sai de vez (registro em contas_removidas)

@@ -61,8 +61,30 @@ function emIngles(e: EventoTexto): string | null {
   }
   if (e.tipo !== "alerta") return null;
   switch (d.motivo) {
-    case "sem_livre":
-      return "No free account to switch to.";
+    case "sem_livre": {
+      const inicio = "No free account to switch to.";
+      // 0070: a folga que existe e está reservada a um projeto (a nuvem de antes não manda os campos)
+      if (typeof d.reservadas !== "number" || d.reservadas < 1 || typeof d.projetos !== "string" || !d.projetos) return inicio;
+      // as conversas do projeto estão aqui, mas fora da conta dele: o conserto é reabrir o programa
+      if (typeof d.fora === "string" && d.fora) {
+        return `${inicio} There is an account with room in the project (${d.projetos}), but the conversations of ${d.fora} are running on this computer's account instead of the project's: close and reopen the program they run in.`;
+      }
+      return d.reservadas === 1
+        ? `${inicio} 1 account with room is reserved for a project (${d.projetos}): take it out of the project in the panel so this computer can use it.`
+        : `${inicio} ${d.reservadas} accounts with room are reserved for a project (${d.projetos}): take one of them out of the project in the panel so this computer can use it.`;
+    }
+    case "fora_da_trilha": {
+      const m = /^As conversas de (.+) no computador (.+) estão na conta do computador, /s.exec(texto);
+      const onde = m ? `The conversations of ${m[1]} on computer ${m[2]}` : "The conversations of a project on a computer";
+      return `${onde} are running on the computer's account instead of the project's: the program they run in opened without the Reveza launcher. Close and reopen that program.`;
+    }
+    case "troca_pedida_saiu": {
+      const m = /^A troca pedida de (.+) para (\S+) não aconteceu/s.exec(texto);
+      const qual = m ? `The requested switch of ${m[1]} to ${m[2]}` : "A requested account switch";
+      return d.porque === "venceu"
+        ? `${qual} didn't happen in 30 minutes: the account wasn't released in time. Check that the computer is on and whether a project session is still open on it, then ask again.`
+        : `${qual} didn't happen: the account can no longer be used on that computer. Check it in the panel.`;
+    }
     case "folga_acabando": {
       const pct = typeof d.pct === "number" ? ` (${Math.round(d.pct)}%)` : "";
       const inicio = typeof d.email === "string" && d.email
@@ -182,12 +204,14 @@ export function textos(idioma: unknown) {
           computador_parado: "computer stopped checking in", troca_falhou: "switch that didn't take",
           atualizacao_falhou: "failed update", uso_estranho: "unusual use", login_vence: "sign-in expiring",
           trilha_sem_conta: "project with no free account", principal_segura: "account held by a project session",
-          principal_de_outro: "computer on another computer's project account" }
+          principal_de_outro: "computer on another computer's project account",
+          fora_da_trilha: "project conversations outside its account", troca_pedida_saiu: "requested switch that didn't happen" }
       : { sem_livre: "falta de conta livre", folga_acabando: "folga acabando", precisa_login: "conta sem login",
           computador_parado: "computador parado", troca_falhou: "troca que não firmou",
           atualizacao_falhou: "atualização que falhou", uso_estranho: "uso estranho", login_vence: "login vencendo",
           trilha_sem_conta: "projeto sem conta livre", principal_segura: "conta presa por sessão de projeto",
-          principal_de_outro: "computador na conta do projeto de outro" }) as Record<string, string>,
+          principal_de_outro: "computador na conta do projeto de outro",
+          fora_da_trilha: "conversas de projeto fora da conta dele", troca_pedida_saiu: "troca pedida que não aconteceu" }) as Record<string, string>,
     vejaUso: en
       ? "Possible wasted spend (frequent routines, conversations that re-read too much) is on the Usage screen of the panel."
       : "O possível gasto à toa (rotina que roda muitas vezes, conversa que relê demais) está na tela Uso do painel.",

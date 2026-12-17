@@ -61,12 +61,43 @@ test("em inglês: limite, sem conta livre, computador parado e conta que precisa
   assert.equal(textoDoEvento({ tipo: "limite", texto: "Uma sessão bateu o limite.", dados: {} }, "en"), "A session hit the limit.");
   assert.equal(textoDoEvento({ tipo: "alerta", texto: "Nenhuma conta livre para trocar.", dados: { motivo: "sem_livre" } }, "en"),
     "No free account to switch to.");
+  // 0070: a folga reservada a um projeto
+  const reservada = (reservadas, projetos) => textoDoEvento({ tipo: "alerta", texto: "x", dados: { motivo: "sem_livre", reservadas, projetos } }, "en");
+  assert.equal(reservada(4, "Alfa"),
+    "No free account to switch to. 4 accounts with room are reserved for a project (Alfa): take one of them out of the project in the panel so this computer can use it.");
+  assert.equal(reservada(1, "Alfa"),
+    "No free account to switch to. 1 account with room is reserved for a project (Alfa): take it out of the project in the panel so this computer can use it.");
+  for (const [n, p] of [[0, "Alfa"], ["4", "Alfa"], [2, ""], [2, null]]) assert.equal(reservada(n, p), "No free account to switch to.");
+  // 0072: as conversas do projeto rodam aqui, fora da conta dele
+  const fora = (dados) => textoDoEvento({ tipo: "alerta", texto: "x", dados: { motivo: "sem_livre", reservadas: 2, projetos: "Alfa", ...dados } }, "en");
+  assert.equal(fora({ fora: "Alfa / Site" }),
+    "No free account to switch to. There is an account with room in the project (Alfa), but the conversations of Alfa / Site are running on this computer's account instead of the project's: close and reopen the program they run in.");
+  for (const f of ["", null, 3]) assert.match(fora({ fora: f }), /2 accounts with room are reserved/);
+  assert.equal(fora({ fora: "Alfa", reservadas: 0 }), "No free account to switch to.");
   assert.equal(textoDoEvento({ tipo: "alerta", texto: "O computador Mac mini não dá notícia desde 13/10 09:15.", dados: { motivo: "computador_parado" } }, "en"),
     "Computer Mac mini hasn't checked in since Oct 13, 09:15.");
   assert.equal(textoDoEvento({ tipo: "alerta", texto: "a@exemplo.com precisa entrar de novo.", dados: { motivo: "precisa_login" } }, "en"),
     "a@exemplo.com needs to sign in again.");
   assert.equal(textoDoEvento({ tipo: "alerta", texto: "outro formato", dados: { motivo: "precisa_login" } }, "en"),
     "An account needs to sign in again.");
+});
+
+test("0.28.1, em inglês: as conversas de projeto fora da conta dele e a troca pedida que não saiu", async () => {
+  const { readFileSync } = await import("node:fs");
+  const ler = (nome) => readFileSync(new URL(`../../migracoes/${nome}`, import.meta.url), "utf8");
+  const fora = (texto) => textoDoEvento({ tipo: "alerta", texto, dados: { motivo: "fora_da_trilha" } }, "en");
+  assert.equal(fora("As conversas de Alfa / Site no computador Mac estão na conta do computador, e não na do projeto: o programa em que elas rodam abriu sem o lançador do Reveza. Feche e abra de novo esse programa."),
+    "The conversations of Alfa / Site on computer Mac are running on the computer's account instead of the project's: the program they run in opened without the Reveza launcher. Close and reopen that program.");
+  assert.match(fora("outro formato"), /^The conversations of a project on a computer are running/);
+  const saiu = (texto, porque) => textoDoEvento({ tipo: "alerta", texto, dados: { motivo: "troca_pedida_saiu", porque } }, "en");
+  assert.equal(saiu("A troca pedida de Mac para a@exemplo.com não aconteceu em 30 minutos: x", "venceu"),
+    "The requested switch of Mac to a@exemplo.com didn't happen in 30 minutes: the account wasn't released in time. Check that the computer is on and whether a project session is still open on it, then ask again.");
+  assert.equal(saiu("A troca pedida de Mac para a@exemplo.com não aconteceu: conta pausada.", "recusada"),
+    "The requested switch of Mac to a@exemplo.com didn't happen: the account can no longer be used on that computer. Check it in the panel.");
+  assert.match(saiu("outro formato", "recusada"), /^A requested account switch didn't happen/);
+  // o texto que a nuvem grava é o que este arquivo lê
+  assert.match(ler("0072_fora_da_trilha.sql"), /As conversas de %s no computador %s estão na conta do computador, /);
+  assert.match(ler("0071_troca_pedida.sql"), /A troca pedida de %s para %s não aconteceu/);
 });
 
 test("em inglês: a troca que não firmou, nas três formas do texto", () => {
