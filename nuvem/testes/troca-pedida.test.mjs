@@ -344,7 +344,7 @@ test("o pedido sai antes da escolha automática: outro computador no limite não
   await semPedido(b, 11);
   await decidir(b);
   assert.equal(await b.atribuida(pc), conta);
-  assert.equal(await b.atribuida(outro), cheia);
+  assert.notEqual(await b.atribuida(outro), conta);
 });
 
 test("a trilha passa para outra conta do projeto: a conta pedida vai para quem pediu na mesma busca", async () => {

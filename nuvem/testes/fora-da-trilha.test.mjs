@@ -124,7 +124,7 @@ test("sem alarme falso: conversa na trilha, na conta do projeto, de outra pasta,
   assert.ok(admin);
 });
 
-test("sem alarme falso: projeto desligado, em teste, fora deste computador, sem conta com folga, ou a principal já é dele", async () => {
+test("sem alarme falso: projeto desligado, em sombra, fora deste computador, sem conta com folga, ou a principal já é dele", async () => {
   const { b, admin, pc, atual, doProjeto, p } = await cenario();
   const outro = await b.computador("outro");
   await conversa(b, pc, PASTA, [atual]);
@@ -135,8 +135,8 @@ test("sem alarme falso: projeto desligado, em teste, fora deste computador, sem 
   assert.equal((await fora(b, pc)).length, 1);
   await mudar({ modo: "desligado" });
   assert.deepEqual(await fora(b, pc), [], "desligado");
-  await mudar({ modo: "teste" });
-  assert.deepEqual(await fora(b, pc), [], "em teste");
+  await mudar({ modo: "sombra" });
+  assert.deepEqual(await fora(b, pc), [], "em sombra");
   await mudar({ modo: "ligado", computadores: [outro.pc] });
   assert.deepEqual(await fora(b, pc), [], "só no outro computador");
   await mudar({ computadores: null });
@@ -178,7 +178,7 @@ test("qualquer mudança no cadastro dos projetos conta: a pasta, as contas, o su
   const ok = async (fn, args) => assert.equal((await b.rpc(admin, fn, args)).ok, true, fn);
   const mudancas = [
     ["pasta", () => ok("painel_pasta_empresa", { p_tipo: "pasta", p_padrao: "~/Code/alfa-site", p_empresa: p })],
-    ["contas", () => ok("painel_conta_empresas", { p_conta: doProjeto[0], p_empresas: `{${p}}` })],
+    ["contas", () => ok("painel_conta_empresas", { p_conta: doProjeto[0], p_lista: [p] })],
     ["subprojeto", () => ok("painel_empresa", { p_id: null, p_campos: { nome: "Site", pai: p } })],
     ["apagar", async () => ok("painel_empresa_apagar", { p_id: (await b.sql("select id from public.empresas where nome = 'Site'"))[0].id })],
   ];
@@ -225,7 +225,8 @@ test("cada projeto e cada computador tem o seu aviso", async () => {
   const { b, admin, pc, atual } = await cenario();
   const outro = await b.computador("outro");
   const dele = await b.conta(outro, "dele@exemplo.com", 20);
-  await b.sql("insert into public.atribuicao (computador_id, conta_id, motivo) values ($1, $2, 'teste')", [outro.pc, dele]);
+  await b.sql(`insert into public.atribuicao (computador_id, conta_id, motivo, decidido_em)
+               values ($1, $2, 'teste', now() - interval '1 hour')`, [outro.pc, dele]);
   await projeto(b, admin, "Beta", [await b.conta(pc, "beta@exemplo.com", 5)], "~/Code/beta");
   await passouOTempo(b);
   await conversa(b, pc, PASTA, [atual]);
