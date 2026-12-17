@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 
 import type { Computador, Conta } from "@/dados/tipos"
-import { bloqueioDaConta, bloqueioUsar, computadoresParaUsar, motivoNaLista, notaTetoManual, ofereceEntrarAqui, passouDoTeto, podeUsarEmAlgum } from "./usar-agora"
+import { en, pt } from "@/i18n/dicionario"
+import { traduzir } from "@/i18n/traduzir"
+import { avisoDaTroca, bloqueioDaConta, bloqueioUsar, computadoresParaUsar, motivoNaLista, notaTetoManual, ofereceEntrarAqui, passouDoTeto, podeUsarEmAlgum } from "./usar-agora"
 
 const conta = (id: string, extra: Partial<Conta> = {}): Conta =>
   ({ id, email: `${id}@exemplo.com`, pausada: false, precisaLogin: false, janelas: [], ...extra }) as Conta
@@ -266,5 +268,37 @@ describe("0.28.0: a mesma conta em dois computadores (login próprio)", () => {
     const a = pc("a", "x")
     const b = pc("b", null, { versao: "0.28.0" })
     expect(bloqueioUsar(conta("x"), b, { computadores: [a, b] })).toEqual({ motivo: "ocupada", computador: "PC a" })
+  })
+})
+
+describe("o aviso depois do Trocar agora (0.28.1)", () => {
+  const nomes = { computador: "Mac", conta: "a@exemplo.com" }
+  const aviso = (dic: typeof pt | typeof en, r: Parameters<typeof avisoDaTroca>[0]) =>
+    avisoDaTroca(r, nomes, "contas.usarAgora.feito", (chave, vars) => traduzir(dic, {}, chave, vars))
+
+  it("feita na hora: o texto da tela que pediu, como antes", () => {
+    for (const dic of [pt, en]) {
+      const r = aviso(dic, { pendente: false })
+      expect(typeof r).toBe("string")
+      expect(r).not.toBe("contas.usarAgora.feito")
+    }
+  })
+
+  it("guardada: aviso de espera, com a conta, o projeto, o computador e até quando vale", () => {
+    for (const dic of [pt, en]) {
+      const r = aviso(dic, { pendente: true, projeto: "Alfa / Site" })
+      expect(r).toMatchObject({ tipo: "espera" })
+      const { texto } = r as { texto: string }
+      for (const parte of ["a@exemplo.com", "Alfa / Site", "Mac", "20", "30"]) expect(texto).toContain(parte)
+      expect(texto).not.toMatch(/[{}]/)
+    }
+  })
+
+  it("guardada sem o nome do projeto (apagado): diz a mesma coisa, sem chave solta nem nome vazio", () => {
+    for (const dic of [pt, en]) {
+      const { texto } = aviso(dic, { pendente: true, projeto: null }) as { texto: string }
+      expect(texto).toContain("a@exemplo.com")
+      expect(texto).not.toMatch(/[{}]|null|undefined/)
+    }
   })
 })

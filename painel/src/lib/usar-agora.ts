@@ -11,7 +11,9 @@
 // (rvz_sem_login_para): o próprio caído pede o Entrar ali de novo, e o comum caído não pesa para quem usa o próprio.
 
 import { agendaAgora, atribuicaoDe, cheia, compararVersao, p7, provedorDaConta } from "@/dados/derivados"
+import type { RespostaTroca } from "@/dados/fonte"
 import type { Computador, Conta, Instantaneo } from "@/dados/tipos"
+import type { Chave } from "@/i18n"
 
 export type BloqueioUsar =
   | { motivo: "pausada" }
@@ -129,4 +131,23 @@ export function motivoNaLista(conta: Conta, estado: EstadoUsar, agora: Date = ne
   if (motivos.some((m) => m === null || m.motivo === "jaUsa")) return null
   const m = motivos[0]!
   return m.motivo === "pausada" || m.motivo === "semLogin" || m.motivo === "esgotada" ? null : m
+}
+
+/**
+ * 0.28.1: o aviso depois do Trocar agora. Feita, o texto da tela que pediu; guardada (a conta ainda está na trilha de um
+ * projeto neste computador), o que falta e até quando vale, como espera, e não como erro: não há o que refazer.
+ */
+export function avisoDaTroca(
+  r: RespostaTroca,
+  nomes: { computador: string; conta: string },
+  feito: Chave,
+  t: (chave: Chave, vars?: Record<string, string | number>) => string
+): string | { texto: string; tipo: "espera" } {
+  if (!r.pendente) return t(feito, nomes)
+  return {
+    tipo: "espera",
+    texto: r.projeto
+      ? t("contas.trocaPendente", { ...nomes, projeto: r.projeto })
+      : t("contas.trocaPendenteSemNome", nomes),
+  }
 }

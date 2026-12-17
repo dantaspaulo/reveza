@@ -66,6 +66,12 @@ export default secao({
         remover: "Remover conta",
         desfazer: "Desfazer a remoção",
       },
+      emUsoPorProjeto: "Em uso pelo projeto {projeto} em {computador}",
+      emUsoPorProjetoSemNome: "Em uso por um projeto em {computador}",
+      trocaPendente:
+        "A conta {conta} ainda está com uma sessão do projeto {projeto} em {computador}. A troca sai sozinha quando ela soltar, em geral em até 20 minutos. O pedido vale por 30 minutos.",
+      trocaPendenteSemNome:
+        "A conta {conta} ainda está com uma sessão de projeto em {computador}. A troca sai sozinha quando ela soltar, em geral em até 20 minutos. O pedido vale por 30 minutos.",
       usarAgora: {
         titulo: "Usar {conta} agora",
         descricao: "O computador passa para esta conta na hora. A troca automática volta a decidir quando ela chegar ao limite.",
@@ -279,6 +285,12 @@ export default secao({
         remover: "Remove account",
         desfazer: "Undo the removal",
       },
+      emUsoPorProjeto: "In use by the project {projeto} on {computador}",
+      emUsoPorProjetoSemNome: "In use by a project on {computador}",
+      trocaPendente:
+        "The account {conta} is still held by a session of the project {projeto} on {computador}. The switch happens on its own when it is released, usually within 20 minutes. The request is valid for 30 minutes.",
+      trocaPendenteSemNome:
+        "The account {conta} is still held by a project session on {computador}. The switch happens on its own when it is released, usually within 20 minutes. The request is valid for 30 minutes.",
       usarAgora: {
         titulo: "Use {conta} now",
         descricao: "The computer switches to this account right away. Automatic switching decides again when it reaches the limit.",

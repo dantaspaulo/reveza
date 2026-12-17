@@ -20,6 +20,7 @@ import {
   type EstadoTempoReal,
   type Fonte,
   type Recursos,
+  type RespostaTroca,
   type ResultadoNuvem,
 } from "./fonte"
 import type {
@@ -348,6 +349,17 @@ async function lerCorpoDoErro(error: unknown): Promise<Record<string, unknown> |
   } catch {
     return null
   }
+}
+
+/**
+ * A resposta da troca à mão (0071). `pendente` vem com `ok` falso, para o painel de antes mostrar a recusa de sempre:
+ * aqui ele é lido antes do `ok`. Qualquer outra recusa vira erro, como nas outras funções.
+ */
+export function lerTroca(r: Linha): RespostaTroca {
+  if (r.ok === false && r.pendente === true)
+    return { pendente: true, projeto: typeof r.projeto === "string" && r.projeto.trim() ? r.projeto.trim() : null }
+  if (r.ok === false) throw recusaDaNuvem(r)
+  return { pendente: false }
 }
 
 /** Chama uma função painel_*. Elas devolvem {ok, erro?}: ok falso vira erro com o código traduzível. */
@@ -1181,8 +1193,10 @@ export class FonteSupabase implements Fonte {
       await rpc("painel_conta", { p_conta: id, p_campos: { prioridade: (i + 1) * 10 } })
   }
 
-  async trocarAgora(computadorId: string, contaId: string) {
-    await rpc("painel_trocar_agora", { p_computador: computadorId, p_conta: contaId })
+  async trocarAgora(computadorId: string, contaId: string): Promise<RespostaTroca> {
+    const { data, error } = await supabase().rpc("painel_trocar_agora", { p_computador: computadorId, p_conta: contaId })
+    if (error) erro(error)
+    return lerTroca((data ?? {}) as Linha)
   }
 
   async removerConta(id: string) {

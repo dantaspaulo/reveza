@@ -90,10 +90,12 @@ import { gravarCadastro } from "@/dados/gravacao"
 import type { Conta, Instantaneo, Provedor } from "@/dados/tipos"
 import { useT } from "@/i18n"
 import {
+  ondeEsta,
   planoDeAlocar,
   projetosDaConta,
   rascunhoDe,
   type ErroCadastro,
+  type OndeEsta,
   type ProjetoDaConta as InfoProjeto,
   type UnidadeRascunho,
 } from "@/lib/cadastro"
@@ -104,7 +106,7 @@ import { fmtFuturo, fmtHora, fmtPct, fmtRelativo } from "@/lib/formato"
 import { planoSemana } from "@/lib/plano"
 import { Link } from "@/lib/rota"
 import { cn } from "@/lib/utils"
-import { bloqueioManualDaConta, bloqueioUsar, computadoresParaUsar, motivoNaLista, notaTetoManual, ofereceEntrarAqui, podeUsarEmAlgum } from "@/lib/usar-agora"
+import { avisoDaTroca, bloqueioManualDaConta, bloqueioUsar, computadoresParaUsar, motivoNaLista, notaTetoManual, ofereceEntrarAqui, podeUsarEmAlgum } from "@/lib/usar-agora"
 import { useDialogo } from "@/hooks/use-dialogo"
 import { useTextoBloqueio } from "@/hooks/use-texto-bloqueio"
 import { ConselhoContas } from "./conselho-contas"
@@ -163,6 +165,13 @@ export default function Contas() {
   const [pedido, setPedido] = React.useState<PedidoAlocar | null>(null)
   const [gravando, setGravando] = React.useState(false)
   const nomeDe = (u: UnidadeRascunho) => nomeUnidade(u, lista ?? [])
+  // 0.28.1: a conta que está na trilha de um projeto, mesmo depois de sair dele (a lista a mostrava como livre). As
+  // trilhas são relidas de tempos em tempos e a conta de cada computador chega na hora: a que já é a principal de algum
+  // saiu da trilha
+  const emUsoPor = (c: Conta) =>
+    estado.computadores.some((pc) => !pc.revogado && pc.atribuicao?.contaId === c.id)
+      ? []
+      : ondeEsta(c.id, estado.computadores, cadastro.dados?.trilhas ?? [], lista ?? []).filter((o) => o.trilha)
 
   const gravar = async ({ conta, unidade, marcar, saem }: PedidoAlocar) => {
     setGravando(true)
@@ -293,7 +302,7 @@ export default function Contas() {
                     </TableCell>
                     <TableCell>
                       <SeloEstado estado={estadoConta(c, estado.config, agora)} />
-                      <NotaConta conta={c} estado={estado} agora={agora} />
+                      <NotaConta conta={c} estado={estado} agora={agora} projetos={emUsoPor(c)} />
                     </TableCell>
                     <TableCell>
                       <Janela conta={c} tipo="five_hour" estado={estado} agora={agora} />
@@ -342,7 +351,7 @@ export default function Contas() {
                     />
                   </div>
                   <SeloEstado estado={estadoConta(c, estado.config, agora)} className="self-start" />
-                  <NotaConta conta={c} estado={estado} agora={agora} />
+                  <NotaConta conta={c} estado={estado} agora={agora} projetos={emUsoPor(c)} />
                   <Janela conta={c} tipo="five_hour" estado={estado} agora={agora} comRotulo />
                   <Janela conta={c} tipo="seven_day" estado={estado} agora={agora} comRotulo />
                   <BarraFable conta={c} agora={agora} comRotulo />
@@ -733,16 +742,24 @@ function MenuConta({
 
 /**
  * Junto do estado da conta (0.27.0): o motivo de ela não poder ser escolhida quando o selo não diz (motivoNaLista), e o
- * aviso de que passou do limite da semana dela, que a escolha à mão ignora. Sem nada a dizer, nada aparece.
+ * aviso de que passou do limite da semana dela, que a escolha à mão ignora. 0.28.1: e os projetos cujas sessões estão nela
+ * agora. Sem nada a dizer, nada aparece.
  */
-function NotaConta({ conta, estado, agora }: { conta: Conta; estado: Instantaneo; agora: Date }) {
+function NotaConta({ conta, estado, agora, projetos }: { conta: Conta; estado: Instantaneo; agora: Date; projetos: OndeEsta[] }) {
   const { t } = useT()
   const textoBloqueio = useTextoBloqueio()
   const motivo = motivoNaLista(conta, estado, agora)
   const teto = notaTetoManual(conta, agora)
-  if (!motivo && !teto) return null
+  if (!motivo && !teto && projetos.length === 0) return null
   return (
     <>
+      {projetos.map((o) => (
+        <p key={`${o.computadorId}-${o.unidade ?? ""}`} className="text-xs text-muted-foreground">
+          {o.unidade
+            ? t("contas.emUsoPorProjeto", { projeto: o.unidade, computador: o.computador })
+            : t("contas.emUsoPorProjetoSemNome", { computador: o.computador })}
+        </p>
+      ))}
       {motivo ? <p className="text-xs text-muted-foreground">{textoBloqueio(motivo)}</p> : null}
       {teto ? <p className="text-xs text-muted-foreground">{t("contas.usarAgora.tetoManual")}</p> : null}
     </>
@@ -840,7 +857,7 @@ function DialogoUsarAgora({ conta, aberto, aoFechar }: { conta: Conta | null; ab
               const pc = pcs.find((x) => x.id === escolha)
               const [ok] = await acao(
                 () => fonte.trocarAgora(escolha, conta.id),
-                t("contas.usarAgora.feito", { computador: pc?.nome ?? "", conta: conta.email })
+                (r) => avisoDaTroca(r, { computador: pc?.nome ?? "", conta: conta.email }, "contas.usarAgora.feito", t)
               )
               setEnviando(false)
               if (ok) aoFechar()

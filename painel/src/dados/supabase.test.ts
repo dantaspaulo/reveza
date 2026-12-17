@@ -9,6 +9,7 @@ import {
   idsComLogin,
   estadoDoCanal,
   faseDaLigacao,
+  lerTroca,
   modoAssistente,
   modoAtualizar,
   paraDiagnostico,
@@ -90,6 +91,25 @@ describe("FonteSupabase (partes puras)", () => {
     expect(recusaDaNuvem({ ok: false, erro: "conta sem login guardado", projeto: "Alfa" }).codigo).toBe("conta_precisa_login")
     expect(recusaDaNuvem({ ok: false }).codigo).toBe("falha")
     expect(codigoDoErro("a conta não pôde ser atribuída")).toBe("conta_nao_atribuida")
+  })
+
+  it("0.28.1 (0071): a troca guardada não é erro, e só ela: qualquer outra recusa segue como erro", () => {
+    const texto = "a conta é só de projetos separados ou está na trilha de um projeto"
+    expect(lerTroca({ ok: false, erro: texto, projeto: "Alfa / Site", pendente: true })).toEqual({ pendente: true, projeto: "Alfa / Site" })
+    for (const projeto of [undefined, null, "  ", 7]) expect(lerTroca({ ok: false, erro: texto, projeto, pendente: true })).toEqual({ pendente: true, projeto: null })
+    // a conta reservada de verdade e a nuvem de antes
+    for (const pendente of [undefined, false, null, "true", 1]) {
+      let e: unknown
+      try {
+        lerTroca({ ok: false, erro: texto, projeto: "Alfa", pendente })
+      } catch (x) {
+        e = x
+      }
+      expect(e).toMatchObject({ codigo: "conta_reservada_projeto", vars: { projeto: "Alfa" } })
+    }
+    expect(() => lerTroca({ ok: false, erro: "conta pausada" })).toThrow()
+    expect(lerTroca({ ok: true })).toEqual({ pendente: false })
+    expect(lerTroca({ ok: true, pendente: true }), "feita é feita").toEqual({ pendente: false })
   })
 
   it("chaves de configuração e padrões iguais aos do banco", () => {

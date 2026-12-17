@@ -204,6 +204,51 @@ describe("textoEvento da conta saindo e da folga acabando (0.13.0)", () => {
     expect(nenhuma.titulo).toBe("[evento.folgaNenhuma]")
     expect(nenhuma.detalhe).toBe(null)
   })
+  it("sem conta livre (0070): com folga reservada a um projeto, o detalhe diz quantas e de qual", async () => {
+    const { textoEvento } = await import("./evento")
+    const presa = (dados: Record<string, unknown>) => textoEvento(evento("alerta", { motivo: "sem_livre", ...dados }), estado, i).detalhe
+    expect(presa({ reservadas: 4, projetos: "Alfa" })).toBe('[evento.semLivreReservadas {"n":4,"projetos":"Alfa"}]')
+    expect(presa({ reservadas: 1, projetos: "Alfa" })).toBe('[evento.semLivreReservada {"projetos":"Alfa"}]')
+    for (const d of [{}, { reservadas: 0, projetos: "Alfa" }, { reservadas: "4", projetos: "Alfa" }, { reservadas: 2 }]) expect(presa(d)).toBeNull()
+    const { en, pt } = await import("@/i18n/dicionario")
+    const { traduzir } = await import("@/i18n/traduzir")
+    for (const dic of [pt, en]) {
+      expect(traduzir(dic, {}, "evento.semLivreReservadas", { n: 4, projetos: "Alfa" })).toMatch(/4 .*Alfa/)
+      expect(traduzir(dic, {}, "evento.semLivreReservada", { projetos: "Alfa" })).toMatch(/1 .*Alfa/)
+    }
+  })
+  it("sem conta livre (0070 e 0072): com as conversas do projeto fora da conta dele, o detalhe manda reabrir o programa", async () => {
+    const { textoEvento } = await import("./evento")
+    const detalhe = (dados: Record<string, unknown>) => textoEvento(evento("alerta", { motivo: "sem_livre", ...dados }), estado, i).detalhe
+    expect(detalhe({ reservadas: 4, projetos: "Alfa", fora: "Alfa / Site" })).toBe('[evento.semLivreFora {"projetos":"Alfa","fora":"Alfa / Site"}]')
+    for (const fora of [null, "", 3]) expect(detalhe({ reservadas: 4, projetos: "Alfa", fora })).toBe('[evento.semLivreReservadas {"n":4,"projetos":"Alfa"}]')
+    expect(detalhe({ reservadas: 0, projetos: "Alfa", fora: "Alfa" }), "sem conta reservada, não há para onde ir").toBeNull()
+  })
+  it("conversas de projeto fora da conta dele (0072): diz qual, onde e o que fazer, nos dois idiomas", async () => {
+    const { textoEvento } = await import("./evento")
+    const r = textoEvento(evento("alerta", { motivo: "fora_da_trilha", computador: "pc-x", empresa: "e1", projeto: "Alfa / Site", conversas: 3 }), estado, i)
+    expect(r.titulo).toMatch(/^\[evento\.foraDaTrilha \{"projeto":"Alfa \/ Site","computador":".+"\}\]$/)
+    expect(r.detalhe).toBe("[evento.foraDaTrilhaDetalhe]")
+    expect(textoEvento(evento("alerta", { motivo: "fora_da_trilha", computador: "pc-x" }), estado, i).titulo).toContain('"projeto":"?"')
+    const { en, pt } = await import("@/i18n/dicionario")
+    const { traduzir } = await import("@/i18n/traduzir")
+    expect(traduzir(pt, {}, "evento.foraDaTrilhaDetalhe")).toMatch(/Feche e abra de novo/)
+    expect(traduzir(en, {}, "evento.foraDaTrilhaDetalhe")).toMatch(/Close and reopen/)
+    for (const dic of [pt, en]) expect(traduzir(dic, {}, "evento.foraDaTrilha", { projeto: "Alfa", computador: "Mac" })).toMatch(/Alfa.*Mac/)
+  })
+  it("a troca pedida que não saiu (0071): a conta e o computador no título, e o motivo no detalhe", async () => {
+    const { textoEvento } = await import("./evento")
+    const saiu = (porque: unknown) => textoEvento(evento("alerta", { motivo: "troca_pedida_saiu", computador: "pc-x", conta: "c-x", porque }), estado, i)
+    expect(saiu("venceu").titulo).toMatch(/^\[evento\.trocaPedidaSaiu \{/)
+    expect(saiu("venceu").detalhe).toBe("[evento.trocaPedidaVenceu]")
+    for (const outro of ["recusada", null, undefined]) expect(saiu(outro).detalhe).toBe("[evento.trocaPedidaRecusada]")
+    const { en, pt } = await import("@/i18n/dicionario")
+    const { traduzir } = await import("@/i18n/traduzir")
+    for (const dic of [pt, en]) {
+      expect(traduzir(dic, {}, "evento.trocaPedidaSaiu", { computador: "Mac", conta: "a@exemplo.com" })).toMatch(/Mac.*a@exemplo\.com/)
+      for (const k of ["evento.trocaPedidaVenceu", "evento.trocaPedidaRecusada"]) expect(traduzir(dic, {}, k)).not.toBe(k)
+    }
+  })
   it("os textos novos existem nos dois idiomas", async () => {
     const { en, pt } = await import("@/i18n/dicionario")
     const { traduzir } = await import("@/i18n/traduzir")

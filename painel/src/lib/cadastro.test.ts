@@ -370,8 +370,14 @@ describe("onde a conta está e quem perde a conta", () => {
   it("mostra a conta em uso de cada computador e a trilha de cada projeto; computador removido não conta", () => {
     const lista = [u("e", { nome: "Alfa" }), u("p", { nome: "Site", pai: "e" })]
     expect(ondeEsta("a", pcs, [trilha("pc2", "p", "a"), trilha("pc3", "e", "a")], lista)).toEqual([
-      { computadorId: "pc1", computador: "Mac", unidade: null },
-      { computadorId: "pc2", computador: "VPS", unidade: "Alfa / Site" },
+      { computadorId: "pc1", computador: "Mac", unidade: null, trilha: false },
+      { computadorId: "pc2", computador: "VPS", unidade: "Alfa / Site", trilha: true },
+    ])
+  })
+
+  it("0.28.1: a trilha de um projeto que saiu da lista segue valendo, sem nome, e não vira a conta principal", () => {
+    expect(ondeEsta("c", pcs, [trilha("pc2", "sumiu", "c")], [])).toEqual([
+      { computadorId: "pc2", computador: "VPS", unidade: null, trilha: true },
     ])
   })
 

@@ -254,15 +254,20 @@ export function usePermissao() {
   return { pode: true, motivo: null }
 }
 
+/** O aviso de uma ação que deu certo: o texto, ou (pela resposta dela) um aviso de que ainda vai acontecer. */
+export type AvisoDaAcao = string | { texto: string; tipo: "espera" }
+
 /** Roda uma ação de escrita com aviso de sucesso ou erro traduzido. Devolve [deu certo, valor]. */
 export function useAcao() {
   const { t, tx } = useT()
   const { recarregar } = useDados()
   return React.useCallback(
-    async <T,>(fazer: () => Promise<T>, sucesso?: string): Promise<[true, T] | [false, undefined]> => {
+    async <T,>(fazer: () => Promise<T>, sucesso?: string | ((r: T) => AvisoDaAcao)): Promise<[true, T] | [false, undefined]> => {
       try {
         const r = await fazer()
-        if (sucesso) toast.success(sucesso)
+        const aviso = typeof sucesso === "function" ? sucesso(r) : sucesso
+        if (typeof aviso === "object") toast.info(aviso.texto, { duration: 15_000 })
+        else if (aviso) toast.success(aviso)
         void recarregar()
         return [true, r]
       } catch (e) {

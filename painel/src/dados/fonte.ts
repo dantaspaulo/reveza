@@ -67,6 +67,9 @@ export interface Recursos {
   push: boolean
 }
 
+/** O que volta do Trocar agora: feita, ou guardada até a trilha do projeto (o nome, quando há) soltar a conta. */
+export type RespostaTroca = { pendente: false } | { pendente: true; projeto: string | null }
+
 /** O que volta do Atualizar a nuvem (a Edge Function atualizar-nuvem). */
 export interface ResultadoNuvem {
   ok: boolean
@@ -113,7 +116,11 @@ export interface Fonte {
   salvarConta(id: string, campos: CamposConta): Promise<void>
   /** Grava a ordem de preferência: a primeira da lista é a preferida. */
   ordenarContas(ids: string[]): Promise<void>
-  trocarAgora(computadorId: string, contaId: string): Promise<void>
+  /**
+   * Passa o computador para a conta. `pendente` (0.28.1): a conta ainda está na trilha de um projeto neste computador; a
+   * nuvem guardou o pedido e faz a troca sozinha quando ela soltar.
+   */
+  trocarAgora(computadorId: string, contaId: string): Promise<RespostaTroca>
   /**
    * Tira a conta do Reveza (0.12.0): o computador que estiver nela vai antes para outra (sem outra, recusa); o login dela
    * sai da nuvem e dos computadores; o uso em tokens fica nos relatórios, sem o nome da conta. Desde a 0.13.0 a conta

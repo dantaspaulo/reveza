@@ -1274,6 +1274,7 @@ export class FonteDemo implements Fonte {
       this.porAtribuicaoDo(pc, destino, { contaId, motivo: "manual", decididoEm: agora.toISOString() })
       this.evento("troca", "troca", { computador: computadorId, de, para: contaId, motivo: "manual" })
       this.auditar("trocar", `${pc.nome} → ${destino.email}`)
+      return { pendente: false } as const
     })
   }
 

@@ -213,8 +213,24 @@ export function textoEvento(e: Evento, estado: Pick<Instantaneo, "contas" | "com
           pontos: typeof d.pontos === "number" && Number.isFinite(d.pontos) ? d.pontos : "?",
         })
         detalhe = t("evento.usoEstranhoDetalhe")
-      } else if (d.motivo === "sem_livre") titulo = t("evento.semLivre", vars)
-      else if (d.motivo === "teste") titulo = t("evento.teste", { canal: canal(d.canal) })
+      } else if (d.motivo === "sem_livre") {
+        titulo = t("evento.semLivre", vars)
+        // 0070: a folga que existe e está reservada a um projeto (a nuvem de antes não manda os campos)
+        if (typeof d.reservadas === "number" && d.reservadas > 0 && typeof d.projetos === "string" && d.projetos)
+          detalhe =
+            // as conversas do projeto estão neste computador, fora da conta dele: tirar a conta não é o conserto
+            typeof d.fora === "string" && d.fora
+              ? t("evento.semLivreFora", { projetos: d.projetos, fora: d.fora })
+              : d.reservadas === 1
+                ? t("evento.semLivreReservada", { projetos: d.projetos })
+                : t("evento.semLivreReservadas", { n: d.reservadas, projetos: d.projetos })
+      } else if (d.motivo === "fora_da_trilha") {
+        titulo = t("evento.foraDaTrilha", { projeto: typeof d.projeto === "string" && d.projeto ? d.projeto : "?", computador: vars.computador })
+        detalhe = t("evento.foraDaTrilhaDetalhe")
+      } else if (d.motivo === "troca_pedida_saiu") {
+        titulo = t("evento.trocaPedidaSaiu", vars)
+        detalhe = t(d.porque === "venceu" ? "evento.trocaPedidaVenceu" : "evento.trocaPedidaRecusada")
+      } else if (d.motivo === "teste") titulo = t("evento.teste", { canal: canal(d.canal) })
       else titulo = t("evento.alertaEnviado", { canal: canal(d.canal) })
       break
     default: {

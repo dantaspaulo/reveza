@@ -53,7 +53,7 @@ import { fmtDuracao, fmtPct, fmtRelativo } from "@/lib/formato"
 import { comDemo } from "@/lib/demo"
 import { comandoInstalador, sistemaDoNavegador, type SistemaDoNavegador } from "@/lib/instalador"
 import { VERSAO_MINIMA_PARA_LIBERAR } from "@/lib/ligacao"
-import { bloqueioUsar, ofereceEntrarAqui, passouDoTeto } from "@/lib/usar-agora"
+import { avisoDaTroca, bloqueioUsar, ofereceEntrarAqui, passouDoTeto } from "@/lib/usar-agora"
 import { useTextoBloqueio } from "@/hooks/use-texto-bloqueio"
 import { Link } from "@/lib/rota"
 import { cn } from "@/lib/utils"
@@ -529,7 +529,7 @@ function DialogoTrocar({ pc, aberto, aoFechar }: { pc: Computador; aberto: boole
               const conta = estado.contas.find((c) => c.id === escolha)
               const [ok] = await acao(
                 () => fonte.trocarAgora(pc.id, escolha),
-                t("computadores.trocar.feito", { computador: pc.nome, conta: conta?.email ?? "" })
+                (r) => avisoDaTroca(r, { computador: pc.nome, conta: conta?.email ?? "" }, "computadores.trocar.feito", t)
               )
               setEnviando(false)
               if (ok) aoFechar()

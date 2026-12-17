@@ -126,6 +126,8 @@ export interface OndeEsta {
   computadorId: string
   computador: string
   unidade: string | null
+  /** 0.28.1: está na trilha de um projeto (o nome pode faltar, se o projeto saiu da lista), e não na principal. */
+  trilha: boolean
 }
 
 /** 0.20.1: os lugares em que a conta está agora, por computador ativo: a principal e as trilhas de cada projeto. */
@@ -136,18 +138,18 @@ export function ondeEsta(
   lista: UnidadeRascunho[]
 ): OndeEsta[] {
   const r: OndeEsta[] = []
-  const poe = (c: PcDaConta, unidade: string | null) => {
+  const poe = (c: PcDaConta, unidade: string | null, trilha: boolean) => {
     if (!r.some((x) => x.computadorId === c.id && x.unidade === unidade))
-      r.push({ computadorId: c.id, computador: c.nome, unidade })
+      r.push({ computadorId: c.id, computador: c.nome, unidade, trilha })
   }
   for (const c of computadores) {
     if (c.revogado) continue
-    if (c.atribuicao?.contaId === contaId) poe(c, null)
+    if (c.atribuicao?.contaId === contaId) poe(c, null, false)
     for (const t of trilhas) {
       if (t.computadorId !== c.id || t.contaId !== contaId) continue
       const u = lista.find((x) => x.id === t.empresaId)
       // trilha de um projeto que saiu da lista: a conta segue em uso, só sem o nome
-      poe(c, u ? nomeUnidade(u, lista) : null)
+      poe(c, u ? nomeUnidade(u, lista) : null, true)
     }
   }
   return r
