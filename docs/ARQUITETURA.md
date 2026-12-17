@@ -234,7 +234,29 @@ aviso de limite. Para cada computador ligado:
   na busca até o aviso; o socorro (`rvz_socorro`, e a busca das trilhas e da sombra com teto acima do aviso) segue pela
   de mais folga. Sem nuvem, o agente faz a mesma ordem (`venceLogo` em `decisao.ts`), ligada por `reveza aproveitar`;
   com nuvem, a linha de comando recusa e o painel decide;
-- grava a decisão em `atribuicao(computador_id, conta_id, motivo, versao)` e no `eventos`.
+- grava a decisão em `atribuicao(computador_id, conta_id, motivo, versao)` e no `eventos`;
+- sem nenhuma candidata, a conta fica e sai o alerta `sem_livre`, no máximo um por hora e por provedor. A conta reservada
+  a um projeto que usa só as contas dele (`rvz_principal_pode`) não vai para a principal, mesmo com o projeto sem sessão:
+  desde a 0070, o alerta do Claude conta as reservadas com 5 pontos de folga ou mais (`rvz_reservadas_com_folga`, os
+  filtros da `rvz_socorro` menos o projeto, fora a que roda numa trilha), com o nome do projeto e o que fazer, em
+  `dados.reservadas` e `dados.projetos`. Só o aviso mudou: quem libera a conta é a pessoa, no painel. Quando as conversas
+  do próprio projeto é que estão na conta do computador (6b, "Conversa fora da trilha"), o texto manda fechar e abrir de
+  novo o programa, e o nome vai em `dados.fora`;
+- troca à mão guardada (0.28.1, migração 0071): a conta que saiu do projeto pode seguir uns minutos na trilha dele. O
+  `painel_trocar_agora` recusava, com um texto falso, e o pedido se perdia. Agora, quando só a trilha DESTE computador
+  segura a conta e ela não é mais de projeto (`rvz_reservada_a_projeto` falso), a função grava em `trocas_pedidas` (um por
+  computador, vale 30 min, o novo substitui), audita `trocar_pendente` e devolve `{ok: false, erro, projeto, pendente:
+  true, ate}`; o painel de antes mostra a recusa de sempre. As conferências e a troca moram em `rvz_conferir_troca` e
+  `rvz_trocar_conferido`, as mesmas para o painel e para o cumprimento. O `rvz_cumprir_trocas_pedidas` roda dentro da
+  `rvz_soltar_trilhas_paradas` (decisão de cada minuto e busca das trilhas), antes de qualquer escolha automática, confere
+  tudo de novo e troca com o motivo "pedido pelo painel". Sai sem trocar, calado, quando quem pediu deixou de ser
+  administrador, o computador foi revogado ou uma escolha à mão mais nova valeu; com o alerta `troca_pedida_saiu`
+  (`porque`: `venceu` ou `recusada`) nos outros casos. Ele nunca espera trava (`skip locked` e
+  `pg_try_advisory_xact_lock`, na ordem computadores, atribuição e decisão, com todos os computadores de uma vez):
+  ocupado, solta o que pegou e fica para a próxima volta. A busca das trilhas o chama de novo depois de decidir cada uma,
+  porque a trilha que passa para outra conta do projeto solta a de antes ali. A conta reservada a um projeto ligado segue recusada.
+  **Limites conhecidos:** a `api_trocar` não guarda o pedido (quem chama repete); não há botão para cancelar o pedido (outra
+  escolha à mão o substitui, e ele vence em 30 min); a conta na trilha de OUTRO computador segue recusada na hora.
 
 **Sessões críticas (0.15.0).** A conta vale para o computador inteiro, então reservar uma conta não protege uma sessão:
 quando o computador entra nela, todas gastam juntas. Com `criticas` ligada na config (gatilho `criticas_gatilho`, 50 a
@@ -273,6 +295,25 @@ vale nas sessões abertas pelo lançador do Reveza.
   medida e no limite (o mod lê `REVEZA_TRILHA`): o limite enche a conta da trilha, a nuvem escolhe outra, e a sessão
   parada continua na conta nova pela retomada da própria trilha (a retomada da principal não pega item de trilha). O
   `oauthAccount` do `~/.claude.json` (o perfil mostrado pelo assistente) fica sempre o da principal.
+- **Trilha que não serve mais (0.28.1, 0071):** a busca do agente traz toda trilha com processo vivo, com sessão na fila
+  ou pedida há menos de 10 min. A trilha que ele deixou de pedir há 2 min e que não serve mais (projeto desligado, fora
+  deste computador ou sem essa conta) solta ali, sem esperar os 10 min de silêncio da nuvem; fica de fora a trilha que
+  outro projeto divide e a lista cheia (50). **Pendente, no agente:** ele segura a trilha por mais 10 min depois da última
+  sessão mesmo quando a nuvem já desligou o projeto ou tirou a conta dele; por isso a soltura ainda leva de 12 a 20 min.
+- **Conversa fora da trilha (0.28.1, 0070 e 0072):** o programa que abre sem o lançador (o computador reiniciou e ele
+  abriu antes da configuração dele, ou já estava aberto quando o projeto foi ligado) roda as conversas do projeto na
+  conta do computador, e as do projeto ficam paradas. A nuvem percebe pelo efeito: `rvz_fora_da_trilha` acha a conversa
+  de pasta de projeto ligado que respondeu nos últimos 10 min na conta principal do computador (e depois de ela virar a
+  principal), sem trilha do projeto, com conta do projeto livre (5 pontos de folga). A `vigiar()` avisa
+  (`fora_da_trilha`), um por projeto e computador a cada 6 h, e nenhum nos 30 min depois de uma mudança no cadastro dos
+  projetos. Os avisos `fora_da_trilha` e `troca_pedida_saiu` chegam aos canais de quem assina `sem_livre` e
+  `troca_falhou` (função `alertas`, `assina`), sem evento novo na restrição `alertas_eventos_check`: uma reaplicação da
+  0054 recusaria a lista nova. O webhook recebe só o nome que escolheu, ou todos com `*`. **Limites conhecidos:** com
+  outra conversa do mesmo projeto na trilha, as de fora não aparecem; o projeto que não usa só as contas dele fica de
+  fora (sem conta livre, o próprio lançador abre na do computador), e o Windows também (sem lançador); a leitura de
+  `sessoes` é da tabela inteira, sem índice por `fim`, que encareceria cada gravação do agente (a tabela tem poucos MB
+  em meses de uso; se crescer, medir de novo). O `doctor` confere a chave da configuração, não o ambiente do programa já
+  aberto: ler o ambiente de outro processo traria os segredos dele para dentro do agente.
 - **Limites:** sessão já aberta não muda de trilha; o login de servidor MCP (`mcpOAuth`) mora com a credencial, então
   cada trilha pede de novo o login desses servidores; renovação e retomada sem tela tiram as duas variáveis do
   ambiente herdado antes de pôr as da trilha.
@@ -677,6 +718,7 @@ pública (`Trocador.publico()`: ponte, `reveza status`, barra) troca essa leitur
 | `agentes_openbot(computador_id, pasta, nome, titulo, secoes, visto_em)` (`secoes` na 0.22.0: a cadeia de pastas da barra, da raiz até a do agente) | membro | computador, pela função |
 | `secoes_openbot(computador_id, id, nome, pai, visto_em)` (0.22.0) as pastas da barra do OpenBot de cada computador | membro | computador, só por `agente_relatar_secoes` |
 | `atribuicao_trilhas(computador_id, empresa_id, conta_id, motivo, versao, decidido_em, pedida_em)` (0.18.0) | membro | só as funções das trilhas |
+| `trocas_pedidas(computador_id, conta_id, user_id, pedida_em, ate)` (0.28.1) a troca à mão que espera a trilha soltar | ninguém | só `painel_trocar_agora` e `rvz_cumprir_trocas_pedidas` |
 | `trilhas_sombra(computador_id, empresa_id, conta_id, em_uso, motivo, sessoes, trocas, versao, decidido_em, visto_em)` (0.19.0) | membro | só `rvz_rodar_sombra` |
 | `eventos(em, tipo, texto, dados)` | membro | funções e computador |
 | `comandos(id, criado_por, computador_id, acao, corpo, estado, resposta)` | membro | admin cria; computador reserva e responde |

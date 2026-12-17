@@ -151,7 +151,16 @@ teste, o CHANGELOG ou a release.
   `is distinct from`: o upsert do `rvz_atribuir` regrava a mesma conta). A API, o rodízio e a escolha automática seguem
   o teto; agenda, janela esgotada, pausa, login, projeto e aal2 seguem recusando. Destino de troca de socorro precisa
   de 5 pontos de folga (`FOLGA_DO_SOCORRO` no agente, `least(p_ate, 95)` nas três escolhas da nuvem): número novo de
-  folga muda nos dois lados juntos. Migração com tabela não leva "-- reaplicável" no cabeçalho; a de funções, leva.
+  folga muda nos dois lados juntos. Migração com tabela só leva "-- reaplicável: sim" no cabeçalho quando tudo nela é
+  "if not exists" e rodar de novo não muda linha nenhuma (a 0067 e a 0071); a de funções, leva.
+- **troca pedida e trilha que não serve mais** (0.28.1, 0070 a 0072): a recusa que o tempo resolve sozinho vira pedido
+  (`trocas_pedidas`, 30 minutos); a que depende da pessoa segue recusada na hora. `rvz_conferir_troca` é a regra única
+  da troca pelo painel: o pedido guardado passa por ela de novo na hora de trocar. O cumprimento roda dentro da decisão
+  de cada minuto e da busca do agente, então nunca espera trava: pede na ordem do resto (computadores, atribuição, 778801),
+  desiste com o erro RVZ71, que solta o que pegou, e tenta na volta seguinte. Trilha viva (processo aberto ou na fila)
+  nunca solta antes; o aviso de conversas fora da trilha só vale para projeto que usa só as contas dele. Motivo novo de
+  aviso chega aos canais pelo `assina` (`funcoes/alertas`), sem valor novo na restrição dos eventos: a reaplicação de uma
+  lista antiga recusaria as linhas.
 
 ## Sempre precisa de gente (risco alto)
 - login e permissão, migração da nuvem, CI, instalador e o lançador das trilhas.

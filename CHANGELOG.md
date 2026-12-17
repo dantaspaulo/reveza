@@ -7,6 +7,36 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.28.1 · 16/12/2026
+
+A troca à mão não se perde mais quando a conta ainda está com a sessão de um projeto, e os avisos dizem por que a folga
+de um projeto não está sendo usada. Mudam a nuvem e o painel; o programa dos computadores é o mesmo.
+
+### O que muda
+
+- **Trocar agora que espera.** A conta que acabou de sair de um projeto ainda fica alguns minutos com a sessão dele. Antes,
+  o Trocar e o Usar agora recusavam, pediam para tirar do projeto a conta que já tinha saído e perdiam o pedido. Agora o
+  pedido fica guardado por 30 minutos, o painel diz isso, e a troca sai sozinha assim que a conta soltar. Se não sair, ou
+  se a conta deixar de poder entrar nesse meio tempo, chega um aviso com o motivo.
+- **Conta solta mais cedo.** Projeto desligado, tirado do computador ou sem aquela conta: ela solta cerca de 8 minutos
+  antes do que soltava. O programa do computador ainda a segura por uns 10 minutos depois da última sessão.
+- **A lista mostra quem está com a conta.** Em Contas, a conta em uso por um projeto diz qual projeto e em qual
+  computador, mesmo depois de sair dele. Antes ela parecia livre.
+- **Projeto rodando na conta errada.** Se as conversas de um projeto separado rodam na conta do computador, porque o
+  programa abriu sem o lançador do Reveza, chega um aviso com o que fazer: fechar e abrir de novo esse programa. Ele vai
+  para quem recebe o aviso de falta de conta, no máximo um a cada 6 horas por projeto. No Windows ainda não.
+- **Aviso que diz o que fazer.** A conta marcada para um projeto que usa só as contas dele não vai para a conta
+  principal de um computador, mesmo com o projeto parado. Quando as outras contas acabavam, o aviso dizia só "Nenhuma
+  conta livre para trocar", e parecia falha da troca automática. Agora ele conta as contas do projeto com folga (5
+  pontos ou mais), diz de qual projeto são e pede para tirar uma delas do projeto no painel. O painel e os avisos em
+  inglês mostram o mesmo.
+- **A escolha automática não muda.** Nenhuma conta de projeto passa para a principal sozinha; sem conta reservada, o
+  aviso é o mesmo de antes. A troca pela API segue recusando na hora.
+
+### Quem precisa fazer alguma coisa
+
+- Ninguém. A nuvem e o painel se atualizam sozinhos, e as migrações 0070, 0071 e 0072 não mudam nenhum dado.
+
 ## 0.28.0 · 14/12/2026
 
 A mesma conta pode ficar em uso em dois computadores ao mesmo tempo, quando a pessoa escolhe isso pelo painel. Cada
