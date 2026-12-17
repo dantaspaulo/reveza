@@ -1,5 +1,5 @@
 {
-  "ate": "0.28.0",
+  "ate": "0.28.1",
   "migracoes": {
     "0001_base.sql": "40e90c5da0e27cdf1bf333aae7f29c0f73866c44662b74b79214b9e9d5fda51a",
     "0002_agente.sql": "ce8fc7fe2007c8d3e5144ccab41c443fc4e96a97f1d9c995c3f0b86fc25efdc4",
@@ -69,6 +69,9 @@
     "0066_socorro_com_folga.sql": "258f3541e4bd01f97f43cebe2d9c9c20855c7c1e61ab9fe37c0ee33d2e265bdc",
     "0067_login_proprio.sql": "02421dfbd2b0922e1993f186a48f7115f3612794e69db66f23ffa9d961bfcedb",
     "0068_login_proprio_funcoes.sql": "7ab244050af883748a760da4f21fce9386c9fc2bda9f00e9c9ca66f014e77f40",
-    "0069_login_proprio_na_decisao.sql": "c77a890812ef6684e552eaa8d8bf751516445e9ca1be5d823fabe1593a01ea17"
+    "0069_login_proprio_na_decisao.sql": "c77a890812ef6684e552eaa8d8bf751516445e9ca1be5d823fabe1593a01ea17",
+    "0070_aviso_conta_reservada.sql": "4076223cca4c2130276d74870e6cefbd350d6e08a8a9dbb70d62c3d51fc21513",
+    "0071_troca_pedida.sql": "e9376eaac06b0cd21e20c1d37a42d954ac46420a4d047361eb5b60ece328fd01",
+    "0072_fora_da_trilha.sql": "53eebd1bd5356e1db557ddddbdf67619c4ebadd412626d276964c25e07bcaaab"
   }
 }
