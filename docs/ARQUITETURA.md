@@ -719,6 +719,34 @@ pública (`Trocador.publico()`: ponte, `reveza status`, barra) troca essa leitur
   sem outro computador com a conta, só com mais de `LEITURA_VALIDA_S` de diferença (senão a leitura que este mesmo
   computador relatou sairia marcada como da nuvem).
 
+## 6k. O uso dos outros assistentes: OpenAI e Gemini (0.30.0)
+
+Regra central: cada resposta de cada assistente conta uma vez só, e nada que soma o uso do Claude (alertas, resumo da
+semana, saída de conta, uso estranho, relatório por empresa) muda de sentido.
+
+- **De onde vem (agente, `registro/outros.ts`):** o Codex grava em `~/.codex/sessions` e `archived_sessions`
+  (`CODEX_HOME` muda a pasta) eventos `token_count` com o total acumulado da conversa; conta o que passa do maior total
+  já visto no arquivo, e a entrada vai sem o cache (`input − cached − escrita`), como a do Claude. O modelo e a pasta
+  vêm do `turn_context`. O Antigravity grava `brain/<conversa>/.system_generated/logs/transcript_full.jsonl` em
+  `~/.gemini/*` e, no Mac, dentro de cada conta do OpenBot (`provider-accounts/*/*`); cada passo traz `step_index`,
+  tokens (entrada já sem cache) e modelo, e conta o passo maior que o maior já visto. Não traz pasta: o Gemini fica
+  sem projeto.
+- **Uma vez só:** a chave do Codex é o nome do arquivo (o mesmo arquivo movido para `archived_sessions` não conta de
+  novo); a do Gemini, o caminho. Arquivo menor que a posição lida é relido do começo, com o maior total ou passo já
+  visto segurando a repetição. Estado em `<registro>/outros.json`, linhas por hora com valor absoluto, poda acima de
+  400 dias, gravação no ritmo do contador (`REGISTRO_GRAVAR_S`).
+- **Envio:** depois do do Claude, só com o contador `completo`, até 20 lotes de 500 por volta. Erro não segura o envio
+  do Claude; nuvem sem a função (PGRST202/42883) espera 1 h.
+- **Custo:** `custoOutro` em `registro/precos.ts`, preço público por milhão de tokens por prefixo do modelo (o mais
+  longo vence); modelo desconhecido usa o padrão do provedor. É custo equivalente, não cobrança.
+- **Nuvem (0073 e 0074):** tabela própria `uso_provedores`, sem conta (o Reveza não sabe qual conta desses
+  assistentes estava em uso), com `provedor` diferente de `claude`. `agente_relatar_uso_provedores` grava o valor
+  absoluto de cada hora, soma as chaves repetidas do lote e deixa de fora, sem derrubar o lote, linha do claude,
+  provedor estranho, número negativo e hora fora de 400 dias. `painel_uso(de, ate)` devolve o período do Claude e dos
+  outros numa resposta só (listas de valores na ordem de `colunas`, versão 1).
+- **Painel:** `LinhaUso.provedor` (ausente é claude). O Uso tem o filtro e o quadro por assistente; sessões e agentes
+  são só do Claude. O relatório por empresa e o uso por empresa leem `soClaude(linhas)`.
+
 ## 7. Nuvem: tabelas (todas com RLS ligado)
 
 | Tabela | Quem lê | Quem escreve |
@@ -734,6 +762,7 @@ pública (`Trocador.publico()`: ponte, `reveza status`, barra) troca essa leitur
 | `uso_janelas(conta_id, tipo, pct, reset_em, lido_em, fonte)` | membro | computador |
 | `uso_tokens(dia, hora, conta_id, computador_id, projeto, pasta, modelo, entrada, saida, cache_escrita, cache_leitura, usd, respostas, agentes)` | membro | computador |
 | `sessoes(id, computador_id, projeto, pasta, inicio, fim, agentes, usd, contas)` | membro | computador |
+| `uso_provedores(hora, computador_id, provedor, projeto, pasta, modelo, respostas, entrada, saida, cache_escrita, cache_leitura, usd)` (0.30.0) o uso do OpenAI e do Gemini, sem conta | membro | computador, pela função |
 | `empresas(id, nome, cor, transbordo, transbordo_contas, separar, pai, modo, herdar_transbordo)` (0.17.0; `separar` na 0.18.0; projeto, modo e transbordo herdado na 0.19.0) | membro | admin, pela função |
 | `conta_empresas(conta_id, empresa_id)` as empresas que cada conta atende; sem linha, a conta atende todas | membro | admin, pela função |
 | `pastas_empresa(id, tipo, padrao, empresa_id)` tipo `pasta` (caminho ou nome), `titulo` (agente do OpenBot) ou `secao` (pasta da barra do OpenBot, sempre com computador; 0.22.0) | membro | admin, pela função |
@@ -1312,6 +1341,14 @@ diário de leitura e escrita. O tamanho dos dados pesa pouco; o que pesa é a qu
   no mesmo banco ficam. Separada da `reveza-limpeza`: se uma falhar, a outra segue.
 - O "Tempo de atualização" de Troca, Ajustes (`intervalo_s`) é a frequência da busca de cada computador: 30 s pesa
   metade de 15 s.
+- O Uso lê o período por `painel_uso` (0.30.0), numa chamada só. Antes eram páginas de 1.000 linhas de `uso_tokens`,
+  uma depois da outra (90 dias: 32), e a regra de leitura rodava em cada linha, também nas puladas pelo OFFSET; uma
+  página acima dos 8 s do papel do painel derrubava a leitura inteira. A regra de membro de `uso_tokens`, `sessoes` e
+  `uso_provedores` agora roda uma vez por consulta (`(select public.rvz_eh_membro())`). Sem a função (nuvem de antes),
+  o painel volta às páginas, com ordem estável.
+- `useConsulta` (0.30.0): o filtro trocado não entrega os dados do filtro anterior (mostra carregando e, se a leitura
+  falhar, o erro com "Tentar de novo"); a releitura do mesmo filtro e a troca de idioma mantêm os dados até a nova
+  chegar.
 
 ## 10. Instalador (no padrão do Claquete)
 

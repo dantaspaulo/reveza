@@ -7,6 +7,46 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.30.0 · 18/12/2026
+
+O Uso do painel passa a somar os outros assistentes de programação além do Claude Code: o OpenAI pelo Codex e o Gemini
+pelo Antigravity, no total e separados por assistente. E trocar o período do Uso mostra os números novos sem precisar
+recarregar a página. Mudam a nuvem, o painel e o programa dos computadores.
+
+### O que muda
+
+- **Todos os assistentes no Uso.** Cada computador conta também o que o Codex e o Antigravity gastaram, lendo os
+  registros que eles já gravam no computador (`~/.codex` e `~/.gemini`; no Mac, também as contas desses assistentes
+  dentro do OpenBot). Nada é enviado além dos números por hora: tokens, respostas, modelo, projeto e pasta, como já vai
+  o do Claude.
+- **Total e separação.** O Uso ganhou o quadro "Por assistente", com os tokens, o custo equivalente e a parte de cada
+  um no período, e um filtro por assistente ao lado do período. Tocar num assistente do quadro filtra a tela inteira;
+  tocar de novo volta a todos. O gráfico por dia ganha uma linha para cada assistente, o ranking ganha a aba
+  "Assistente" e a planilha exportada ganha a coluna "assistente".
+- **Custo equivalente estimado.** O custo do OpenAI e do Gemini sai da tabela pública de preço por milhão de tokens de
+  cada modelo, como o do Claude. Quem usa por assinatura não paga esse valor: ele serve para comparar.
+- **Desde quando.** Na primeira volta, cada computador conta tudo o que ainda estiver nos registros desses assistentes
+  (até 400 dias). O que o assistente já apagou do computador não volta.
+- **O filtro que não atualizava.** Trocar o período (7, 30 ou 90 dias) às vezes mudava só o rótulo e deixava na tela os
+  números do período anterior, e só recarregar a página resolvia. A causa: a leitura de 90 dias era feita em 32 pedidos
+  seguidos à nuvem; quando um demorava demais, a leitura falhava calada e a tela seguia com os números velhos. Agora o
+  uso do período vem num pedido só, a tela mostra "carregando" até os números novos chegarem e, se a leitura falhar,
+  diz isso com o botão "Tentar de novo", em vez de mostrar números de outro período.
+- **A tabela de contas rola para o lado.** Com muitas contas, a tabela passava da tela: Semana, Projeto e o botão
+  "Usar agora" ficavam cortados, e a barra de rolar para o lado só aparecia no fim da lista. Agora a tabela vai até
+  a altura da tela e rola nos dois sentidos, com a barra sempre à vista e o cabeçalho parado em cima; a nota do
+  Estado quebra a linha em vez de alargar a coluna.
+- **O que segue só do Claude.** Sessões, agentes, contas, alertas, o resumo da semana e o relatório por empresa
+  continuam contando só o Claude Code, porque dependem da conta de cada hora, que os outros assistentes não informam. A
+  tela diz isso.
+
+### Quem precisa fazer alguma coisa
+
+- Ninguém. A nuvem, o painel e os computadores se atualizam sozinhos. As migrações 0073 e 0074 só acrescentam: a 0073
+  cria a tabela do uso dos outros assistentes e a 0074, as funções; nenhum dado do Claude muda.
+- Computador que ainda não atualizou segue mandando só o uso do Claude; o painel novo funciona com a nuvem de antes, e
+  o painel de antes, com a nuvem nova.
+
 ## 0.29.0 · 17/12/2026
 
 Depois de reiniciar, o Mac volta com o OpenBot ligado ao lançador do Reveza, sem ninguém precisar fechar e abrir à mão.

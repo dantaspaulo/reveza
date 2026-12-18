@@ -166,6 +166,11 @@ teste, o CHANGELOG ou a release.
   processo, tempo de Mac ligado, filhos fora do app, último evento do banco dele, tudo duas vezes); leitura que falha vale
   "não fecha"; nunca força; uma vez por boot pela marca `cedo-<boot>` criada com `O_EXCL`. Do ambiente do processo só sai
   sim ou não. A chave só aponta para um lançador da própria pessoa, sem gravação de grupo e outros.
+- **uso dos outros assistentes** (0.30.0): `agente/src/registro/outros.ts`, a 0073, a 0074 e `painel_uso`. Cada
+  resposta conta uma vez só (o maior total do Codex e o maior passo do Antigravity seguram a repetição, também com o
+  arquivo movido ou reescrito); o uso deles nunca entra na `uso_tokens` nem no que soma a cota das contas do Claude
+  (alertas, resumo, saída, uso estranho, relatório por empresa); a leitura do disco aguenta linha quebrada, arquivo
+  sumido e caminho do Windows; o painel com a nuvem de antes volta à leitura em páginas.
 
 ## Sempre precisa de gente (risco alto)
 - login e permissão, migração da nuvem, CI, instalador e o lançador das trilhas.
