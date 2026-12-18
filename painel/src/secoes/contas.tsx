@@ -281,8 +281,11 @@ export default function Contas() {
             </div>
           ) : null}
           <Card className="hidden py-0 lg:block">
-            <Table>
-              <TableHeader>
+            {/* Com muitas contas a tabela passa da altura da tela e a barra de rolar para o lado ficava lá no fim dela:
+                a caixa da tabela vai até a altura da tela, rola nos dois sentidos com a barra sempre à vista e o
+                cabeçalho fica parado em cima. */}
+            <Table containerClassName="rolagem-visivel max-h-[calc(100dvh-10rem)] overflow-auto">
+              <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card [&_th]:shadow-[inset_0_-1px_0_var(--color-border)]">
                 <TableRow>
                   <TableHead className="pl-4">{t("contas.colunas.conta")}</TableHead>
                   <TableHead>{t("contas.colunas.estado")}</TableHead>
@@ -301,8 +304,12 @@ export default function Contas() {
                       <InfoConta conta={c} estado={estado} agora={agora} />
                     </TableCell>
                     <TableCell>
-                      <SeloEstado estado={estadoConta(c, estado.config, agora)} />
-                      <NotaConta conta={c} estado={estado} agora={agora} projetos={emUsoPor(c)} />
+                      {/* a nota (o motivo do bloqueio) quebra a linha: numa linha só ela alargava a coluna e empurrava
+                          5 horas, Semana e Projeto para fora da tela */}
+                      <div className="max-w-60 whitespace-normal">
+                        <SeloEstado estado={estadoConta(c, estado.config, agora)} />
+                        <NotaConta conta={c} estado={estado} agora={agora} projetos={emUsoPor(c)} />
+                      </div>
                     </TableCell>
                     <TableCell>
                       <Janela conta={c} tipo="five_hour" estado={estado} agora={agora} />

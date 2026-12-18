@@ -269,3 +269,25 @@
     display: none !important;
   }
 }
+
+/* Barra de rolar sempre à vista (no Mac o Chrome e o Safari escondem a barra até a pessoa rolar): a tabela de contas
+   larga mostra que dá para ir para o lado. Só o ::-webkit-scrollbar: com scrollbar-width ou scrollbar-color o Chrome
+   volta à barra que some. */
+@utility rolagem-visivel {
+  &::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  &::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background-clip: padding-box;
+    background-color: color-mix(in oklab, var(--color-foreground) 30%, transparent);
+  }
+  &::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}

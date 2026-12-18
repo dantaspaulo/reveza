@@ -746,6 +746,28 @@ describe("Contas: a conta sem o modelo de um computador e a semana do Fable (rel
     expect(html).toContain("Não é cota a mais: o Fable também gasta a semana da conta")
   })
 
+  it("Contas: a tabela rola para o lado com a barra à vista, sem passar da altura da tela (pedido do Paulo, 18/12/2026)", async () => {
+    const { html, erros } = await desenharCom("contas")
+    expect(erros).toEqual([])
+    // a caixa vai até a altura da tela e rola nos dois sentidos: a barra de ir para o lado não fica lá no fim da lista
+    expect(html.match(/data-slot="table-container" class="[^"]*"/g)).toEqual([
+      'data-slot="table-container" class="relative w-full rolagem-visivel max-h-[calc(100dvh-10rem)] overflow-auto"',
+    ])
+    // o cabeçalho fica parado em cima enquanto a lista rola
+    expect(html).toMatch(/data-slot="table-header" class="[^"]*\[&amp;_th\]:sticky [^"]*\[&amp;_th\]:top-0/)
+    // a nota do Estado quebra a linha, em vez de alargar a coluna e empurrar as outras para fora: em toda linha
+    const linhas = html.match(/<tr data-slot="table-row"[^>]*id="conta-/g) ?? []
+    expect(linhas.length).toBeGreaterThan(0)
+    expect(html.match(/<td [^>]*><div class="max-w-60 whitespace-normal">/g)).toHaveLength(linhas.length)
+  })
+
+  it("as outras tabelas seguem como antes: só rolam para o lado", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server")
+    const { Table } = await import("@/components/ui/table")
+    const html = renderToStaticMarkup(<Table />)
+    expect(html).toContain('data-slot="table-container" class="relative w-full overflow-x-auto"')
+  })
+
   it("Visão geral: o cartão do computador mostra a semana do Fable da conta em uso", async () => {
     const { html, erros } = await desenharCom("visao")
     expect(erros).toEqual([])
