@@ -70,6 +70,44 @@ export function tokens(u: Usage): Tokens {
   return { ent: u.input_tokens ?? 0, sai: u.output_tokens ?? 0, c5: c5 ?? 0, c1h: c1h ?? 0, cl: u.cache_read_input_tokens ?? 0 };
 }
 
+// Os outros assistentes (0.30.0), em dólar por milhão: (entrada sem cache, leitura de cache, escrita de cache, saída).
+// Tabelas públicas da OpenAI (developers.openai.com/api/docs/pricing) e do Google (ai.google.dev/gemini-api/docs/pricing),
+// como em dezembro de 2026, no preço de contexto normal (o de contexto longo fica de fora: é estimativa, como a do
+// Claude). Modelo fora da tabela vale o padrão do provedor e sai como estimado.
+export const PRECOS_OUTROS: Record<string, Record<string, [number, number, number, number]>> = {
+  openai: {
+    "gpt-6.3-astra": [8.0, 0.4, 10.0, 40.0],
+    "gpt-6.2-sol": [2.0, 0.1, 2.5, 10.0],
+    "gpt-6.1-sol": [2.0, 0.1, 2.5, 10.0],
+    "gpt-6.1-terra": [1.0, 0.05, 1.25, 5.0],
+    "gpt-6-sol": [2.0, 0.2, 2.5, 10.0],
+    "gpt-6-luna": [0.1, 0.01, 0.125, 0.5],
+    "gpt-5.6-sol": [4.0, 0.4, 5.0, 20.0],
+    "gpt-5.6-terra": [2.0, 0.2, 2.5, 12.0],
+  },
+  gemini: {
+    "gemini-4-hydrogen": [1.5, 0.075, 0, 7.5],
+  },
+};
+const PADRAO_OUTROS: Record<string, string> = { openai: "gpt-6.2-sol", gemini: "gemini-4-hydrogen" };
+
+/** US$ equivalentes de uma resposta de outro provedor; tokens: entrada sem cache, leitura e escrita de cache, saída. */
+export function custoOutro(
+  provedor: string,
+  modelo: string | null | undefined,
+  t: { ent: number; cl: number; cw: number; sai: number },
+): { usd: number; estimado: boolean } {
+  const tabela = PRECOS_OUTROS[provedor] ?? {};
+  const m = (modelo ?? "").toLowerCase();
+  const nome = Object.keys(tabela)
+    .sort((a, b) => b.length - a.length)
+    .find((n) => m.startsWith(n));
+  const precos = tabela[nome ?? PADRAO_OUTROS[provedor] ?? ""] ?? [0, 0, 0, 0];
+  const [entrada, leitura, escrita, saida] = precos;
+  const usd = (t.ent * entrada + t.cl * leitura + t.cw * escrita + t.sai * saida) / 1_000_000;
+  return { usd, estimado: nome === undefined };
+}
+
 /** US$ equivalentes de uma resposta e se foi estimado (modelo fora da tabela usa o preço padrão). */
 export function custo(u: Usage, modelo: string | null | undefined): { usd: number; estimado: boolean } {
   const nome = familia(modelo);

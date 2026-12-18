@@ -48,6 +48,10 @@ export interface Caminhos {
   /** ~/.claude.json, com o oauthAccount da conta em uso */
   claudeJson: string;
   projetos: string;
+  /** O Codex da OpenAI (0.30.0): $CODEX_HOME ou ~/.codex, com as sessões em sessions/ e archived_sessions/. */
+  codex: string;
+  /** ~/.gemini (0.30.0): as conversas do Antigravity ficam em <pasta>/brain/ dentro dela. */
+  gemini: string;
 }
 
 export function caminhos(home = os.homedir(), env: NodeJS.ProcessEnv = process.env): Caminhos {
@@ -72,6 +76,8 @@ export function caminhos(home = os.homedir(), env: NodeJS.ProcessEnv = process.e
     principalDir,
     claudeJson: path.join(home, ".claude.json"),
     projetos: path.join(principalDir, "projects"),
+    codex: env.CODEX_HOME || path.join(home, ".codex"),
+    gemini: path.join(home, ".gemini"),
   };
 }
 

@@ -39,6 +39,7 @@ import { ErroNuvem, TIPOS_EVENTO_NUVEM, type Atribuicao, type ComandoNuvem, type
 import { PosseCofre } from "./posse.js";
 import { chaveDaPonte, criarPonte, type ConsultaAtiva, type Resposta } from "./ponte.js";
 import { Contador } from "./registro/contador.js";
+import { ContadorOutros, locaisOutros } from "./registro/outros.js";
 import { Pastas, pastaNaNuvem, relativaAPessoal } from "./registro/pasta.js";
 import { ERRO_LOGIN_MORTO, rotinaValida, Trocador } from "./troca.js";
 import { isoParaEpoch, epochParaIso, type Relogio } from "./util/tempo.js";
@@ -222,6 +223,10 @@ export class Agente {
   /** O segundo Trocador, o do agy (v2): mesmo estado, ativa e relógios próprios (estado.ts), peças dele. */
   trocadorAgy: Trocador;
   contador: Contador;
+  /** O uso da OpenAI (Codex) e do Gemini (Antigravity) deste computador (0.30.0). */
+  outros: ContadorOutros;
+  /** Até quando não mandar o uso dos outros: a nuvem de antes da 0074 não tem a função (segundos). */
+  private semOutrosAte = 0;
   logins: Logins;
   /** Os logins do agy pelo painel (v4, logins-agy.ts): um por vez, com a foto/restauração do token ativo. */
   loginsAgy: LoginsAgy;
@@ -415,6 +420,7 @@ export class Agente {
       return this.pastasDosAgentes;
     });
     this.contador = new Contador(d.c.registro, d.c.projetos, (ts, sessao) => this.trocador.contaEm(ts, sessao), () => d.relogio.agora(), this.pastas);
+    this.outros = new ContadorOutros(d.c.registro, locaisOutros(d.c, d.sistema), () => d.relogio.agora(), this.pastas);
     this.logins = new Logins(this.trocador, this.cred, d.cli, d.relogio, (login, id) => this.loginTerminou(login, id));
     // Os logins do agy pelo painel (v4): as peças dele (as mesmas da posseAgy, que são sem estado), o caminho
     // de importação de um token só e o término espelhando o do Claude. Enquanto um login destes está aberto,
@@ -1989,6 +1995,11 @@ export class Agente {
     } catch (e) {
       this.d.log.erro(`registro de uso: ${(e as Error).message}`);
     }
+    try {
+      this.outros.salvar();
+    } catch (e) {
+      this.d.log.erro(`registro de uso (outros provedores): ${(e as Error).message}`);
+    }
     this.parar();
   }
 
@@ -3438,6 +3449,7 @@ export class Agente {
     this.emRegistro = true;
     try {
       await this.contador.varrer(orcamentoMs);
+      await this.varrerOutros(orcamentoMs);
       const nuvem = this.d.nuvem;
       if (!nuvem || this.online === false) return;
       const contaNuvem = (id: string) => this.estado.contas[id]?.contaId ?? null;
@@ -3451,12 +3463,48 @@ export class Agente {
         this.contador.confirmarEnvio(lote.chaves, lote.ids);
       }
       this.contador.salvarNoRitmo();
+      await this.relatarOutros(nuvem);
       await this.relatarAgentes(nuvem);
       await this.relatarSecoes(nuvem);
     } catch (e) {
       this.d.log.erro(`registro de uso: ${(e as Error).message}`);
     } finally {
       this.emRegistro = false;
+    }
+  }
+
+  /** Lê as sessões do Codex e do Antigravity (0.30.0). Um erro aqui não segura o registro do Claude. */
+  private async varrerOutros(orcamentoMs: number): Promise<void> {
+    try {
+      await this.outros.varrer(orcamentoMs);
+    } catch (e) {
+      this.d.log.erro(`registro de uso (outros provedores): ${(e as Error).message}`);
+    }
+  }
+
+  /**
+   * Manda o uso dos outros assistentes (0.30.0), como o do Claude: só depois da primeira volta inteira e com o valor
+   * inteiro de cada hora. A nuvem de antes da 0074 não tem a função: o pendente fica guardado e o agente tenta de novo
+   * em 1 h, sem erro no registro. Falha aqui não segura o resto do registro.
+   */
+  private async relatarOutros(nuvem: Nuvem): Promise<void> {
+    if (!this.outros.completo || this.d.relogio.agora() < this.semOutrosAte) return;
+    try {
+      for (let i = 0; i < 20; i++) {
+        const lote = this.outros.paraNuvem();
+        if (!lote.linhas.length) break;
+        const r = await nuvem.relatarUsoProvedores(lote.linhas);
+        if (!r.ok) break;
+        this.outros.confirmarEnvio(lote.chaves);
+      }
+      this.outros.salvarNoRitmo();
+    } catch (e) {
+      if (e instanceof ErroNuvem && (e.codigo === "PGRST202" || e.codigo === "42883")) {
+        this.semOutrosAte = this.d.relogio.agora() + 3600;
+        this.d.log.info("uso dos outros provedores: a nuvem ainda não tem a função; tento de novo em 1 h");
+        return;
+      }
+      this.d.log.erro(`registro de uso (outros provedores): ${(e as Error).message}`);
     }
   }
 

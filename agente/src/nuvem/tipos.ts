@@ -178,6 +178,21 @@ export interface LinhaTokens {
   agentes: number;
 }
 
+/** Uma hora de uso de outro assistente (nuvem 0073): sem conta, com o provedor ("openai", "gemini"). */
+export interface LinhaUsoProvedor {
+  hora: string;
+  provedor: string;
+  projeto: string;
+  pasta: string;
+  modelo: string;
+  respostas: number;
+  entrada: number;
+  saida: number;
+  cache_escrita: number;
+  cache_leitura: number;
+  usd: number;
+}
+
 export interface SessaoNuvem {
   id: string;
   projeto: string;
@@ -254,6 +269,8 @@ export interface Nuvem {
   ): Promise<{ ok: boolean; conta_id: string | null; versao: number | null; erro: string | null }>;
   relatarUso(janelas: JanelaNuvem[], historico: PontoNuvem[]): Promise<{ ok: boolean }>;
   relatarTokens(linhas: LinhaTokens[], sessoes: SessaoNuvem[]): Promise<{ ok: boolean }>;
+  /** O uso da OpenAI e do Gemini (0.30.0, nuvem 0074). A nuvem de antes não tem a função: PGRST202/42883. */
+  relatarUsoProvedores(linhas: LinhaUsoProvedor[]): Promise<{ ok: boolean }>;
   /** Os agentes do OpenBot deste computador (0.17.0): o painel liga a pasta de cada um a uma empresa pelo título. */
   relatarAgentes(lista: AgenteNuvem[]): Promise<{ ok: boolean }>;
   /** As pastas da barra do OpenBot deste computador (0.22.0): a lista inteira troca a que a nuvem tinha. */

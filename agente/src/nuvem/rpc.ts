@@ -17,6 +17,7 @@ import {
   type CofreNuvem,
   type JanelaNuvem,
   type LinhaTokens,
+  type LinhaUsoProvedor,
   type MotivoPosse,
   type Nuvem,
   type PontoNuvem,
@@ -224,6 +225,11 @@ export class NuvemRpc implements Nuvem {
 
   async relatarTokens(linhas: LinhaTokens[], sessoes: SessaoNuvem[]) {
     const r = await this.chamar("agente_relatar_tokens", { p_linhas: linhas, p_sessoes: sessoes });
+    return { ok: r.ok === true };
+  }
+
+  async relatarUsoProvedores(linhas: LinhaUsoProvedor[]) {
+    const r = await this.chamar("agente_relatar_uso_provedores", { p_linhas: linhas });
     return { ok: r.ok === true };
   }
 

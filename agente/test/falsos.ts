@@ -25,6 +25,7 @@ import type {
   EnvelopeChave,
   JanelaNuvem,
   LinhaTokens,
+  LinhaUsoProvedor,
   MotivoPosse,
   MotivoRecusa,
   Nuvem,
@@ -298,6 +299,9 @@ export class BancoFalso {
   eventos: { tipo: string; texto: string; dados: unknown; pc: string }[] = [];
   janelas: (JanelaNuvem & { pc: string })[] = [];
   tokens = new Map<string, LinhaTokens>();
+  /** O uso dos outros assistentes (0.30.0); `semUsoProvedores`: nuvem antes da 0074, sem a função. */
+  usoProvedores = new Map<string, LinhaUsoProvedor>();
+  semUsoProvedores = false;
   sessoes = new Map<string, SessaoNuvem>();
   agentesOpenBot = new Map<string, AgenteNuvem>();
   /** As pastas da barra do OpenBot de cada computador (0.22.0); `semSecoes`: nuvem antes da 0050, sem a função. */
@@ -660,6 +664,13 @@ export class NuvemFalsa implements Nuvem {
     this.registrarChamada("relatarTokens", linhas.length, sessoes.length);
     for (const l of linhas) this.banco.tokens.set(`${l.hora}|${l.conta_id}|${this.pc}|${l.projeto}|${l.pasta}|${l.modelo}`, l);
     for (const s of sessoes) this.banco.sessoes.set(s.id, s);
+    return { ok: true };
+  }
+
+  async relatarUsoProvedores(linhas: LinhaUsoProvedor[]) {
+    this.registrarChamada("relatarUsoProvedores", linhas.length);
+    if (this.banco.semUsoProvedores) throw new ErroNuvem("Could not find the function public.agente_relatar_uso_provedores", false, "PGRST202");
+    for (const l of linhas) this.banco.usoProvedores.set(`${l.hora}|${this.pc}|${l.provedor}|${l.projeto}|${l.pasta}|${l.modelo}`, l);
     return { ok: true };
   }
 
