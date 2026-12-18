@@ -1,4 +1,5 @@
-// Uso: números do período (com o custo também em real), leituras do período, barras por dia e por conta (adaptadas do
+// Uso: números do período (com o custo também em real), o uso de cada assistente (0.30.0: Claude, OpenAI e Gemini, com
+// o filtro por assistente), leituras do período, barras por dia e por conta (adaptadas do
 // "chart-bar-stacked" e do "chart-bar-interactive" dos gráficos do shadcn/ui), ranking, sessões e agentes por dia, mapa
 // de calor 7x24, previsão de esgotar, sessões mais caras, a planilha CSV e o cartão de conquista para os stories.
 
@@ -14,6 +15,7 @@ import {
   FolderIcon,
   InfoIcon,
   RepeatIcon,
+  TriangleAlertIcon,
   TrendingDownIcon,
   TrendingUpIcon,
   type LucideIcon,
@@ -35,7 +37,7 @@ import { GastoAToa } from "@/secoes/gasto-a-toa"
 import { UsoPorEmpresa } from "@/secoes/uso-empresas"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useAgora, useConsulta, useDados, useEstado } from "@/dados/contexto"
+import { mensagemErro, useAgora, useConsulta, useDados, useEstado } from "@/dados/contexto"
 import { cheia, p5, p7, provedorDaConta } from "@/dados/derivados"
 import type { Instantaneo, LinhaUso, SessaoUso } from "@/dados/tipos"
 import { useT } from "@/i18n"
@@ -55,14 +57,31 @@ import {
   fmtUsd,
 } from "@/lib/formato"
 import { leituras, type Leitura } from "@/lib/leituras"
-import { diasEntre, mapaCalor, porDia, ranking, sessoesPorDia, totais, type Dimensao, type Metrica } from "@/lib/uso"
+import {
+  PROVEDORES,
+  comProvedor,
+  diasEntre,
+  mapaCalor,
+  nomeProvedor,
+  porDia,
+  porProvedor,
+  provedorDa,
+  ranking,
+  sessoesPorDia,
+  totais,
+  type Dimensao,
+  type FiltroProvedor,
+  type Metrica,
+} from "@/lib/uso"
 import { cn } from "@/lib/utils"
 import { usePrevisoes } from "./visao-geral"
 
 const PERIODOS = ["7", "30", "90"] as const
+/** As cores dos outros assistentes no gráfico por dia (as contas do Claude usam as cores dos workspaces). */
+const COR_PROVEDOR: Record<string, string> = { openai: "oklch(0.62 0.13 165)", gemini: "oklch(0.6 0.17 265)" }
 
 export default function Uso() {
-  const { t, idioma } = useT()
+  const { t, tx, idioma } = useT()
   const estado = useEstado()
   const { fonte } = useDados()
   const agora = useAgora(60_000)
@@ -70,6 +89,8 @@ export default function Uso() {
   const cotacao = useCotacaoDolar(idioma === "pt-BR", fonte.demo ? COTACAO_DEMO : undefined)
   const [periodo, setPeriodo] = React.useState<(typeof PERIODOS)[number]>("30")
   const [metrica, setMetrica] = React.useState<Metrica>("usd")
+  // 0.30.0: o filtro por assistente é feito aqui, sobre o que já foi lido (trocar não lê a nuvem de novo)
+  const [provedor, setProvedor] = React.useState<FiltroProvedor>("todos")
 
   const [hoje] = React.useState(() => {
     const d = new Date()
@@ -96,6 +117,28 @@ export default function Uso() {
   )
   const historico = useConsulta((f) => f.historico(new Date(Date.now() - 24 * 3_600_000)), [])
   const dias = React.useMemo(() => diasEntre(intervalo.de, agora), [intervalo, agora])
+  const usoVisto = React.useMemo(() => (uso.dados ? comProvedor(uso.dados, provedor) : null), [uso.dados, provedor])
+  const anteriorVisto = React.useMemo(
+    () => (anterior.dados ? comProvedor(anterior.dados, provedor) : null),
+    [anterior.dados, provedor]
+  )
+  // as sessões são só do Claude: com outro assistente no filtro, não há sessão
+  const sessoesVistas = React.useMemo(
+    () => (provedor === "todos" || provedor === "claude" ? sessoes.dados : sessoes.dados ? [] : null),
+    [sessoes.dados, provedor]
+  )
+  // os assistentes do filtro: os conhecidos e qualquer outro que a nuvem mandar
+  const provedores = React.useMemo(() => {
+    const lista: string[] = [...PROVEDORES]
+    for (const l of uso.dados ?? []) if (!lista.includes(provedorDa(l))) lista.push(provedorDa(l))
+    return lista
+  }, [uso.dados])
+  const falha = uso.erro ?? sessoes.erro
+  const tentarDeNovo = () => {
+    uso.recarregar()
+    sessoes.recarregar()
+    anterior.recarregar()
+  }
 
   const formatar = React.useCallback(
     (v: number) =>
@@ -108,22 +151,22 @@ export default function Uso() {
   )
 
   const numeros = React.useMemo(() => {
-    if (!uso.dados || !sessoes.dados) return null
-    const tot = totais(uso.dados)
+    if (!usoVisto || !sessoesVistas) return null
+    const tot = totais(usoVisto)
     return {
       tokens: tot.tokens,
       usd: tot.usd,
       respostas: tot.respostas,
-      agentes: agentesDoPeriodo(uso.dados, sessoes.dados, intervalo.de),
-      sessoes: sessoes.dados.length,
+      agentes: agentesDoPeriodo(usoVisto, sessoesVistas, intervalo.de),
+      sessoes: sessoesVistas.length,
     }
-  }, [uso.dados, sessoes.dados, intervalo.de])
+  }, [usoVisto, sessoesVistas, intervalo.de])
 
   const exportar = () => {
-    if (!uso.dados) return
+    if (!usoVisto) return
     const nomeConta = (id: string | null) => estado.contas.find((c) => c.id === id)?.email ?? ""
     const nomePc = (id: string) => estado.computadores.find((c) => c.id === id)?.nome ?? id
-    const linhas = uso.dados.map((l) => [
+    const linhas = usoVisto.map((l) => [
       l.hora,
       nomeConta(l.contaId),
       nomePc(l.computadorId),
@@ -136,6 +179,7 @@ export default function Uso() {
       l.cacheLeitura,
       l.usd,
       l.agentes,
+      provedorDa(l),
     ])
     const nome = t("uso.csv.nome", { de: chaveDia(intervalo.de), ate: chaveDia(agora) })
     baixarArquivo(nome, paraCsv(t("uso.csv.colunas").split(","), linhas))
@@ -154,9 +198,9 @@ export default function Uso() {
             de={intervalo.de}
             ate={agora}
             cotacao={cotacao}
-            disabled={!uso.dados?.length}
+            disabled={!usoVisto?.length}
           />
-          <Button variant="outline" onClick={exportar} disabled={!uso.dados?.length}>
+          <Button variant="outline" onClick={exportar} disabled={!usoVisto?.length}>
             <DownloadIcon />
             {t("comum.exportar")}
           </Button>
@@ -196,21 +240,50 @@ export default function Uso() {
             ))}
           </ToggleGroup>
         </div>
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-muted-foreground">{t("uso.provedor")}</span>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            size="sm"
+            value={provedor}
+            onValueChange={(v) => v && setProvedor(v)}
+          >
+            {["todos", ...provedores].map((p) => (
+              <ToggleGroupItem key={p} value={p}>
+                {p === "todos" ? t("uso.provedores.todos") : nomeProvedor(p)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
       </div>
 
-      {estado.contas.some((c) => provedorDaConta(c) === "agy") ? (
-        <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-          <InfoIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
-          <span>{t("uso.soClaude")}</span>
-        </p>
+      <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+        <InfoIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
+        <span>{t("uso.fontes")}</span>
+      </p>
+
+      {falha ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm"
+        >
+          <TriangleAlertIcon className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+          <span className="min-w-0 flex-1">{t("uso.erroLeitura", { erro: mensagemErro(falha, t, tx) })}</span>
+          <Button size="sm" variant="outline" onClick={tentarDeNovo}>
+            {t("app.tentarDeNovo")}
+          </Button>
+        </div>
       ) : null}
 
-      <Numeros uso={uso.dados} sessoes={sessoes.dados} dias={dias.length} de={intervalo.de} cotacao={cotacao} />
+      <Numeros uso={usoVisto} sessoes={sessoesVistas} dias={dias.length} de={intervalo.de} cotacao={cotacao} />
+
+      <PorProvedor uso={uso.dados} escolhido={provedor} escolher={setProvedor} />
 
       <Leituras
-        uso={uso.dados}
-        sessoes={sessoes.dados}
-        anterior={anterior.dados}
+        uso={usoVisto}
+        sessoes={sessoesVistas}
+        anterior={anteriorVisto}
         de={intervalo.de}
         agora={agora}
         diasPeriodo={Number(periodo)}
@@ -219,15 +292,15 @@ export default function Uso() {
 
       <GastoAToa estado={estado} sessoes={sessoes.dados} agora={agora} cotacao={cotacao} />
 
-      <GraficoPorDia estado={estado} uso={uso.dados} dias={dias} metrica={metrica} formatar={formatar} />
+      <GraficoPorDia estado={estado} uso={usoVisto} dias={dias} metrica={metrica} formatar={formatar} />
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Ranking estado={estado} uso={uso.dados} metrica={metrica} formatar={formatar} />
-        <SessoesPorDia sessoes={sessoes.dados} uso={uso.dados} dias={dias} />
+        <Ranking estado={estado} uso={usoVisto} metrica={metrica} formatar={formatar} />
+        <SessoesPorDia sessoes={sessoesVistas} uso={usoVisto} dias={dias} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <MapaCalor uso={uso.dados} metrica={metrica} formatar={formatar} />
+        <MapaCalor uso={usoVisto} metrica={metrica} formatar={formatar} />
         <PrevisaoEsgotar estado={estado} historico={historico.dados} agora={agora} />
       </div>
 
@@ -301,7 +374,9 @@ function Numeros({
               </TooltipContent>
             </Tooltip>
           </CardDescription>
-          <CardTitle className="text-2xl font-semibold tabular-nums">{fmtUsd(tot.usd, idioma, 0)}</CardTitle>
+          <CardTitle className="text-2xl font-semibold tabular-nums" data-kpi="usd">
+            {fmtUsd(tot.usd, idioma, 0)}
+          </CardTitle>
           {cotacao ? (
             <p className="text-sm text-muted-foreground tabular-nums">
               {t("uso.kpi.emReal", { valor: fmtBrl(tot.usd * cotacao.valor, idioma) })}
@@ -317,7 +392,9 @@ function Numeros({
       <Card className="col-span-2 gap-2 md:col-span-1">
         <CardHeader>
           <CardDescription>{t("uso.kpi.tokens")}</CardDescription>
-          <CardTitle className="text-2xl font-semibold tabular-nums">{fmtTokens(tot.tokens, idioma)}</CardTitle>
+          <CardTitle className="text-2xl font-semibold tabular-nums" data-kpi="tokens">
+            {fmtTokens(tot.tokens, idioma)}
+          </CardTitle>
         </CardHeader>
         <CardFooter className="text-xs text-muted-foreground">
           {t("uso.kpi.tokensDetalhe", {
@@ -350,6 +427,82 @@ function Numeros({
         </Card>
       ))}
     </div>
+  )
+}
+
+/**
+ * O uso de cada assistente no período (0.30.0), sempre com todos (o filtro não esconde os outros daqui): tokens, custo
+ * equivalente e a parte de cada um. Tocar num assistente filtra a tela; tocar de novo volta a "Todos".
+ */
+function PorProvedor({
+  uso,
+  escolhido,
+  escolher,
+}: {
+  uso: LinhaUso[] | null
+  escolhido: FiltroProvedor
+  escolher: (p: FiltroProvedor) => void
+}) {
+  const { t, idioma } = useT()
+  const lista = React.useMemo(() => (uso ? porProvedor(uso) : null), [uso])
+  const maior = lista ? Math.max(...lista.map((x) => x.totais.tokens), 0) : 0
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("uso.provedores.titulo")}</CardTitle>
+        <CardDescription>{t("uso.provedores.descricao")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {!lista ? (
+          <Skeleton className="h-24 w-full" />
+        ) : (
+          <ul className="grid gap-3 md:grid-cols-3">
+            {lista.map(({ provedor, totais: tot, fatiaTokens }) => {
+              const ativo = escolhido === provedor
+              return (
+                <li key={provedor} data-provedor={provedor}>
+                  <button
+                    type="button"
+                    aria-pressed={ativo}
+                    onClick={() => escolher(ativo ? "todos" : provedor)}
+                    className={cn(
+                      "flex w-full flex-col gap-1.5 rounded-lg border p-3 text-left transition-colors hover:bg-muted/50",
+                      ativo && "border-primary bg-muted/40"
+                    )}
+                  >
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className="font-medium">{nomeProvedor(provedor)}</span>
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {tot.respostas
+                          ? t("uso.provedores.fatia", { pct: fmtPct(fatiaTokens * 100, idioma) })
+                          : t("uso.provedores.semUso")}
+                      </span>
+                    </span>
+                    <span className="flex items-baseline justify-between gap-2 tabular-nums">
+                      <span className="text-lg font-semibold" data-tokens>
+                        {fmtTokens(tot.tokens, idioma)}
+                      </span>
+                      <span className="text-sm text-muted-foreground" data-usd>
+                        {fmtUsd(tot.usd, idioma, tot.usd >= 100 ? 0 : 2)}
+                      </span>
+                    </span>
+                    <span className="h-1.5 overflow-hidden rounded-full bg-muted">
+                      <span
+                        className="block h-full rounded-full"
+                        style={{
+                          width: `${maior ? (tot.tokens / maior) * 100 : 0}%`,
+                          background: COR_PROVEDOR[provedor] ?? "var(--calor)",
+                        }}
+                      />
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
   )
 }
 
@@ -479,7 +632,15 @@ function GraficoPorDia({
       // as contas do mesmo workspace na mesma cor, cada uma num tom
       config[chave] = { label: c.email, color: corConta(c.cor, c.tom) }
     }
-    if ([...mapa.values()].includes("outras") || uso.some((l) => !l.contaId)) {
+    // 0.30.0: os outros assistentes (sem conta do Reveza) numa série cada, com o nome deles
+    for (const p of new Set(uso.map(provedorDa))) {
+      if (p === "claude") continue
+      const chave = `p${series.length}`
+      chaves.set(`provedor:${p}`, chave)
+      series.push({ chave, contaId: `provedor:${p}` })
+      config[chave] = { label: nomeProvedor(p), color: COR_PROVEDOR[p] ?? COR_OUTRAS }
+    }
+    if ([...mapa.values()].includes("outras") || uso.some((l) => !l.contaId && provedorDa(l) === "claude")) {
       series.push({ chave: "outras", contaId: "outras" })
       config.outras = { label: t("comum.outras"), color: COR_OUTRAS }
     }
@@ -588,6 +749,9 @@ function Ranking({
     if (dimensao === "conta") return estado.contas.find((c) => c.id === g)
     if (dimensao === "computador") return estado.computadores.find((c) => c.id === g)?.nome ?? g
     if (dimensao === "projeto" && g === "sem_projeto") return t("comum.semProjeto")
+    if (dimensao === "provedor") return nomeProvedor(g)
+    // a linha de outro assistente não tem conta do Reveza: aparece com o nome dele
+    if (g.startsWith("provedor:")) return nomeProvedor(g.slice("provedor:".length))
     return g
   }
   return (
@@ -597,7 +761,7 @@ function Ranking({
         <CardAction className="col-span-full col-start-1 row-start-2 mt-2 justify-self-stretch sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:mt-0">
           <Tabs value={dimensao} onValueChange={(v) => setDimensao(v as Dimensao)}>
             <TabsList className="w-full sm:w-auto">
-              {(["conta", "modelo", "projeto", "computador"] as const).map((d) => (
+              {(["conta", "provedor", "modelo", "projeto", "computador"] as const).map((d) => (
                 <TabsTrigger key={d} value={d} className="text-xs">
                   {t(`uso.ranking.dimensoes.${d}`)}
                 </TabsTrigger>

@@ -18,6 +18,7 @@ import { baixarArquivo } from "@/lib/csv"
 import { COTACAO_DEMO } from "@/lib/cotacao"
 import { fmtBrl, fmtUsd } from "@/lib/formato"
 import { intervaloDoMes, mesesRecentes } from "@/lib/relatorio"
+import { soClaude } from "@/lib/uso"
 import { UsoPorEmpresa } from "./uso-empresas"
 
 vi.mock("@/lib/csv", async (original) => ({
@@ -156,7 +157,8 @@ describe("Relatório do mês (0.23.0)", () => {
     expect(texto).toContain("Consultoria")
     expect(texto).toContain("mês em andamento")
     const intervalo = intervaloDoMes(mes, new Date())!
-    const doMes = fonte.dados.uso.filter((l) => Date.parse(l.hora) >= intervalo.de.getTime() && Date.parse(l.hora) < intervalo.ate.getTime())
+    // 0.30.0: o relatório por empresa é só do Claude (OpenAI e Gemini não têm conta para dizer de qual empresa são)
+    const doMes = soClaude(fonte.dados.uso).filter((l) => Date.parse(l.hora) >= intervalo.de.getTime() && Date.parse(l.hora) < intervalo.ate.getTime())
     expect(doMes.length).toBeGreaterThan(0)
     expect(texto).toContain(fmtUsd(doMes.reduce((s, l) => s + l.usd, 0), "pt-BR"))
   })
@@ -284,7 +286,7 @@ describe("Relatório do mês (0.23.0)", () => {
     const { fonte } = await montar()
     await abrir()
     const intervalo = intervaloDoMes(mesesRecentes(new Date(), 1)[0], new Date())!
-    const total = fonte.dados.uso
+    const total = soClaude(fonte.dados.uso)
       .filter((l) => Date.parse(l.hora) >= intervalo.de.getTime() && Date.parse(l.hora) < intervalo.ate.getTime())
       .reduce((s, l) => s + l.usd, 0)
     const texto = relatorio().textContent ?? ""

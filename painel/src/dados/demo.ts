@@ -367,11 +367,47 @@ export function gerarDemo(agora: Date, semente = 7, versao = versaoDemo()): Dado
     }
   }
 
+  // ── uso dos outros assistentes (0.30.0): OpenAI e Gemini, sem conta ─────
+  // Conta fixa, sem o sorteio: o resto da demonstração (sessões, eventos) segue igual ao de antes da 0.30.0.
+  for (let dia = 0; dia < 30; dia++) {
+    for (const [provedor, modelo, horaDoDia, cadaDias, entradaH, cacheH, saidaH, precos] of [
+      ["openai", "gpt-6.2-sol", 10, 1, 40_000, 900_000, 9_000, [2, 0.1, 10]],
+      ["gemini", "gemini-4-hydrogen-high", 15, 2, 60_000, 400_000, 7_000, [1.5, 0.075, 7.5]],
+    ] as const) {
+      if (dia % cadaDias !== 0) continue
+      const hora = new Date(horaAtual.getTime() - (dia * 24 + ((horaAtual.getHours() - horaDoDia + 24) % 24)) * H)
+      if (hora.getTime() > horaAtual.getTime()) continue
+      const fator = 1 + ((dia * 7) % 5) / 4
+      const entrada = Math.round(entradaH * fator)
+      const cacheLeitura = Math.round(cacheH * fator)
+      const saida = Math.round(saidaH * fator)
+      const usd = (entrada * precos[0] + cacheLeitura * precos[1] + saida * precos[2]) / 1e6
+      uso.push({
+        hora: hora.toISOString(),
+        contaId: null,
+        computadorId: "pc-notebook",
+        projeto: "loja-online",
+        pasta: "~/code/loja-online",
+        modelo,
+        respostas: Math.round(12 * fator),
+        entrada,
+        saida,
+        cacheEscrita: 0,
+        cacheLeitura,
+        usd: Math.round(usd * 10000) / 10000,
+        agentes: 0,
+        provedor,
+      })
+    }
+  }
+
   // ── sessões: horas seguidas do mesmo computador e projeto ───────────────
   const sessoes: SessaoUso[] = []
   const chaveGrupo = (l: LinhaUso) => `${l.computadorId}|${l.projeto}`
   const porGrupo = new Map<string, LinhaUso[]>()
   for (const l of uso) {
+    // as sessões são só do Claude (a tabela sessoes da nuvem)
+    if (l.provedor && l.provedor !== "claude") continue
     const g = porGrupo.get(chaveGrupo(l)) ?? []
     g.push(l)
     porGrupo.set(chaveGrupo(l), g)
@@ -1107,6 +1143,8 @@ export class FonteDemo implements Fonte {
     const ultima = new Map<string, string | null>()
     const r: TrocaUso[] = []
     for (const l of [...this.d.uso].sort((x, y) => x.hora.localeCompare(y.hora))) {
+      // o uso dos outros assistentes não tem conta do Reveza: não é troca
+      if (l.provedor && l.provedor !== "claude") continue
       const antes = ultima.get(l.computadorId)
       ultima.set(l.computadorId, l.contaId)
       if (antes === undefined || antes === l.contaId || !l.contaId) continue

@@ -28,6 +28,7 @@ import {
   type LinhaRelatorio,
   type ProvaSeparacao,
 } from "@/lib/relatorio"
+import { soClaude } from "@/lib/uso"
 
 /** Quantas linhas da auditoria a tela lê (as mais novas primeiro). */
 const LIMITE_AUDITORIA = 1000
@@ -105,7 +106,8 @@ function Conteudo({ dados }: { dados: DadosEmpresas }) {
   const ate = intervalo?.ate ?? agora
   // cada leitura volta marcada com o mês: na releitura de 5 em 5 minutos o mesmo mês segue na tela (sem piscar), e na
   // troca de mês o anterior nunca aparece com o nome do novo
-  const uso = useConsulta((f) => f.uso({ de, ate }).then((linhas) => ({ mes, linhas })), [de, ate])
+  // só o Claude (0.30.0), como o uso por empresa: o relatório conta conta, sessão e troca do Reveza
+  const uso = useConsulta((f) => f.uso({ de, ate }).then((linhas) => ({ mes, linhas: soClaude(linhas) })), [de, ate])
   const sessoes = useConsulta((f) => f.sessoes({ de, ate }).then((lista) => ({ mes, lista })), [de, ate])
   // a auditoria é só para administrador (no banco também): quem não é nem pede, e a prova sai sem o selo
   const auditoria = useConsulta(

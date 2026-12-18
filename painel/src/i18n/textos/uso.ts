@@ -5,8 +5,19 @@ export default secao({
     uso: {
       descricao:
         "Custo equivalente, tokens, sessões e agentes, por conta, modelo, projeto e computador. Vem das transcrições de cada computador, agregado por hora.",
-      soClaude:
-        "Estes números são só das contas do assistente: eles vêm das transcrições dele em cada computador. As contas do AGY não entram aqui — o consumo delas (as janelas de 5 horas e da semana) está na tela Contas.",
+      fontes:
+        "Soma o Claude, a OpenAI (pelo Codex) e o Gemini (pelo Antigravity), lidos das conversas de cada computador com o agente 0.30.0 ou mais novo. Sessões e agentes são só do Claude. O consumo das contas do AGY (as janelas de 5 horas e da semana) segue na tela Contas.",
+      soClaudeEmpresas:
+        "Os números por empresa e o relatório do mês contam só o Claude, que tem conta e sessão no Reveza.",
+      provedor: "Assistente",
+      provedores: {
+        todos: "Todos",
+        titulo: "Por assistente",
+        descricao: "Tokens e custo equivalente de cada assistente no período. Toque num deles para ver só ele na tela.",
+        fatia: "{pct} dos tokens",
+        semUso: "sem uso no período",
+      },
+      erroLeitura: "Não deu para ler o uso deste período: {erro}",
       periodo: "Período",
       dias: "{n} dias",
       metrica: "Medida",
@@ -104,7 +115,7 @@ export default secao({
       },
       ranking: {
         titulo: "Ranking",
-        dimensoes: { conta: "Conta", modelo: "Modelo", projeto: "Projeto", computador: "Computador" },
+        dimensoes: { conta: "Conta", modelo: "Modelo", projeto: "Projeto", computador: "Computador", provedor: "Assistente" },
         nenhum: "Sem uso no período.",
       },
       sessoesDia: {
@@ -147,7 +158,7 @@ export default secao({
       },
       csv: {
         nome: "reveza-uso-{de}-a-{ate}.csv",
-        colunas: "hora,conta,computador,projeto,modelo,respostas,entrada,saida,cache_escrita,cache_leitura,usd,agentes",
+        colunas: "hora,conta,computador,projeto,modelo,respostas,entrada,saida,cache_escrita,cache_leitura,usd,agentes,assistente",
         pronto: "Planilha baixada ({n} linhas)",
       },
     },
@@ -156,8 +167,19 @@ export default secao({
     uso: {
       descricao:
         "Equivalent cost, tokens, sessions and agents, by account, model, project and computer. It comes from each computer's transcripts, aggregated by hour.",
-      soClaude:
-        "These numbers cover the assistant's accounts only: they come from its transcripts on each computer. AGY accounts are not included here — their usage (the 5-hour and weekly windows) is on the Accounts screen.",
+      fontes:
+        "Adds up Claude, OpenAI (through Codex) and Gemini (through Antigravity), read from the conversations on each computer running agent 0.30.0 or newer. Sessions and agents are Claude only. AGY account usage (the 5-hour and weekly windows) stays on the Accounts screen.",
+      soClaudeEmpresas:
+        "The numbers by company and the monthly report count Claude only, which has accounts and sessions in Reveza.",
+      provedor: "Assistant",
+      provedores: {
+        todos: "All",
+        titulo: "By assistant",
+        descricao: "Tokens and equivalent cost of each assistant in the period. Tap one to see only it on the screen.",
+        fatia: "{pct} of tokens",
+        semUso: "no usage in the period",
+      },
+      erroLeitura: "Could not read the usage for this period: {erro}",
       periodo: "Period",
       dias: "{n} days",
       metrica: "Measure",
@@ -254,7 +276,7 @@ export default secao({
       },
       ranking: {
         titulo: "Ranking",
-        dimensoes: { conta: "Account", modelo: "Model", projeto: "Project", computador: "Computer" },
+        dimensoes: { conta: "Account", modelo: "Model", projeto: "Project", computador: "Computer", provedor: "Assistant" },
         nenhum: "No usage in this period.",
       },
       sessoesDia: {
@@ -296,7 +318,7 @@ export default secao({
       },
       csv: {
         nome: "reveza-usage-{de}-to-{ate}.csv",
-        colunas: "hour,account,computer,project,model,responses,input,output,cache_write,cache_read,usd,agents",
+        colunas: "hour,account,computer,project,model,responses,input,output,cache_write,cache_read,usd,agents,assistant",
         pronto: "Spreadsheet downloaded ({n} rows)",
       },
     },

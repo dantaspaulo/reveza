@@ -1,9 +1,10 @@
-// Agregações do uso (tabela uso_tokens, uma linha por hora, conta, computador, projeto e modelo).
+// Agregações do uso (uma linha por hora, conta, computador, projeto e modelo). Desde a 0.30.0, com o provedor: o Claude
+// (uso_tokens, com a conta) e os outros assistentes, a OpenAI e o Gemini (uso_provedores, sem conta).
 
 import type { LinhaUso, SessaoUso } from "@/dados/tipos"
 import { chaveDia } from "./formato"
 
-export type Dimensao = "conta" | "modelo" | "projeto" | "computador"
+export type Dimensao = "conta" | "modelo" | "projeto" | "computador" | "provedor"
 export type Metrica = "usd" | "tokens" | "respostas"
 
 export interface Totais {
@@ -27,8 +28,58 @@ export function valorDa(l: LinhaUso, m: Metrica): number {
   return tokensDa(l)
 }
 
+/** Os provedores que o painel conhece, na ordem em que aparecem. Outro que a nuvem mandar vem depois deles. */
+export const PROVEDORES = ["claude", "openai", "gemini"] as const
+/** "todos" ou um provedor. */
+export type FiltroProvedor = string
+
+const NOMES_PROVEDOR: Record<string, string> = { claude: "Claude", openai: "OpenAI", gemini: "Gemini" }
+
+/** A linha de antes da 0.30.0 (sem provedor) é do Claude. */
+export function provedorDa(l: LinhaUso): string {
+  return l.provedor || "claude"
+}
+
+/** O nome do provedor como aparece na tela (marca, igual em todos os idiomas). */
+export function nomeProvedor(p: string): string {
+  return NOMES_PROVEDOR[p] ?? p.charAt(0).toUpperCase() + p.slice(1)
+}
+
+/** As linhas de um provedor; "todos" devolve a mesma lista. */
+export function comProvedor(linhas: LinhaUso[], filtro: FiltroProvedor): LinhaUso[] {
+  return filtro === "todos" ? linhas : linhas.filter((l) => provedorDa(l) === filtro)
+}
+
+/** Só o Claude: o que conta por conta do Reveza, empresa e sessão (as telas de empresa e o relatório do mês). */
+export function soClaude(linhas: LinhaUso[]): LinhaUso[] {
+  return comProvedor(linhas, "claude")
+}
+
+export interface NumerosProvedor {
+  provedor: string
+  totais: Totais
+  /** A parte dos tokens do período (0 a 1). */
+  fatiaTokens: number
+}
+
+/** Os números de cada provedor: os conhecidos sempre (zerados quando não há uso), depois os outros. */
+export function porProvedor(linhas: LinhaUso[]): NumerosProvedor[] {
+  const grupos = new Map<string, LinhaUso[]>(PROVEDORES.map((p) => [p, []]))
+  for (const l of linhas) {
+    const p = provedorDa(l)
+    const g = grupos.get(p)
+    if (g) g.push(l)
+    else grupos.set(p, [l])
+  }
+  const lista = [...grupos.entries()].map(([provedor, ls]) => ({ provedor, totais: totais(ls) }))
+  const todos = lista.reduce((s, x) => s + x.totais.tokens, 0)
+  return lista.map((x) => ({ ...x, fatiaTokens: todos > 0 ? x.totais.tokens / todos : 0 }))
+}
+
 export function grupoDa(l: LinhaUso, d: Dimensao): string {
-  if (d === "conta") return l.contaId ?? "sem_conta"
+  if (d === "provedor") return provedorDa(l)
+  // a linha de outro provedor não tem conta do Reveza: fica no grupo do provedor, não no "sem conta" do Claude
+  if (d === "conta") return l.contaId ?? (provedorDa(l) === "claude" ? "sem_conta" : `provedor:${provedorDa(l)}`)
   if (d === "modelo") return l.modelo
   if (d === "computador") return l.computadorId
   return l.projeto || "sem_projeto"

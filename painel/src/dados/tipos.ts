@@ -334,6 +334,11 @@ export interface LinhaUso {
   usd: number
   /** Agentes que começaram nesta hora (nuvem 0030; antes dela, 0). */
   agentes: number
+  /**
+   * De qual assistente é o uso (0.30.0): "claude" (com a conta), "openai" ou "gemini" (sem conta). Ausente na leitura
+   * de antes: é do Claude.
+   */
+  provedor?: string
 }
 
 export interface SessaoUso {

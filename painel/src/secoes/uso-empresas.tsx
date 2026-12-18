@@ -17,7 +17,7 @@ import { useT } from "@/i18n"
 import { COR_OUTRAS, corConta } from "@/lib/cores"
 import { SEM_DONO, criarClassificador, numerosPorEmpresa, porPeriodoEmpresa, trocasPorEmpresa, nomeUnidade, ordenarUnidades, subirAEmpresa, type Classificar, type NumerosEmpresa } from "@/lib/empresas"
 import { fmtDia, fmtNumero, fmtTokens, fmtUsd } from "@/lib/formato"
-import { diasEntre, type Metrica } from "@/lib/uso"
+import { diasEntre, soClaude, type Metrica } from "@/lib/uso"
 import { RelatorioDoMes } from "@/secoes/relatorio-projeto"
 
 const PERIODOS = ["7", "30", "90"] as const
@@ -68,7 +68,8 @@ export function UsoPorEmpresa() {
     return { de, ate }
   }, [hoje, periodo])
   const cadastro = useConsulta((f) => f.empresas(), [])
-  const uso = useConsulta((f) => f.uso(intervalo), [intervalo])
+  // só o Claude (0.30.0): empresa, conta e sessão são do Reveza; os outros assistentes ficam na visão do Uso
+  const uso = useConsulta((f) => f.uso(intervalo).then(soClaude), [intervalo])
   const sessoes = useConsulta((f) => f.sessoes(intervalo), [intervalo])
   const trocas = useConsulta((f) => f.trocas(intervalo), [intervalo])
   const dias = React.useMemo(() => diasEntre(intervalo.de, agora), [intervalo, agora])
@@ -106,6 +107,7 @@ export function UsoPorEmpresa() {
         {/* 0.23.0 (itens 6 e 14): o relatório do mês por projeto, com a prova de separação */}
         <RelatorioDoMes dados={dados} />
       </div>
+      <p className="text-xs text-muted-foreground">{t("uso.soClaudeEmpresas")}</p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {grupo(t("uso.periodo"), periodo, (v) => setPeriodo(v as typeof periodo), PERIODOS.map((p) => [p, t("uso.dias", { n: p })]))}
         {grupo(t("empresas.verPor"), agrupar, (v) => setAgrupar(v as typeof agrupar), [

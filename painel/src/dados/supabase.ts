@@ -340,6 +340,58 @@ async function tudo(
   return linhas
 }
 
+const COLUNAS_PAINEL_USO = [
+  "hora",
+  "conta_id",
+  "computador_id",
+  "projeto",
+  "pasta",
+  "modelo",
+  "respostas",
+  "entrada",
+  "saida",
+  "cache_escrita",
+  "cache_leitura",
+  "usd",
+  "agentes",
+  "provedor",
+] as const
+
+/**
+ * A resposta do painel_uso (0074): `{ versao: 1, colunas: [...], linhas: [[...], ...] }`, cada linha na ordem das
+ * colunas. Lida pelo nome da coluna (a nuvem pode acrescentar colunas). Fora do formato: null.
+ */
+export function lerPainelUso(data: unknown): LinhaUso[] | null {
+  if (!data || typeof data !== "object") return null
+  const r = data as { versao?: unknown; colunas?: unknown; linhas?: unknown }
+  if (r.versao !== 1 || !Array.isArray(r.colunas) || !Array.isArray(r.linhas)) return null
+  const pos = new Map<string, number>()
+  r.colunas.forEach((c, i) => typeof c === "string" && !pos.has(c) && pos.set(c, i))
+  if (COLUNAS_PAINEL_USO.some((c) => !pos.has(c))) return null
+  const i = (c: (typeof COLUNAS_PAINEL_USO)[number]) => pos.get(c)!
+  const lidas: LinhaUso[] = []
+  for (const l of r.linhas) {
+    if (!Array.isArray(l)) return null
+    lidas.push({
+      hora: String(l[i("hora")]),
+      contaId: texto(l[i("conta_id")]),
+      computadorId: String(l[i("computador_id")]),
+      projeto: String(l[i("projeto")] ?? ""),
+      pasta: String(l[i("pasta")] ?? ""),
+      modelo: String(l[i("modelo")]),
+      respostas: Number(l[i("respostas")]),
+      entrada: Number(l[i("entrada")]),
+      saida: Number(l[i("saida")]),
+      cacheEscrita: Number(l[i("cache_escrita")]),
+      cacheLeitura: Number(l[i("cache_leitura")]),
+      usd: Number(l[i("usd")]),
+      agentes: Number(l[i("agentes")] ?? 0),
+      provedor: String(l[i("provedor")] || "claude"),
+    })
+  }
+  return lidas
+}
+
 /** O corpo JSON da resposta de uma Edge Function que respondeu com erro (o supabase-js guarda em error.context). */
 async function lerCorpoDoErro(error: unknown): Promise<Record<string, unknown> | null> {
   const contexto = (error as { context?: unknown } | null)?.context
@@ -801,20 +853,38 @@ export class FonteSupabase implements Fonte {
     }
   }
 
+  /**
+   * O uso do período (0.30.0): numa chamada só (painel_uso, nuvem 0074), o do Claude e o dos outros assistentes, com o
+   * provedor. Antes eram até 32 páginas, uma depois da outra, e uma que passasse do prazo do banco derrubava a leitura.
+   * Nuvem de antes (sem a função): a tabela do Claude em páginas, como antes, numa ordem que não repete nem pula linha.
+   */
   async uso({ de, ate }: Intervalo): Promise<LinhaUso[]> {
+    const { data, error } = await supabase().rpc("painel_uso", { p_de: de.toISOString(), p_ate: ate.toISOString() })
+    if (!error) {
+      const lidas = lerPainelUso(data)
+      if (!lidas) throw new ErroPainel("falha", "resposta do uso inválida")
+      return lidas
+    }
+    // só a função que falta vira "nuvem antiga"; falha passageira (prazo, rede) é erro, com o tentar de novo
+    if (error.code !== "PGRST202" && error.code !== "42883") erro(error)
     let linhas: Linha[] = []
     for (const [i, colunas] of COLUNAS_USO.entries()) {
       try {
-        linhas = await tudo((a, b) =>
-          supabase()
+        linhas = await tudo((a, b) => {
+          let q = supabase()
             .from("uso_tokens")
             // texto que muda (não literal): o tipo do supabase-js não lê as colunas; as linhas são conferidas abaixo
             .select(colunas as "*")
             .gte("hora", de.toISOString())
             .lt("hora", ate.toISOString())
+            // a chave inteira da tabela: com só a hora, as linhas da mesma hora mudavam de página entre um pedido e outro
             .order("hora")
-            .range(a, b)
-        )
+            .order("computador_id")
+            .order("conta_id")
+            .order("projeto")
+          if (colunas.includes("pasta")) q = q.order("pasta")
+          return q.order("modelo").range(a, b)
+        })
         break
       } catch (e) {
         // nuvem de antes da 0036 (sem a pasta) ou da 0030 (sem os agentes): o painel pode subir antes da migração
@@ -835,6 +905,7 @@ export class FonteSupabase implements Fonte {
       cacheLeitura: Number(l.cache_leitura),
       usd: Number(l.usd),
       agentes: Number(l.agentes ?? 0),
+      provedor: "claude",
     }))
   }
 
@@ -847,6 +918,7 @@ export class FonteSupabase implements Fonte {
         .or(`fim.gte.${de.toISOString()},fim.is.null`)
         .lt("inicio", ate.toISOString())
         .order("inicio", { ascending: false })
+        .order("id")
         .range(a, b)
     )
     return linhas.map((s) => ({
@@ -873,6 +945,7 @@ export class FonteSupabase implements Fonte {
         .select("conta_id,em,p5,p7")
         .gte("em", desde.toISOString())
         .order("em")
+        .order("conta_id")
         .range(a, b)
     )
     return linhas.map((p) => ({ contaId: String(p.conta_id), em: String(p.em), p5: numero(p.p5), p7: numero(p.p7) }))
@@ -1070,6 +1143,7 @@ export class FonteSupabase implements Fonte {
         .gte("em", de.toISOString())
         .lt("em", ate.toISOString())
         .order("em")
+        .order("id")
         .range(a, b)
     )
     return linhas.map((l) => trocaDoEvento(String(l.em), String(l.texto ?? ""), (l.dados as Record<string, unknown> | null) ?? {}))
