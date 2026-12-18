@@ -161,6 +161,11 @@ teste, o CHANGELOG ou a release.
   nunca solta antes; o aviso de conversas fora da trilha só vale para projeto que usa só as contas dele. Motivo novo de
   aviso chega aos canais pelo `assina` (`funcoes/alertas`), sem valor novo na restrição dos eventos: a reaplicação de uma
   lista antiga recusaria as linhas.
+- **reabertura do OpenBot** (0.29.0, `agente/src/reabrir-openbot.ts`, só macOS, opção desligada de fábrica): fechar
+  o programa de quem usa é a ação mais perigosa do agente. Só fecha com prova positiva de que nada começou (idade do
+  processo, tempo de Mac ligado, filhos fora do app, último evento do banco dele, tudo duas vezes); leitura que falha vale
+  "não fecha"; nunca força; uma vez por boot pela marca `cedo-<boot>` criada com `O_EXCL`. Do ambiente do processo só sai
+  sim ou não. A chave só aponta para um lançador da própria pessoa, sem gravação de grupo e outros.
 
 ## Sempre precisa de gente (risco alto)
 - login e permissão, migração da nuvem, CI, instalador e o lançador das trilhas.

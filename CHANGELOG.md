@@ -7,7 +7,34 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
-## 0.28.1 · 16/12/2026
+## 0.29.0 · 17/12/2026
+
+Depois de reiniciar, o Mac volta com o OpenBot ligado ao lançador do Reveza, sem ninguém precisar fechar e abrir à mão.
+Muda só o programa dos computadores, e só no Mac; a nuvem e o painel são os mesmos.
+
+### O que muda
+
+- **O OpenBot volta ligado depois do reinício.** As conversas do OpenBot só seguem os projetos separados quando ele abre
+  pelo lançador do Reveza, e essa ligação se perdia a cada reinício do Mac, porque o OpenBot abre antes dela. Com a
+  opção nova ligada (`reveza openbot ligar`), o programa põe a ligação no sistema assim que sobe e, se o OpenBot abriu
+  sem ela e ainda não começou nada, fecha e abre o OpenBot uma vez, já ligado.
+- **Nunca fecha um OpenBot trabalhando.** Ele só fecha nos primeiros minutos: o OpenBot aberto há 5 minutos ou menos, o
+  Mac ligado há 10 minutos ou menos, nenhuma conversa rodando e nada novo no histórico dele desde que abriu, tudo
+  conferido duas vezes, com 3 segundos entre elas. No máximo uma vez por reinício, e sem forçar: se o OpenBot não fechar
+  sozinho, fica aberto. Em qualquer dúvida, não fecha e avisa uma vez no painel o que fazer.
+- **Combina com quem já reabria.** A marca de "já reabri neste reinício" pode ser respeitada por outros roteiros que
+  façam o mesmo: quem chega primeiro fecha, o outro só confere.
+- **A Saúde mostra a ligação.** O `reveza doctor` e a Saúde do painel dizem se o OpenBot aberto está ligado ao
+  lançador, para quem usa a opção ou já tinha a ligação no sistema. O comando `reveza openbot estado` mostra o mesmo.
+- **Limite conhecido.** Uma rotina do OpenBot marcada para os poucos segundos em que ele está fechado pode não rodar
+  naquela vez.
+
+### Quem precisa fazer alguma coisa
+
+- Quem usa projetos separados no OpenBot de um Mac: rode `reveza openbot ligar` uma vez nesse Mac (vem desligada de
+  fábrica). Windows e Linux: nada muda. O `reveza servico remover` desliga a opção junto.
+
+## 0.28.1 · 17/12/2026
 
 A troca à mão não se perde mais quando a conta ainda está com a sessão de um projeto, e os avisos dizem por que a folga
 de um projeto não está sendo usada. Mudam a nuvem e o painel; o programa dos computadores é o mesmo.

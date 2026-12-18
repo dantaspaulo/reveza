@@ -312,8 +312,31 @@ vale nas sessões abertas pelo lançador do Reveza.
   outra conversa do mesmo projeto na trilha, as de fora não aparecem; o projeto que não usa só as contas dele fica de
   fora (sem conta livre, o próprio lançador abre na do computador), e o Windows também (sem lançador); a leitura de
   `sessoes` é da tabela inteira, sem índice por `fim`, que encareceria cada gravação do agente (a tabela tem poucos MB
-  em meses de uso; se crescer, medir de novo). O `doctor` confere a chave da configuração, não o ambiente do programa já
-  aberto: ler o ambiente de outro processo traria os segredos dele para dentro do agente.
+  em meses de uso; se crescer, medir de novo). Até a 0.28.1 o `doctor` conferia só a chave da configuração, não o
+  ambiente do programa já aberto, para não trazer os segredos dele para dentro do agente; desde a 0.29.0, no Mac, o
+  OpenBot é a exceção (abaixo), com o texto do ambiente descartado na hora.
+- **O OpenBot depois do reinício (0.29.0, `agente/src/reabrir-openbot.ts`, só macOS, opção `reveza openbot ligar`,
+  desligada de fábrica, em `~/.reveza/openbot/reabrir.json`):** o OpenBot só usa o lançador se o próprio processo nasce
+  com `OPENBOT_CLAUDE_PATH`; o `launchctl setenv` não dura entre reinícios e os itens de início abrem o OpenBot antes de
+  quem a põe. Com a opção ligada, o agente roda um passo logo ao subir (antes de peças, nuvem e cofre, que levam uns
+  46 s no Mac recém-ligado) e depois a cada 15 s nos primeiros 15 min do Mac e a cada 60 s no resto: põe a chave no
+  launchd quando falta ou difere e, se o OpenBot aberto está sem ela, fecha (SIGTERM, espera até 60 s, nunca força) e
+  abre de novo com `open -g -b app.openbot.desktop --env OPENBOT_CLAUDE_PATH=<lançador>`. **Regra central:** nunca fechar
+  um OpenBot que pode estar trabalhando, nem duas vezes no mesmo boot; na dúvida, não fecha e avisa uma vez por boot e
+  processo (`aviso.json`). Só fecha com tudo isto, conferido duas vezes com 3 s entre elas: OpenBot aberto há 300 s ou
+  menos, Mac ligado há 600 s ou menos, nenhum processo abaixo dele fora do app (tirando o `caffeinate`), o último
+  evento do banco dele (`orchestration_events`, fora de `provider-history.*`, lido com `sqlite3 -readonly`) anterior à
+  abertura (folga de 5 s) e o mesmo na segunda leitura; leitura que falha vale "não fecha". O "uma vez por boot" é a
+  marca `~/.reveza/openbot/cedo-<8 primeiros do kern.bootsessionuuid>`, criada com `O_CREAT|O_EXCL`, a mesma que o
+  roteiro de reabertura que já existia neste cenário respeita: quem cria fecha, quem acha só confere. A fase
+  (`fase.json`: fechando, nao_fechou, abrindo, feito) deixa o próximo passo, ou o agente religado, abrir o OpenBot que
+  ficou fechado, por até 600 s no mesmo boot; depois disso, OpenBot fechado é escolha de quem usa. Do ambiente do
+  processo (`ps eww`) só sai sim ou não para a chave: o texto não vai a log, erro nem painel. O `doctor` e a Saúde
+  mostram `openbot-chave` só para quem tem a opção ligada ou a chave no launchd, com o OpenBot aberto. **Limites
+  aceitos:** uma rotina do OpenBot marcada para os segundos em que ele está fechado pode não rodar naquela vez; com o
+  OpenBot aberto há mais de 5 min, o aviso pede para fechar e abrir à mão numa hora calma; `servico remover` desliga a
+  opção junto (sem o agente, ninguém reabre). Windows e Linux: nada (sem lançador no Windows; no Linux o OpenBot não
+  tem o mesmo início).
 - **Limites:** sessão já aberta não muda de trilha; o login de servidor MCP (`mcpOAuth`) mora com a credencial, então
   cada trilha pede de novo o login desses servidores; renovação e retomada sem tela tiram as duas variáveis do
   ambiente herdado antes de pôr as da trilha.

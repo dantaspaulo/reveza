@@ -207,6 +207,7 @@ reveza criticas          # critical sessions: on/off, trigger and marked ones (c
 reveza aproveitar        # use first the account about to renew: aproveitar ligar [hours], aproveitar desligar
 reveza doctor            # diagnostics
 reveza barra ligar       # on a Mac: menu bar icon and floating island with the account in use and each OpenBot agent's
+reveza openbot ligar     # on a Mac: after each restart, OpenBot comes back linked to the launcher (separate projects)
 reveza contas conectar b@example.com   # connects an account from the terminal
 ```
 

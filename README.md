@@ -203,6 +203,7 @@ reveza criticas          # sessões críticas: ligadas, gatilho e as marcadas (c
 reveza aproveitar        # usar primeiro a conta que vai renovar: aproveitar ligar [horas], aproveitar desligar
 reveza doctor            # diagnóstico
 reveza barra ligar       # no Mac: ícone na barra e ilha flutuante com a conta em uso e a de cada agente do OpenBot
+reveza openbot ligar     # no Mac: depois de cada reinício, o OpenBot volta ligado ao lançador (projetos separados)
 reveza contas conectar b@exemplo.com   # conecta uma conta pelo terminal
 ```
 
