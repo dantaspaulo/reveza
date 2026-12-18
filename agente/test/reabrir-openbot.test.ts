@@ -280,8 +280,12 @@ describe("reabrir o OpenBot depois do reinício: quando fecha", () => {
     const r = await passoReabrir(o);
     assert.deepEqual(mac.fechados, []);
     assert.match(r, /outro|marca/);
-    // EEXIST de uma pasta conta como "existe": tanto faz, ninguém fecha; agora o erro de verdade
-    tmp?.limpar();
+    void avisos;
+  });
+
+  // EEXIST de uma pasta conta como "existe": tanto faz, ninguém fecha; agora o erro de verdade. A pasta sem gravação
+  // pelo chmod só vale no Mac e no Linux: o Windows ignora esses bits (e o passo nem roda lá, R13).
+  test("R11b: a marca não se grava (pasta sem permissão): não fecha e avisa com erro", { skip: process.platform === "win32" && "o Windows ignora os bits do chmod; o passo só roda no Mac (R13)" }, async () => {
     const b = montar();
     const pasta = path.join(b.base, "openbot");
     fs.chmodSync(pasta, 0o500);
@@ -292,7 +296,6 @@ describe("reabrir o OpenBot depois do reinício: quando fecha", () => {
     }
     assert.deepEqual(b.mac.fechados, []);
     assert.ok(b.avisos.some((a) => a.tipo === "erro" && /marca/.test(a.texto)));
-    void avisos;
   });
 });
 
@@ -556,7 +559,8 @@ describe("reveza openbot ligar | desligar | estado e a conferência do doctor", 
 });
 
 describe("o lançador que a chave aponta", () => {
-  test("R14b: só vale arquivo executável da própria pessoa, que grupo e outros não gravam", () => {
+  // Dono e bits de permissão só existem no Mac e no Linux; no Windows o lançador nem é usado (R13).
+  test("R14b: só vale arquivo executável da própria pessoa, que grupo e outros não gravam", { skip: process.platform === "win32" && "o Windows não tem dono nem bits de permissão como o Mac; o passo só roda no Mac (R13)" }, () => {
     tmp = pastaTemporaria();
     const arq = path.join(tmp.dir, "lancador", "claude");
     const exec = { rodar: async () => ({ codigo: 1, saida: "", erro: "" }) } as unknown as ConstructorParameters<typeof MacReal>[2];
