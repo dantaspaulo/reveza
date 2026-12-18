@@ -641,7 +641,10 @@ describe("reveza doctor na linha de comando", () => {
     };
     return exec;
   }
-  const mudancas = (exec: ExecutorFalso) => exec.chamadas.filter((c) => c.argv[1] !== "print" && c.argv[1] !== "--version").map((c) => c.argv.slice(0, 3).join(" "));
+  // só as leituras ficam de fora: o estado do serviço (print), a versão e, desde a 0.29.0, a chave do OpenBot no launchd
+  // (getenv, da conferência openbot-chave); o setenv que grava a chave segue contando como mudança
+  const LEITURAS = new Set(["print", "--version", "getenv"]);
+  const mudancas = (exec: ExecutorFalso) => exec.chamadas.filter((c) => !LEITURAS.has(c.argv[1] ?? "")).map((c) => c.argv.slice(0, 3).join(" "));
 
   test("--so-ver só lê: nenhum serviço instalado, nenhum mod, e diz que tem conserto", async () => {
     tmp = pastaTemporaria();
