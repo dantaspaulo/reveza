@@ -6,7 +6,7 @@ const TABELAS = ["membros", "convites", "computadores", "contas", "cofre", "poss
   "uso_historico", "uso_tokens", "sessoes", "eventos", "comandos", "config", "alertas", "push_inscricoes",
   "chaves_api", "webhooks_saida", "ligacoes", "ligacao_pedidos", "auditoria", "empresas", "conta_empresas",
   "pastas_empresa", "agentes_openbot", "atribuicao_trilhas", "trilhas_sombra", "empresa_computadores", "cadastro_operacoes",
-  "cofre_proprio"];
+  "cofre_proprio", "uso_provedores"];
 
 test("anon não lê nem escreve tabela nenhuma", async () => {
   const b = await banco();
