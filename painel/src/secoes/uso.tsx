@@ -251,7 +251,7 @@ export default function Uso() {
           >
             {["todos", ...provedores].map((p) => (
               <ToggleGroupItem key={p} value={p}>
-                {p === "todos" ? t("uso.provedores.todos") : nomeProvedor(p)}
+                {p === "todos" ? t("uso.provedores.todos") : nomeProvedor(p, t("uso.provedores.assistente"))}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
@@ -471,7 +471,7 @@ function PorProvedor({
                     )}
                   >
                     <span className="flex items-baseline justify-between gap-2">
-                      <span className="font-medium">{nomeProvedor(provedor)}</span>
+                      <span className="font-medium">{nomeProvedor(provedor, t("uso.provedores.assistente"))}</span>
                       <span className="text-xs text-muted-foreground tabular-nums">
                         {tot.respostas
                           ? t("uso.provedores.fatia", { pct: fmtPct(fatiaTokens * 100, idioma) })
@@ -638,7 +638,7 @@ function GraficoPorDia({
       const chave = `p${series.length}`
       chaves.set(`provedor:${p}`, chave)
       series.push({ chave, contaId: `provedor:${p}` })
-      config[chave] = { label: nomeProvedor(p), color: COR_PROVEDOR[p] ?? COR_OUTRAS }
+      config[chave] = { label: nomeProvedor(p, t("uso.provedores.assistente")), color: COR_PROVEDOR[p] ?? COR_OUTRAS }
     }
     if ([...mapa.values()].includes("outras") || uso.some((l) => !l.contaId && provedorDa(l) === "claude")) {
       series.push({ chave: "outras", contaId: "outras" })
@@ -749,9 +749,9 @@ function Ranking({
     if (dimensao === "conta") return estado.contas.find((c) => c.id === g)
     if (dimensao === "computador") return estado.computadores.find((c) => c.id === g)?.nome ?? g
     if (dimensao === "projeto" && g === "sem_projeto") return t("comum.semProjeto")
-    if (dimensao === "provedor") return nomeProvedor(g)
+    if (dimensao === "provedor") return nomeProvedor(g, t("uso.provedores.assistente"))
     // a linha de outro assistente não tem conta do Reveza: aparece com o nome dele
-    if (g.startsWith("provedor:")) return nomeProvedor(g.slice("provedor:".length))
+    if (g.startsWith("provedor:")) return nomeProvedor(g.slice("provedor:".length), t("uso.provedores.assistente"))
     return g
   }
   return (

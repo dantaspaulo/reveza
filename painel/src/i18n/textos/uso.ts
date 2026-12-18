@@ -6,12 +6,13 @@ export default secao({
       descricao:
         "Custo equivalente, tokens, sessões e agentes, por conta, modelo, projeto e computador. Vem das transcrições de cada computador, agregado por hora.",
       fontes:
-        "Soma o Claude, a OpenAI (pelo Codex) e o Gemini (pelo Antigravity), lidos das conversas de cada computador com o agente 0.30.0 ou mais novo. Sessões e agentes são só do Claude. O consumo das contas do AGY (as janelas de 5 horas e da semana) segue na tela Contas.",
+        "Soma o assistente de código das contas do Reveza, a OpenAI (pelo Codex) e o Gemini (pelo Antigravity), lidos das conversas de cada computador com o agente 0.30.0 ou mais novo. Sessões e agentes são só do assistente de código. O consumo das contas do AGY (as janelas de 5 horas e da semana) segue na tela Contas.",
       soClaudeEmpresas:
-        "Os números por empresa e o relatório do mês contam só o Claude, que tem conta e sessão no Reveza.",
+        "Os números por empresa e o relatório do mês contam só o assistente de código, que tem conta e sessão no Reveza.",
       provedor: "Assistente",
       provedores: {
         todos: "Todos",
+        assistente: "Assistente de código",
         titulo: "Por assistente",
         descricao: "Tokens e custo equivalente de cada assistente no período. Toque num deles para ver só ele na tela.",
         fatia: "{pct} dos tokens",
@@ -168,12 +169,13 @@ export default secao({
       descricao:
         "Equivalent cost, tokens, sessions and agents, by account, model, project and computer. It comes from each computer's transcripts, aggregated by hour.",
       fontes:
-        "Adds up Claude, OpenAI (through Codex) and Gemini (through Antigravity), read from the conversations on each computer running agent 0.30.0 or newer. Sessions and agents are Claude only. AGY account usage (the 5-hour and weekly windows) stays on the Accounts screen.",
+        "Adds up the coding assistant of the Reveza accounts, OpenAI (through Codex) and Gemini (through Antigravity), read from the conversations on each computer running agent 0.30.0 or newer. Sessions and agents are coding assistant only. AGY account usage (the 5-hour and weekly windows) stays on the Accounts screen.",
       soClaudeEmpresas:
-        "The numbers by company and the monthly report count Claude only, which has accounts and sessions in Reveza.",
+        "The numbers by company and the monthly report count the coding assistant only, which has accounts and sessions in Reveza.",
       provedor: "Assistant",
       provedores: {
         todos: "All",
+        assistente: "Coding assistant",
         titulo: "By assistant",
         descricao: "Tokens and equivalent cost of each assistant in the period. Tap one to see only it on the screen.",
         fatia: "{pct} of tokens",

@@ -33,15 +33,18 @@ export const PROVEDORES = ["claude", "openai", "gemini"] as const
 /** "todos" ou um provedor. */
 export type FiltroProvedor = string
 
-const NOMES_PROVEDOR: Record<string, string> = { claude: "Claude", openai: "OpenAI", gemini: "Gemini" }
+// o painel não nomeia o assistente de código das contas do Reveza (regra da casa, i18n.test): o nome dele vem traduzido
+// de quem chama ("uso.provedores.assistente"); os outros são marcas, iguais em todos os idiomas
+const NOMES_PROVEDOR: Record<string, string> = { openai: "OpenAI", gemini: "Gemini" }
 
 /** A linha de antes da 0.30.0 (sem provedor) é do Claude. */
 export function provedorDa(l: LinhaUso): string {
   return l.provedor || "claude"
 }
 
-/** O nome do provedor como aparece na tela (marca, igual em todos os idiomas). */
-export function nomeProvedor(p: string): string {
+/** O nome do provedor como aparece na tela; `assistente` é o nome traduzido do das contas do Reveza. */
+export function nomeProvedor(p: string, assistente: string): string {
+  if (p === "claude") return assistente
   return NOMES_PROVEDOR[p] ?? p.charAt(0).toUpperCase() + p.slice(1)
 }
 

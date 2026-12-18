@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import { nomeProvedor, PROVEDORES } from "@/lib/uso"
+
 import { en, pt } from "./dicionario"
 import { idiomaDoNavegador, idiomaGuardado } from "./index"
 import { buscar, interpolar, traduzir, traduzirPlural } from "./traduzir"
@@ -41,6 +43,15 @@ describe("i18n", () => {
     const proibidas = /claude|anthropic|opus|sonnet|haiku/i
     expect(Object.entries(fPt).filter(([, v]) => proibidas.test(v))).toEqual([])
     expect(Object.entries(fEn).filter(([, v]) => proibidas.test(v))).toEqual([])
+  })
+
+  it("os nomes dos assistentes no Uso (fora do dicionário) também não têm a marca (0.30.0)", () => {
+    const proibidas = /claude|anthropic|opus|sonnet|haiku/i
+    for (const f of [fPt, fEn]) {
+      const nomes = [...PROVEDORES, "outro"].map((p) => nomeProvedor(p, f["uso.provedores.assistente"]))
+      expect(nomes.filter((n) => proibidas.test(n))).toEqual([])
+      expect(nomes[0]).toBe(f["uso.provedores.assistente"])
+    }
   })
 
   it("busca por caminho, troca variáveis e cai no português quando falta", () => {

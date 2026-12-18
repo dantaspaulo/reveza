@@ -22,7 +22,8 @@ recarregar a página. Mudam a nuvem, o painel e o programa dos computadores.
 - **Total e separação.** O Uso ganhou o quadro "Por assistente", com os tokens, o custo equivalente e a parte de cada
   um no período, e um filtro por assistente ao lado do período. Tocar num assistente do quadro filtra a tela inteira;
   tocar de novo volta a todos. O gráfico por dia ganha uma linha para cada assistente, o ranking ganha a aba
-  "Assistente" e a planilha exportada ganha a coluna "assistente".
+  "Assistente" e a planilha exportada ganha a coluna "assistente". Na tela, o Claude Code aparece como "Assistente de
+  código", como nas outras telas do painel, e os outros pelo nome: OpenAI e Gemini.
 - **Custo equivalente estimado.** O custo do OpenAI e do Gemini sai da tabela pública de preço por milhão de tokens de
   cada modelo, como o do Claude. Quem usa por assinatura não paga esse valor: ele serve para comparar.
 - **Desde quando.** Na primeira volta, cada computador conta tudo o que ainda estiver nos registros desses assistentes
