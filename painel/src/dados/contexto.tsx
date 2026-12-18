@@ -195,8 +195,12 @@ export function useAgora(intervaloMs = 15_000): Date {
   return agora
 }
 
-/** Consulta sob demanda (uso, sessões, histórico, auditoria), refeita quando as dependências mudam. Enquanto a nova
- * leitura não chega, os dados anteriores continuam na tela. */
+/**
+ * Consulta sob demanda (uso, sessões, histórico, auditoria), refeita quando as dependências mudam. A releitura da MESMA
+ * consulta (de 5 em 5 minutos, ou pedida) mantém os dados na tela até a nova chegar. Com o filtro trocado (as
+ * dependências), os dados do filtro anterior NÃO são entregues (0.30.0): a tela mostra carregando, e se a leitura nova
+ * falha, o erro, nunca os números do outro filtro como se fossem deste.
+ */
 export function useConsulta<T>(fazer: (fonte: Fonte) => Promise<T>, deps: React.DependencyList) {
   const { fonte, atualizadoEm } = useDados()
   const { idioma } = useT()
@@ -208,9 +212,19 @@ export function useConsulta<T>(fazer: (fonte: Fonte) => Promise<T>, deps: React.
   const proximaVersao = React.useRef(0)
   // quando o instantâneo muda, o que depende dele (o uso de hoje) é relido, no máximo de 5 em 5 minutos
   const janela = atualizadoEm ? Math.floor(atualizadoEm.getTime() / 300_000) : 0
-  const chave = JSON.stringify([versao, janela, idioma, ...deps])
-  const [resultado, setResultado] = React.useState<{ chave: string | null; versao: number; dados: T | null; erro: Error | null }>({
+  // o que a consulta pede (o filtro): só isto decide se os dados guardados ainda são desta consulta. O idioma relê, mas
+  // não muda o pedido: trocar de língua mantém a tela (e o que se digitava nela) até a releitura chegar
+  const pedido = JSON.stringify(deps)
+  const chave = JSON.stringify([versao, janela, idioma, pedido])
+  const [resultado, setResultado] = React.useState<{
+    chave: string | null
+    pedido: string | null
+    versao: number
+    dados: T | null
+    erro: Error | null
+  }>({
     chave: null,
+    pedido: null,
     versao: -1,
     dados: null,
     erro: null,
@@ -220,19 +234,28 @@ export function useConsulta<T>(fazer: (fonte: Fonte) => Promise<T>, deps: React.
     let vivo = true
     fazerRef
       .current(fonte)
-      .then((dados) => vivo && setResultado({ chave, versao, dados, erro: null }))
+      .then((dados) => vivo && setResultado({ chave, pedido, versao, dados, erro: null }))
       .catch(
         (e) =>
-          vivo && setResultado((r) => ({ chave, versao, dados: r.dados, erro: e instanceof Error ? e : new Error(String(e)) }))
+          vivo &&
+          setResultado((r) => ({
+            chave,
+            pedido,
+            versao,
+            // a falha de uma releitura do mesmo pedido mantém os dados dele; a de um pedido novo não herda os do outro
+            dados: r.pedido === pedido ? r.dados : null,
+            erro: e instanceof Error ? e : new Error(String(e)),
+          }))
       )
     return () => {
       vivo = false
     }
-  }, [fonte, chave, versao])
+  }, [fonte, chave, pedido, versao])
 
+  const doPedido = resultado.pedido === pedido
   return {
-    dados: resultado.dados,
-    erro: resultado.erro,
+    dados: doPedido ? resultado.dados : null,
+    erro: doPedido ? resultado.erro : null,
     carregando: resultado.chave !== chave,
     versaoConcluida: resultado.versao,
     recarregar: () => {
