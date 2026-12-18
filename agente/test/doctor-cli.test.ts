@@ -115,6 +115,23 @@ describe("doctor", () => {
     assert.equal(acharMod(tmp.c.home), mod);
   });
 
+  test("OpenBot sem a ligação com o lançador (0.29.0): aviso com o que fazer; ligado, ok; sem leitura, nada", async () => {
+    tmp = pastaTemporaria();
+    const id = (r: Awaited<ReturnType<typeof doctor>>) => r.find((x) => x.id === "openbot-chave");
+    let item = id(await doctor(deps({ openbotChave: async () => ({ ligado: true, chave: "sem" }) })))!;
+    assert.equal(item.situacao, "aviso");
+    assert.match(item.detalhe, /projetos separados/);
+    assert.match(item.fazer!, /logo depois de o Mac ligar/);
+    item = id(await doctor(deps({ openbotChave: async () => ({ ligado: false, chave: "outra" }) })))!;
+    assert.equal(item.situacao, "aviso");
+    assert.match(item.fazer!, /reveza openbot ligar/);
+    item = id(await doctor(deps({ openbotChave: async () => ({ ligado: true, chave: "igual" }) })))!;
+    assert.equal(item.situacao, "ok");
+    assert.equal(id(await doctor(deps({ openbotChave: async () => null }))), undefined);
+    assert.equal(id(await doctor(deps({ openbotChave: async () => { throw new Error("x"); } }))), undefined);
+    assert.equal(id(await doctor(deps())), undefined);
+  });
+
   test("comparar versões", () => {
     assert.ok(compararVersao("2.1.293", "2.1.0") > 0);
     assert.ok(compararVersao("18.16.0", "18.17.0") < 0);
@@ -143,6 +160,19 @@ describe("linha de comando", () => {
       ...extra,
     };
   }
+
+  test("openbot ligar (0.29.0): fora do macOS e sem o lançador recusa sem gravar a opção", async () => {
+    tmp = pastaTemporaria();
+    const arq = path.join(tmp.c.base, "openbot", "reabrir.json");
+    let a = ambiente({ sistema: "linux" });
+    assert.equal(await executarCli(["openbot", "ligar"], a), 1);
+    assert.equal(fs.existsSync(arq), false);
+    a = ambiente();
+    assert.equal(await executarCli(["openbot", "ligar"], a), 1);
+    assert.match(a.erros.join("\n"), /--atualizar/);
+    assert.equal(fs.existsSync(arq), false);
+    assert.equal(await executarCli(["openbot", "x"], ambiente()), 2);
+  });
 
   test("argumentos", () => {
     assert.deepEqual(lerArgs(["uso", "--dias", "7", "--csv"]), { pos: ["uso"], flags: { dias: "7", csv: true } });

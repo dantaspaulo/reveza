@@ -30,6 +30,7 @@ import { iniciarCofre, lerChave, liberarComputadorNovo, pedirParaEntrar, publica
 import { letreiro } from "./letreiro.js";
 import { lerMemoria } from "./memoria.js";
 import { openBotDoComputador } from "./openbot.js";
+import { caminhoDoLancador, comandoOpenbot, estadoDaChaveNoOpenBot, gravarOpcao, lerOpcao, MacReal, ReaberturaOpenBot } from "./reabrir-openbot.js";
 import { NuvemRpc } from "./nuvem/rpc.js";
 import { guardarIdentidade, lerIdentidade, rpcSupabase } from "./nuvem/supabase.js";
 import type { Nuvem } from "./nuvem/tipos.js";
@@ -186,6 +187,8 @@ Uso: reveza <comando> [opções]
   ligar --mostrar-frase           emergência: 6 palavras para um computador já ligado que perdeu a chave do cofre
   ligar --frase "..."             emergência: recebe a chave do cofre pelas 6 palavras (só computador já ligado)
   servico instalar|remover|status [--sombra] [--json]
+  openbot [ligar|desligar|estado] no Mac: depois de cada reinício, o OpenBot volta ligado ao lançador do Reveza (fecha
+                                  e abre de novo só se ainda não começou a trabalhar; desligado de fábrica)
   assistente liberar              devolve ao assistente de código a atualização automática que o agente desligou
                                   (escolha "só pelo painel"); a desinstalação usa, com o agente parado
   importar --de <pasta>           copia contas, credenciais e histórico de outro gestor (nada é apagado)
@@ -230,6 +233,8 @@ Usage: reveza <command> [options]
   ligar --mostrar-frase           emergency: 6 words for a computer already linked that lost the vault key
   ligar --frase "..."             emergency: receives the vault key through the 6 words (only a linked computer)
   servico instalar|remover|status [--sombra]
+  openbot [ligar|desligar|estado] on a Mac: after each restart, OpenBot comes back linked to the Reveza launcher (it
+                                  closes and reopens only if it has not started working yet; off by default)
   assistente liberar              gives the coding assistant back the auto-update the agent turned off
                                   ("only from the panel" choice); the uninstall uses it, with the agent stopped
   importar --de <pasta>           copies accounts, credentials and history from another manager (nothing is erased)
@@ -933,6 +938,7 @@ async function cmdDoctor(amb: Ambiente, a: Args): Promise<number> {
     sistema: amb.sistema,
     sombra,
     semServico: instalacao?.semServico === true,
+    openbotChave: () => estadoDaChaveNoOpenBot(opcoesOpenbot(amb)),
   };
   // o treino de troca (0.24.0): o `--so-ver` só lê o último do agente; o doctor completo treina agora, uma vez só por
   // comando (o conserto confere antes e depois), numa entrada própria do terminal (não esbarra no treino do agente)
@@ -1138,6 +1144,11 @@ async function cmdServico(amb: Ambiente, a: Args): Promise<number> {
     amb.saida(await servico.remover(o));
     // a barra do Mac (0.24.0) sai junto: sem o agente, ela só mostraria "agente parado"
     if (amb.sistema === "macos" && estadoDaBarra(opcoesBarra(amb)).ligada) amb.saida((await desligarBarra(opcoesBarra(amb))).texto);
+    // a reabertura do OpenBot (0.29.0) também: sem o agente, ninguém reabre, e o roteiro de quem reabria antes volta a valer
+    if (lerOpcao(amb.c.base)?.ligado) {
+      gravarOpcao(amb.c.base, false, VERSAO);
+      amb.saida(t("reabertura do OpenBot desligada junto (para ligar de novo: reveza openbot ligar)", "OpenBot reopening turned off too (to turn it on again: reveza openbot ligar)"));
+    }
   }
   else if (acao === "status") {
     const s = await servico.status(o);
@@ -1153,6 +1164,19 @@ async function cmdServico(amb: Ambiente, a: Args): Promise<number> {
     return 2;
   }
   return 0;
+}
+
+/** A reabertura do OpenBot (0.29.0): o lançador e o Mac de verdade deste computador. */
+function opcoesOpenbot(amb: Ambiente) {
+  const lancador = caminhoDoLancador(amb.c.base);
+  return { base: amb.c.base, lancador, versao: VERSAO, sistema: amb.sistema, mac: new MacReal(amb.c.home, lancador, amb.exec) };
+}
+
+/** reveza openbot ligar | desligar | estado (0.29.0, só no macOS): o OpenBot volta ligado ao lançador depois do reinício. */
+async function cmdOpenbot(amb: Ambiente, a: Args): Promise<number> {
+  const r = await comandoOpenbot(a.pos[1], opcoesOpenbot(amb));
+  (r.codigo === 0 ? amb.saida : amb.erro)(r.texto);
+  return r.codigo;
 }
 
 /** As opções da barra do Mac: o fonte do app mora ao lado do agente, em agente/barra (barra.ts). */
@@ -1283,12 +1307,17 @@ async function cmdNuvem(amb: Ambiente, a: Args): Promise<number> {
 async function cmdRodar(amb: Ambiente, a: Args): Promise<number> {
   const sombra = a.flags.sombra === true;
   const porta = typeof a.flags.porta === "string" ? Number(a.flags.porta) : sombra ? PORTA_SOMBRA : PORTA_PADRAO;
+  const log = logEmArquivo(amb.c.log, !!amb.env.REVEZA_ECO);
+  // a reabertura do OpenBot (0.29.0) roda antes de peças, nuvem e cofre (uns 46 s no Mac recém-ligado): a janela antes de
+  // o OpenBot começar a trabalhar é de uns 30 a 60 s depois de ele abrir (reabrir-openbot.ts)
+  const reabertura =
+    amb.sistema === "macos" && !sombra ? new ReaberturaOpenBot({ ...opcoesOpenbot(amb), sombra, log: (x) => log.info(x) }) : null;
+  reabertura?.comecar();
   const p = await pecas(amb);
   const nuvem = a.flags["sem-nuvem"] ? null : await nuvemDe(amb, p.guarda, true).catch((e) => {
     amb.erro(t(`nuvem indisponível agora (${(e as Error).message}); sigo sem ela`, `cloud unavailable right now (${(e as Error).message}); carrying on without it`));
     return null;
   });
-  const log = logEmArquivo(amb.c.log, !!amb.env.REVEZA_ECO);
   const identidade = await lerIdentidade(p.guarda).catch(() => null);
   const agente = new Agente({
     c: amb.c,
@@ -1346,6 +1375,7 @@ async function cmdRodar(amb: Ambiente, a: Args): Promise<number> {
   });
   // erro escrito no log (disco cheio, arquivo que não se grava) também vai ao painel, com limite (agente.erroDoLog)
   log.aoErro = (t) => agente.erroDoLog(t);
+  reabertura?.ligarAvisos((tipo, texto) => agente.trocador.evento(tipo, texto));
   const instalacao = lerInstalacao(amb.c);
   const depsDentro = (): DepsDoctor => ({
     c: amb.c,
@@ -1367,6 +1397,7 @@ async function cmdRodar(amb: Ambiente, a: Args): Promise<number> {
     semServico: instalacao?.semServico === true,
     // a conferência periódica só lê o último treino (o agente treina uma vez por dia, num momento calmo)
     treino: async () => agente.ultimoTreino(),
+    openbotChave: () => estadoDaChaveNoOpenBot(opcoesOpenbot(amb)),
   });
   // o formato que o painel lê: hora em ISO, versão e o tempo da última conversa com a nuvem
   const paraPainel = (r: Awaited<ReturnType<typeof doctor>>): Record<string, unknown> => {
@@ -1402,6 +1433,7 @@ async function cmdRodar(amb: Ambiente, a: Args): Promise<number> {
       if (saindo) return;
       saindo = true;
       if (vigia) clearInterval(vigia);
+      reabertura?.parar();
       void agente.desligar().finally(() => {
         clearInterval(manter);
         resolve();
@@ -1578,6 +1610,8 @@ export async function executarCli(argv: string[], amb: Ambiente = ambienteReal()
         return await cmdServico(amb, a);
       case "barra":
         return await cmdBarra(amb, a);
+      case "openbot":
+        return await cmdOpenbot(amb, a);
       case "assistente":
         return cmdAssistente(amb, a);
       case "importar":

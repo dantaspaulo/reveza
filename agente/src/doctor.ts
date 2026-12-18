@@ -18,6 +18,7 @@ import type { StatusServico } from "./servico.js";
 import { carregarEstado, provedorDe } from "./estado.js";
 import { avisoDaBarra, openBotCarregaConfiguracao } from "./openbot.js";
 import { treinoQuebrou } from "./treino.js";
+import type { EstadoChaveOpenBot } from "./reabrir-openbot.js";
 
 export type Situacao = "ok" | "aviso" | "falha";
 
@@ -71,6 +72,11 @@ export interface DepsDoctor {
    * por dia num momento calmo, e a conferência periódica só lê). null: ainda não houve treino.
    */
   treino?: () => Promise<Conferencia | null>;
+  /**
+   * O OpenBot aberto e o lançador do Reveza (0.29.0, reabrir-openbot.ts): null quando não há o que mostrar (fora do
+   * macOS, quem não usa a separação no OpenBot, o OpenBot fechado). Só lê.
+   */
+  openbotChave?: () => Promise<EstadoChaveOpenBot | null>;
 }
 
 /** Abaixo disto o disco vira aviso, e abaixo de DISCO_FALHA, falha: com o disco cheio nada do agente se grava. */
@@ -298,6 +304,36 @@ export async function doctor(d: DepsDoctor): Promise<Conferencia[]> {
           'in this computer\'s OpenBot, turn on "Use my Claude Code setup" (in the settings, under Claude Code)',
         ),
       },
+    );
+  }
+
+  // O OpenBot aberto sem a ligação com o lançador (0.29.0): as conversas dele saem dos projetos separados, caladas
+  const chaveOpenBot = d.openbotChave ? await d.openbotChave().catch(() => null) : null;
+  if (chaveOpenBot && chaveOpenBot.chave !== null) {
+    const ligado = chaveOpenBot.chave === "igual";
+    add(
+      "openbot-chave",
+      t("OpenBot e o lançador", "OpenBot and the launcher"),
+      ligado ? "ok" : "aviso",
+      ligado
+        ? t("o OpenBot aberto usa o lançador do Reveza: as conversas dele seguem os projetos separados", "the open OpenBot uses the Reveza launcher: its conversations follow the separate projects")
+        : t(
+            "o OpenBot aberto não usa o lançador do Reveza: até ele ser fechado e aberto de novo, as conversas dele não seguem os projetos separados",
+            "the open OpenBot does not use the Reveza launcher: until it is closed and opened again, its conversations do not follow the separate projects",
+          ),
+      ligado
+        ? {}
+        : {
+            fazer: chaveOpenBot.ligado
+              ? t(
+                  "o Reveza só faz isso sozinho logo depois de o Mac ligar; agora, feche e abra o OpenBot numa hora em que nenhum agente esteja trabalhando",
+                  "Reveza only does this by itself right after the Mac starts; now, close and open OpenBot at a time when no agent is working",
+                )
+              : t(
+                  "feche e abra o OpenBot numa hora em que nenhum agente esteja trabalhando; para o Reveza fazer isso sozinho depois de cada reinício: reveza openbot ligar",
+                  "close and open OpenBot at a time when no agent is working; for Reveza to do it by itself after each restart: reveza openbot ligar",
+                ),
+          },
     );
   }
 
