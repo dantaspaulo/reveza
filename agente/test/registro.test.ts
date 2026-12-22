@@ -55,6 +55,25 @@ describe("custo", () => {
     assert.ok(Math.abs(custo({ ...u, speed: "fast" }, "claude-fable-5-2").usd - 2 * (8 + 40 + 0.2)) < 1e-9);
   });
 
+  test("opus 5.6 tem preço próprio (4/20, cache a 0,20) e não cai no opus 5; rápido sai o dobro; sonnet 5.5 e 5.6 leem a 0,10", async () => {
+    assert.equal(familia("claude-opus-5-6[1m]"), "claude-opus-5-6");
+    assert.equal(familia("claude-opus-5-20260601"), "claude-opus-5", "sufixo de data não é versão");
+    const u = { input_tokens: 1e6, output_tokens: 1e6, cache_read_input_tokens: 1e6 };
+    const { usd, estimado } = custo(u, "claude-opus-5-6");
+    assert.ok(Math.abs(usd - (4 + 20 + 0.2)) < 1e-9);
+    assert.equal(estimado, false);
+    assert.ok(Math.abs(custo({ ...u, speed: "fast" }, "claude-opus-5-6").usd - 2 * (4 + 20 + 0.2)) < 1e-9);
+    for (const m of ["claude-sonnet-5-5", "claude-sonnet-5-6"]) assert.ok(Math.abs(custo({ cache_read_input_tokens: 1e6 }, m).usd - 0.1) < 1e-9);
+  });
+
+  test("versão que a tabela ainda não tem não vira a anterior: o preço é o da mais nova da linha, estimado", async () => {
+    assert.equal(familia("claude-opus-5-9"), null);
+    assert.equal(familia("claude-fable-5-12[1m]"), null);
+    const u = { input_tokens: 1e6, output_tokens: 1e6, cache_read_input_tokens: 1e6 };
+    assert.deepEqual(custo(u, "claude-opus-5-9"), { usd: custo(u, "claude-opus-5-6").usd, estimado: true });
+    assert.deepEqual(custo(u, "claude-fable-5-12"), { usd: custo(u, "claude-fable-5-2").usd, estimado: true });
+  });
+
   test("haiku 5.5: acima de 100 mil tokens no pedido vale a faixa mais cara", async () => {
     const pequeno = resposta("m", 0, { ent: 50_000, sai: 1e6, modelo: "claude-haiku-5-5" }).message.usage;
     assert.ok(Math.abs(custo(pequeno, "claude-haiku-5-5").usd - (0.05 * 0.1 + 0.5)) < 1e-9);
