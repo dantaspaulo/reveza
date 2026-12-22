@@ -36,6 +36,9 @@ import { epochParaIso, type Relogio } from "./util/tempo.js";
 import type { ClaudeJson } from "./claudejson.js";
 import { POSSE_CURTA_S, POSSE_S } from "./config.js";
 
+/** Diferença no vencimento que separa dois logins: menor que isto é o mesmo, com o horário arredondado. */
+const FOLGA_VENCE_S = 60;
+
 /** Conta que saiu de uso e o cofre ainda não aceitou (outro computador está com ela): de quanto em quanto tentar. */
 export const SAIDA_DE_NOVO_S = 300;
 /**
@@ -104,7 +107,14 @@ export class PosseCofre {
   soltarDepois = new Map<string, number>();
   /** Versão do cofre na nuvem, como a última posse mostrou. */
   versaoServidor = new Map<string, number>();
-  subirAtiva = false;
+  /** Quando vence o login que está no cofre, como a última posse ou devolução mostrou (epoch em segundos). */
+  private venceNoCofre = new Map<string, number>();
+  /**
+   * Contas cujo login daqui é mais novo que o do cofre: renovado pelas sessões ou pelo agente, ou achado assim. O de
+   * antes já não renova, então quem pegasse a conta pelo cofre receberia um login morto. Sai quando a cópia sobe, ou
+   * quando a do cofre, emitida depois, entra no lugar.
+   */
+  renovadas = new Set<string>();
   ultimaSubidaAtiva = 0;
   /** Contas cuja devolução ao cofre já foi recusada e avisada no log (sai quando uma devolução dá certo). */
   private recusaAvisada = new Set<string>();
@@ -144,6 +154,8 @@ export class PosseCofre {
     this.tirarDaSaida(id);
     this.semLoginAvisada.delete(id);
     this.versaoServidor.delete(id);
+    this.venceNoCofre.delete(id);
+    this.renovadas.delete(id);
   }
 
   /**
@@ -280,12 +292,17 @@ export class PosseCofre {
     // login próprio: a cópia do cofre comum é o login de outro computador e nunca entra aqui
     if (c.proprio) return false;
     const prov = this.prov(c);
-    this.versaoServidor.set(id, cofre.versao);
+    this.anotarCofre(id, cofre);
     if (id === this.trocador.ativaAtual && !principalSemConta) return false;
     // na trilha de uma empresa (0.18.0) o login vivo é o da trilha, como o da principal
     if (this.trocador.trilhaDe(id)) return false;
     const local = await this.cred.ler(c.pasta);
-    if (c.versaoCofre !== null && cofre.versao <= c.versaoCofre && local) return false;
+    if (c.versaoCofre !== null && cofre.versao <= c.versaoCofre && local) {
+      // a mesma versão com login mais novo aqui: uma renovação daqui que não chegou à nuvem
+      if (!this.venceDepoisDoCofre(id, local)) return false;
+      this.renovadas.add(id);
+      return true;
+    }
     const k = this.chave();
     const aberto = k && c.contaId ? abrirCofreComOrigem(k, c.contaId, c.email, cofre) : null;
     if (!aberto) {
@@ -302,9 +319,11 @@ export class PosseCofre {
     if (local && oauthDe(local, prov).refreshToken && expiraEmDe(local, prov) > expiraEmDe(login, prov)) {
       // A cópia local foi emitida depois da do cofre (login feito aqui, renovação daqui, ou importada): fica a local,
       // e ela sobe na devolução seguinte.
+      this.renovadas.add(id);
       return true;
     }
     await this.cred.gravar(c.pasta, comLoginDe(local, login, prov));
+    this.renovadas.delete(id);
     c.versaoCofre = cofre.versao;
     c.precisaLogin = false;
     c.tokenExpiraEm = expiraEmDe(login, prov) || null;
@@ -319,22 +338,100 @@ export class PosseCofre {
     const r = await this.nuvem.pegarPosse(c.contaId, motivo, segundos);
     if (r.ok) {
       if (this.posses.get(id) !== "uso") this.posses.set(id, motivo);
-      if (r.cofre) this.versaoServidor.set(id, r.cofre.versao);
+      if (r.cofre) this.anotarCofre(id, r.cofre);
     }
     return r;
   }
 
+  /** O que a nuvem disse da cópia dela: a versão e quando o login vence. */
+  anotarCofre(id: string, cofre: CofreNuvem): void {
+    this.versaoServidor.set(id, cofre.versao);
+    const vence = cofre.expira_em ? Date.parse(cofre.expira_em) / 1000 : NaN;
+    if (Number.isFinite(vence)) this.venceNoCofre.set(id, vence);
+    else this.venceNoCofre.delete(id);
+  }
+
+  /** Este login foi emitido depois do que está no cofre? Sem saber quando o do cofre vence, não. */
+  private venceDepoisDoCofre(id: string, blob: Blob | null): boolean {
+    const vence = this.venceNoCofre.get(id);
+    const c = this.conta(id);
+    if (!c || vence === undefined) return false;
+    const prov = this.prov(c);
+    return !!oauthDe(blob, prov).refreshToken && expiraEmDe(blob, prov) > vence + FOLGA_VENCE_S;
+  }
+
+  /**
+   * Com a posse recém-pega da conta em uso (o agente religou, ou ela tinha vencido): se o login daqui é mais novo que o
+   * do cofre, ele sobe na mesma volta.
+   */
+  async conferirCopiaDaAtiva(id: string): Promise<void> {
+    if (this.conta(id)?.proprio || this.renovadas.has(id)) return;
+    if (this.venceDepoisDoCofre(id, await this.cred.ler(this.trocador.entradaDe(id)).catch(() => null))) this.renovadas.add(id);
+  }
+
+  /**
+   * O login vivo da conta, para mandar à nuvem: o da principal, o da trilha em que ela está, ou o da pasta dela. Null
+   * quando o em uso não é dela (alguém entrou em outra conta à mão e a conferência ainda não viu).
+   */
+  private async lerVivo(id: string): Promise<Blob | null> {
+    const emUso = id === this.trocador.ativaAtual;
+    const naTrilha = !emUso && !!this.trocador.trilhaDe(id);
+    const blob = await this.cred.ler(this.trocador.entradaDe(id));
+    if (emUso && !(await this.trocador.principalEhDe(id, blob))) return null;
+    if (naTrilha && (await this.trocador.loginDeOutraConta(id, blob))) return null;
+    return blob;
+  }
+
+  /**
+   * O cofre guarda um login emitido depois deste? Acontece quando a posse venceu e outro computador renovou a conta: o
+   * daqui já não renova, e mandá-lo por cima deixaria a conta sem login vivo em lugar nenhum.
+   */
+  private cofreMaisNovo(id: string, blob: Blob | null): boolean {
+    const vence = expiraEmDe(blob, this.trocador.provedor);
+    return !!vence && (this.venceNoCofre.get(id) ?? 0) > vence + FOLGA_VENCE_S;
+  }
+
+  /**
+   * A renovação trocou o login que veio do cofre, e a conta não vai ficar aqui: a cópia nova, a única que ainda renova,
+   * volta ao cofre antes de a daqui ser apagada. Com a posse na mão de quem chama. Se a nuvem não aceitar, fica uma
+   * cópia neste computador.
+   */
+  private async guardarRenovado(contaId: string, cofre: CofreNuvem, login: Blob): Promise<void> {
+    const k = this.chave();
+    const prov = this.trocador.provedor;
+    if (k && !this.recusarEscrita()) {
+      const { cifrado, nonce } = cifrarLoginDe(k, aadConta(contaId, cofre.versao + 1), login, prov);
+      const r = await this.nuvem.devolverCofre(contaId, cifrado, nonce, cofre.versao, epochParaIso(expiraEmDe(login, prov))).catch(() => null);
+      if (r?.ok) return;
+      this.log.erro(`o login renovado de uma conta que chegou do cofre não voltou a ele: ${r?.erro ?? "sem resposta"}`);
+    }
+    this.trocador.guardarCopiaDaPrincipal(login);
+  }
+
   /** Cifra o login mais novo da conta e devolve ao cofre (exige a posse). */
   /** `silencioso`: na faxina da partida, "sem posse" é o esperado (a posse de antes já venceu) e não é erro. */
-  async devolver(id: string, { silencioso = false }: { silencioso?: boolean } = {}): Promise<boolean> {
+  async devolver(id: string, opcoes: { silencioso?: boolean } = {}): Promise<boolean> {
+    // a marca sai antes de ler o login: a renovação que chegar durante a subida marca de novo, e não se perde
+    const marcada = this.renovadas.delete(id);
+    let r: boolean | "cofre" = false;
+    try {
+      r = await this.devolverDentro(id, opcoes);
+      return r === true;
+    } finally {
+      if (marcada && r === false) this.renovadas.add(id);
+    }
+  }
+
+  /** Devolve "cofre" quando o login de lá é o mais novo: nada sobe, e não há o que tentar de novo. */
+  private async devolverDentro(id: string, { silencioso = false }: { silencioso?: boolean }): Promise<boolean | "cofre"> {
     const c = this.conta(id);
     if (c?.proprio) return this.devolverProprio(id);
     const k = this.chave();
     if (!c?.contaId || !k || !this.posses.has(id) || this.recusarEscrita()) return false;
     const prov = this.prov(c);
-    // o login vivo: o da principal, o da trilha em que a conta está, ou o da pasta dela
-    const blob = await this.cred.ler(this.trocador.entradaDe(id));
+    const blob = await this.lerVivo(id);
     if (!oauthDe(blob, prov).refreshToken) return false;
+    if (this.cofreMaisNovo(id, blob)) return "cofre";
     const anterior = this.versaoServidor.get(id) ?? c.versaoCofre ?? 0;
     const nova = anterior + 1;
     const { cifrado, nonce } = cifrarLoginDe(k, aadConta(c.contaId, nova), blob!, prov);
@@ -350,8 +447,12 @@ export class PosseCofre {
       // A posse que este computador achava ter já venceu na nuvem: sai da lista, para a próxima tentativa pedir uma
       // nova em vez de repetir a devolução sem posse para sempre (o login novo da conta nunca chegava ao cofre).
       if (semPosse) this.posses.delete(id);
-      // "versão do cofre mudou": a nuvem diz qual é a atual; a próxima tentativa parte dela.
-      if (r.versao !== null) this.versaoServidor.set(id, r.versao);
+      // "versão do cofre mudou": alguém gravou no meio. A posse pedida de novo traz a versão e o vencimento do que está
+      // lá, e a próxima tentativa sabe qual dos dois logins é o mais novo antes de gravar por cima.
+      if (r.versao !== null) {
+        if (r.versao !== anterior) this.posses.delete(id);
+        this.versaoServidor.set(id, r.versao);
+      }
       return false;
     }
     this.recusaAvisada.delete(id);
@@ -359,6 +460,7 @@ export class PosseCofre {
     if (r.versao !== nova) this.log.erro(`o cofre gravou ${c.email} na versão ${r.versao}, e não ${nova}: o cifrado não vai abrir`);
     c.versaoCofre = r.versao ?? nova;
     this.versaoServidor.set(id, c.versaoCofre);
+    if (exp) this.venceNoCofre.set(id, exp);
     this.salvar();
     return true;
   }
@@ -375,7 +477,7 @@ export class PosseCofre {
     // o login próprio caído nunca sobe: a gravação o daria por válido na nuvem; só o Entrar neste computador o põe de pé
     if (c.precisaLogin) return false;
     const prov = this.prov(c);
-    const blob = await this.cred.ler(this.trocador.entradaDe(id));
+    const blob = await this.lerVivo(id);
     if (!oauthDe(blob, prov).refreshToken) return false;
     const anterior = c.versaoProprio ?? 0;
     const nova = anterior + 1;
@@ -446,7 +548,7 @@ export class PosseCofre {
         return await fn();
       } finally {
         const depois = hashTokenDe(await this.cred.ler(cp.pasta), prov);
-        if (opcoes.devolverSempre || antes !== depois) await this.devolverProprio(id).catch(() => false);
+        if (opcoes.devolverSempre || antes !== depois) await this.devolver(id).catch(() => false);
       }
     }
     const jaTinha = this.posses.has(id);
@@ -486,9 +588,16 @@ export class PosseCofre {
     const pasta = this.trocador.novaPasta(id);
     await this.cred.gravar(pasta, login);
     let perfil = await this.trocador.identidade(login);
+    let renovado = false;
     if (!perfil) {
       await renovar(pasta).catch(() => undefined);
-      perfil = await this.trocador.identidade(await this.cred.ler(pasta));
+      const novo = await this.cred.ler(pasta);
+      const prov = this.trocador.provedor;
+      renovado = !!oauthDe(novo, prov).refreshToken && expiraEmDe(novo, prov) > expiraEmDe(login, prov);
+      perfil = await this.trocador.identidade(novo);
+      // sem resposta de quem é, ou de uma conta que aqui usa o login próprio: ela não fica neste computador
+      const dona = perfil ? this.trocador.contaDoPerfil(perfil) : null;
+      if (renovado && (!perfil || (dona && this.conta(dona)?.proprio))) await this.guardarRenovado(contaId, cofre, novo!);
     }
     if (!perfil) {
       await this.cred.apagar(pasta);
@@ -509,7 +618,8 @@ export class PosseCofre {
     }
     c.contaId = contaId;
     c.versaoCofre = cofre.versao;
-    this.versaoServidor.set(final, cofre.versao);
+    this.anotarCofre(final, cofre);
+    if (renovado) this.renovadas.add(final);
     if (!existente && this.trocador.provedor !== "agy") {
       await this.cj
         .gravarConta(path.join(pasta, ".claude.json"), {
@@ -534,12 +644,12 @@ export class PosseCofre {
   async registrarNaNuvem(id: string): Promise<boolean> {
     const c = this.conta(id);
     // login próprio: nunca pelo registro (que grava no cofre comum); a conta já existe na nuvem
-    if (c?.proprio) return this.devolverProprio(id);
+    if (c?.proprio) return this.devolver(id);
     const k = this.chave();
     if (!c || !k || this.recusarEscrita()) return false;
     const prov = this.prov(c);
     const ativa = id === this.trocador.ativaAtual;
-    const blob = await this.cred.ler(this.trocador.entradaDe(id));
+    const blob = await this.lerVivo(id);
     if (!oauthDe(blob, prov).refreshToken) return false;
     const { cifrado, nonce } = cifrarLoginDe(k, aadRegistro(c.email), blob!, prov);
     const exp = expiraEmDe(blob, prov);
@@ -607,7 +717,7 @@ export class PosseCofre {
     if (c.proprio) {
       // login próprio: não há posse a soltar nem cofre comum; a cópia daqui vai ao cofre próprio (a da pasta segue a
       // fonte, então a recusa não segura a saída)
-      await this.devolverProprio(id).catch(() => false);
+      await this.devolver(id).catch(() => false);
       this.tirarDaSaida(id);
       return;
     }
@@ -625,6 +735,12 @@ export class PosseCofre {
       }
       // a posse segue na mão se a nuvem não respondeu: fica na lista e solta na próxima busca
       if (this.posses.has(id)) await this.soltar(id);
+      this.tirarDaSaida(id);
+      return;
+    }
+    if (this.posses.has(id) && this.cofreMaisNovo(id, copia)) {
+      // a posse venceu enquanto este computador dormia, e outro renovou a conta: a do cofre fica, e nada sobe daqui
+      await this.soltar(id); // sem resposta da nuvem, a posse segue na mão: fica na lista e solta na próxima busca
       this.tirarDaSaida(id);
       return;
     }
@@ -664,13 +780,16 @@ export class PosseCofre {
   /** Depois que uma conta parada subiu ao cofre (o agente usa para dizer à nuvem que o login dela voltou a valer). */
   aposDevolver: (id: string) => Promise<void> = async () => undefined;
 
-  /** As sessões renovaram a conta em uso: sobe a cópia nova ao cofre (no máximo uma vez por minuto). */
+  /**
+   * O login da conta em uso foi renovado (pelas sessões, ou pelo agente ao repor ou trocar): sobe a cópia nova ao cofre,
+   * no máximo uma vez por minuto. A que não subiu (sem rede, posse vencida) tenta de novo.
+   */
   async subirAtivaSePreciso(): Promise<void> {
     const ativa = this.trocador.ativaAtual;
-    if (!this.subirAtiva || !ativa) return;
-    if (!this.conta(ativa)?.proprio && this.posses.get(ativa) !== "uso") return;
+    if (!ativa || !this.renovadas.has(ativa)) return;
+    const c = this.conta(ativa);
+    if (!c || (!c.proprio && this.posses.get(ativa) !== "uso")) return;
     if (this.relogio.agora() - this.ultimaSubidaAtiva < 60) return;
-    this.subirAtiva = false;
     this.ultimaSubidaAtiva = this.relogio.agora();
     await this.devolver(ativa).catch(() => false);
   }

@@ -388,9 +388,7 @@ export class Agente {
           this.aplicarModelo(true);
         }
       },
-      aoRenovarPrincipal: () => {
-        if (this.posse) this.posse.subirAtiva = true;
-      },
+      aoRenovar: (id) => void this.posse?.renovadas.add(id),
     }, () => this.salvar());
     this.trocador.sombra = d.sombra;
     // O Trocador do agy (v2): as peças dele (montagem-agy.ts) sobre o MESMO estado — a ativa e os relógios dele
@@ -409,9 +407,7 @@ export class Agente {
       ganchos: {
         podeRenovar: () => !d.sombra,
         aoConectar: (id) => this.fundo(this.registrarNaNuvem(id)),
-        aoRenovarPrincipal: () => {
-          if (this.posseAgy) this.posseAgy.subirAtiva = true;
-        },
+        aoRenovar: (id) => void this.posseAgy?.renovadas.add(id),
       },
     });
     this.trocadorAgy.sombra = d.sombra;
@@ -2013,8 +2009,10 @@ export class Agente {
     // A nuvem só dá posse de uso da conta que ela atribuiu a este computador; se atribuiu outra, a troca vem já.
     if (this.estado.nuvem.atribuicaoConta && this.estado.nuvem.atribuicaoConta !== c.contaId) return;
     const r = await this.posse!.pegar(ativa, "uso");
-    if (r.ok) this.posse!.posses.set(ativa, "uso");
-    else if (this.semLivre !== `posse:${ativa}`) {
+    if (r.ok) {
+      this.posse!.posses.set(ativa, "uso");
+      await this.posse!.conferirCopiaDaAtiva(ativa);
+    } else if (this.semLivre !== `posse:${ativa}`) {
       this.semLivre = `posse:${ativa}`;
       this.trocador.evento("alerta", `${c.email} está em uso aqui, mas a nuvem não deu a posse (${r.erro ?? "sem motivo"}).`, { conta: ativa });
     }
@@ -2028,8 +2026,10 @@ export class Agente {
     // A nuvem só dá posse de uso da conta que ela atribuiu a este computador; se atribuiu outra, a troca vem já.
     if (this.estado.nuvem.atribuicaoContaAgy && this.estado.nuvem.atribuicaoContaAgy !== c.contaId) return;
     const r = await this.posseAgy.pegar(ativa, "uso");
-    if (r.ok) this.posseAgy.posses.set(ativa, "uso");
-    else if (this.semLivreAgy !== `posse:${ativa}`) {
+    if (r.ok) {
+      this.posseAgy.posses.set(ativa, "uso");
+      await this.posseAgy.conferirCopiaDaAtiva(ativa);
+    } else if (this.semLivreAgy !== `posse:${ativa}`) {
       this.semLivreAgy = `posse:${ativa}`;
       this.trocadorAgy.evento("alerta", `${c.email} (agy) está em uso aqui, mas a nuvem não deu a posse (${r.erro ?? "sem motivo"}).`, { conta: ativa });
     }

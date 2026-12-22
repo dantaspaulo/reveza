@@ -996,6 +996,8 @@ export class Trilhas {
       if (this.d.sombra || (this.falhas.get(`posse#${destino}`) ?? 0) > this.agora()) return;
       const r = await nuvem.pegarPosse(x.conta_id, "uso", POSSE_S);
       if (r.ok) {
+        // o vencimento do que está no cofre: o login da trilha não sobe por cima de um mais novo
+        if (r.cofre) posse.anotarCofre(destino, r.cofre);
         posse.posses.set(destino, "uso");
         this.falhas.delete(`posse#${destino}`);
       } else {
@@ -1049,7 +1051,9 @@ export class Trilhas {
     t.versaoNuvem = x.versao;
     // a que saiu volta ao cofre depois da conferência da troca (5 s, até 3 refeitas)
     if (res.de && res.de !== id) posse.marcarParaSair(res.de, this.agora() + 20);
-    this.subidas.set(t.empresa, { hash: hashToken(await this.d.cred.ler(t.pasta).catch(() => null)), em: this.agora() });
+    // o login que entrou renovado ainda não está no cofre: sem o hash dele, a próxima volta o manda
+    const noCofre = !posse.renovadas.has(id);
+    this.subidas.set(t.empresa, { hash: noCofre ? hashToken(await this.d.cred.ler(t.pasta).catch(() => null)) : null, em: this.agora() });
     this.d.salvar();
     this.d.aoTrocar(t.empresa);
   }
@@ -1063,7 +1067,8 @@ export class Trilhas {
       if (antes && this.agora() - antes.em < SUBIR_TRILHA_S) continue;
       const h = hashToken(await this.d.cred.ler(t.pasta).catch(() => null));
       if (!h || h === antes?.hash) continue;
-      if (await posse.devolver(t.conta).catch(() => false)) this.subidas.set(t.empresa, { hash: h, em: this.agora() });
+      const subiu = await posse.devolver(t.conta).catch(() => false);
+      this.subidas.set(t.empresa, { hash: subiu ? h : (antes?.hash ?? null), em: this.agora() });
     }
   }
 

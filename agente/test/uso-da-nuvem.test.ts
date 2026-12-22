@@ -65,6 +65,26 @@ describe("uso da nuvem na visão pública", () => {
     assert.equal(publica(b).estado, "esgotada");
   });
 
+  test("o erro da última leitura daqui não aparece ao lado da leitura da nuvem; o pedido de login aparece", async () => {
+    await preparar();
+    const { b } = await contas();
+    const erro = () => (m.agente.publico().contas as { id: string; erro: string | null }[]).find((c) => c.id === b)!.erro;
+    const local = m.agente.estado.contas[b]!;
+    local.erro = "leitura falhou (rede)";
+    assert.equal(erro(), "leitura falhou (rede)", "sem a leitura da nuvem, o erro daqui vale");
+    banco.usoContas = [daNuvem(CB, 89)];
+    await m.agente.usoDaNuvem!.ler(true);
+    assert.equal(erro(), null);
+    assert.equal(local.erro, "leitura falhou (rede)", "o estado guardado não muda");
+    banco.usoContas = [daNuvem(CB, 89, 60, null)];
+    await m.agente.usoDaNuvem!.ler(true);
+    assert.equal(erro(), "leitura falhou (rede)", "sem outro computador com a conta, quem está falhando é este");
+    Object.assign(local, { precisaLogin: true, erro: "login recusado (401)" });
+    banco.usoContas = [daNuvem(CB, 89)];
+    await m.agente.usoDaNuvem!.ler(true);
+    assert.equal(erro(), "login recusado (401)");
+  });
+
   test("o estado guardado, a decisão e o histórico não mudam", async () => {
     await preparar();
     const { b } = await contas();

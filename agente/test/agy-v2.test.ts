@@ -175,6 +175,22 @@ describe("posse v2: conta do agy no cofre", () => {
     assert.equal(oauthDe(aberto.login, "agy").refreshToken, "rA1", "o token de renovação do agy sobrevive ao cofre");
   });
 
+  test("conta do agy em uso: o login renovado dela sobe; o de uma conta desconhecida, não", async () => {
+    const m = await montarPosseAgy();
+    assert.ok((await m.posse.pegar(m.id, "renovacao")).ok);
+    m.estado.ativaAgy = m.id;
+    await m.cred.gravar("principal", blobAgy("Z1", 7200, m.relogio.agora()));
+    assert.equal(await m.posse.devolver(m.id), false);
+    assert.equal(m.banco.contas.get(m.contaNuvem.id)!.cofre, null, "nada subiu no nome da conta");
+    const renovado = blobAgy("A2", 7200, m.relogio.agora()) as unknown as { token: Record<string, unknown> };
+    renovado.token["refresh" + "_token"] = "rA1"; // no agy, renovar não muda o token de renovação
+    await m.cred.gravar("principal", renovado as unknown as Blob);
+    assert.equal(await m.posse.devolver(m.id), true);
+    const cofre = m.banco.contas.get(m.contaNuvem.id)!.cofre!;
+    const aberto = decifrarLoginDe(m.chave, aadConta(m.contaNuvem.id, cofre.versao), cofre.cifrado, cofre.nonce);
+    assert.equal(oauthDe(aberto.login, "agy").accessToken, "A2");
+  });
+
   test("sincronizar põe a cópia mais nova do cofre na pasta da conta do agy", async () => {
     const m = await montarPosseAgy();
     // a cópia local é velha; a do cofre é um token novo da mesma conta

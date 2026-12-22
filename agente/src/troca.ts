@@ -66,8 +66,8 @@ export interface Ganchos {
   /** Conta nova apareceu na principal ou numa pasta (para registrar na nuvem). */
   aoConectar?(id: string): void;
   aoEvento?(tipo: TipoEvento, texto: string, dados: Record<string, unknown>): void;
-  /** O token da conta em uso mudou na principal (as sessões renovaram). */
-  aoRenovarPrincipal?(id: string): void;
+  /** O login desta conta mudou aqui: as sessões renovaram o da principal, ou o agente renovou o guardado. */
+  aoRenovar?(id: string): void;
 }
 
 /**
@@ -323,6 +323,35 @@ export class Trocador {
     return cache[h]!;
   }
 
+  /**
+   * O login que está na principal é mesmo desta conta? Quem entra em outra conta à mão troca o login sem o agente ver, e
+   * até a conferência seguinte ele ainda consta como o da conta de antes: mandá-lo assim ao cofre poria o login de uma
+   * conta no nome de outra. Sem prova guardada e sem resposta da Anthropic, não. No agy, que não diz de quem é o login,
+   * a prova é o token de renovação, que lá não muda quando o de acesso é renovado.
+   */
+  async principalEhDe(id: string, blob: Blob | null): Promise<boolean> {
+    const h = this.hashP(blob);
+    if (!h) return false;
+    if (this.ultimaPrincipal?.[0] === id && this.hashP(this.ultimaPrincipal[1]) === h) return true;
+    if (this.provedor === "agy" && (await this.contaDoToken(blob!)) === id) return true;
+    const perfil = await this.identidade(blob).catch(() => null);
+    return !!perfil && this.contaDoPerfil(perfil) === id;
+  }
+
+  /**
+   * O login de uma trilha é de outra conta, que o Reveza conheça ou não? Só uma identidade respondida diz que sim: o
+   * perfil não responde com o token vencido, e o token de renovação dele ainda é o mais novo da conta.
+   */
+  async loginDeOutraConta(id: string, blob: Blob | null): Promise<boolean> {
+    const perfil = await this.identidade(blob).catch(() => null);
+    if (!perfil) return false;
+    const quem = this.contaDoPerfil(perfil);
+    if (quem !== null) return quem !== id;
+    const c = this.estado.contas[id];
+    if (c?.accountUuid && perfil.accountUuid) return true;
+    return !!perfil.email && perfil.email.toLowerCase() !== c?.email; // conta daqui sem código guardado: vale o e-mail
+  }
+
   contaDoPerfil(perfil: Perfil): string | null {
     // no agy não há uuid de conta/organização: a identidade é o e-mail que o /usage devolve
     if (this.provedor === "agy") {
@@ -520,7 +549,7 @@ export class Trocador {
     }
     const antes = this.ultimaPrincipal;
     this.ultimaPrincipal = [id, blob];
-    if (antes && antes[0] === id && this.hashP(antes[1]) !== this.hashP(blob)) this.ganchos.aoRenovarPrincipal?.(id);
+    if (antes && antes[0] === id && this.hashP(antes[1]) !== this.hashP(blob)) this.ganchos.aoRenovar?.(id);
     const c = this.estado.contas[id]!;
     c.precisaLogin = false;
     c.tokenExpiraEm = this.expiraP(blob) || null;
@@ -719,8 +748,8 @@ export class Trocador {
     await this.cred.gravar(pasta, this.comLoginP(guardada, this.soLoginP(visto)));
   }
 
-  /** Cópia do login que sai da principal sem ter dono no Reveza: nada se perde, mesmo login morto. */
-  private guardarCopiaDaPrincipal(atual: Blob): void {
+  /** Cópia do login que sai daqui sem ter dono no Reveza: nada se perde, mesmo login morto. */
+  guardarCopiaDaPrincipal(atual: Blob): void {
     try {
       const pasta = path.join(this.c.base, "copias");
       fs.mkdirSync(pasta, { recursive: true, mode: 0o700 });
@@ -764,22 +793,11 @@ export class Trocador {
 
   // ------------------------------------------------------------------------------------------------ trilhas (0.18.0)
 
-  /**
-   * O login que está numa trilha é mesmo da conta que a trilha diz ter? Só uma identidade conhecida e diferente diz que
-   * não (o perfil não responde com o token vencido, e o token de renovação dele ainda é o mais novo da conta).
-   */
-  private async loginDaTrilhaE(blob: Blob, id: string): Promise<boolean> {
-    const perfil = await this.identidade(blob).catch(() => null);
-    if (!perfil) return true;
-    const quem = this.contaDoPerfil(perfil);
-    return quem === null || quem === id;
-  }
-
   /** O login mais novo da conta que sai da trilha volta à pasta dela (as sessões da empresa o renovaram lá). */
   private async guardarDaTrilha(t: TrilhaLocal, id: string, blob: Blob | null): Promise<void> {
     const c = this.estado.contas[id];
     if (!c || !this.hashP(blob)) return;
-    if (!(await this.loginDaTrilhaE(blob!, id))) {
+    if (await this.loginDeOutraConta(id, blob)) {
       // alguém entrou noutra conta dentro da trilha: o login fica guardado, mas não na pasta desta conta
       this.guardarCopiaDaPrincipal(blob!);
       this.evento("aviso", `A trilha de ${t.nome} estava num login que não é de ${c.email}; guardei uma cópia dele e não o pus na pasta da conta.`, { conta: id, empresa: t.empresa });
@@ -949,6 +967,8 @@ export class Trocador {
       const depois = this.expiraP(await this.cred.ler(c.pasta));
       if (depois > antes && depois > this.agora() + RENOVAR_ANTES_S) {
         delete this.tropecoDesde[id];
+        // o de antes não renova mais: a cópia da nuvem precisa ser esta (22/12/2026)
+        this.ganchos.aoRenovar?.(id);
         return true;
       }
       if (r && LOGIN_MORTO.test(`${r.saida}\n${r.erro}`)) morto = true;
@@ -1450,7 +1470,9 @@ export class Trocador {
           lidoEm: c.lidoEm,
           fonte: c.fonte,
           tokenExpiraEm: c.tokenExpiraEm,
-          erro: c.erro,
+          // conta com outro computador: o erro guardado é da última leitura feita aqui, antes de ela ir para lá, e ao lado
+          // do número novo da nuvem fazia a conta parecer com defeito (22/12/2026). O pedido de login continua aparecendo.
+          erro: usar && fora.com !== null && !c.precisaLogin ? null : c.erro,
           conectadaEm: c.conectadaEm,
           ...(usar ? { daNuvem: true, emUsoNo: fora.com } : {}),
         };
