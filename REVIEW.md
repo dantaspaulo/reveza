@@ -171,6 +171,10 @@ teste, o CHANGELOG ou a release.
   arquivo movido ou reescrito); o uso deles nunca entra na `uso_tokens` nem no que soma a cota das contas do Claude
   (alertas, resumo, saída, uso estranho, relatório por empresa); a leitura do disco aguenta linha quebrada, arquivo
   sumido e caminho do Windows; o painel com a nuvem de antes volta à leitura em páginas.
+- **login que sobe ao cofre** (0.30.1, `agente/src/posse.ts`): todo caminho que renova marca a conta em `renovadas`
+  (`aoRenovar`), e toda subida passa por `devolver`. Três regras seguram o que sobe: a prova de que o login é daquela
+  conta (`principalEhDe`; na trilha, `loginDeOutraConta`), nunca por cima de um login que vence depois (`cofreMaisNovo`)
+  e a marca que sai antes da leitura e volta se a subida falhar. Caminho novo que renova ou grava login passa pelas três.
 
 ## Sempre precisa de gente (risco alto)
 - login e permissão, migração da nuvem, CI, instalador e o lançador das trilhas.

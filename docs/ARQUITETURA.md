@@ -104,6 +104,22 @@ O token de renovação gira a cada uso. Dois computadores com a mesma cópia que
   em 16/11/2026 um login refeito num computador nunca chegou ao cofre, e os outros seguiram recebendo a cópia cancelada.
   A devolução recusada por "sem posse" (a posse venceu e outro pegou) larga a posse local e avisa uma vez, sem repetir
   a cada busca; a retomada para devolver na saída que a nuvem recusa volta a tentar 5 minutos depois.
+- O login renovado sobe enquanto a conta está em uso, por qualquer caminho: as sessões renovando, o agente repondo a
+  conta num computador parado, a troca de uma conta perto de vencer, o Corrigir, a conta que chega do cofre e a trilha
+  de projeto. `PosseCofre.renovadas` guarda as contas com o login daqui mais novo que o do cofre; a conta em uso sobe na
+  busca seguinte, no máximo uma vez por minuto, e a subida que falha tenta de novo. Ao retomar a posse (o agente religou
+  ou ela venceu), o vencimento diz qual das duas cópias é a mais nova: a daqui sobe, ou a do cofre fica. Antes, só a
+  renovação feita pelas sessões subia: num computador sem sessões, o agente repunha a conta renovada a cada 8 h e o cofre
+  ficava com o login de antes, que já não renova (22/12/2026).
+- O login em uso só vai à nuvem com a prova de que é daquela conta (`Trocador.principalEhDe`): o último conferido, ou a
+  resposta da Anthropic; no agy, o token de renovação, que lá não muda. Quem entra em outra conta à mão troca o login
+  antes de o agente ver, e sem esta conferência o login de uma conta subiria no nome de outra. Sem resposta, a subida
+  espera. Na trilha de um projeto, só o login que se sabe ser de outra conta é recusado.
+- O login daqui nunca sobe por cima de um mais novo do cofre (`cofreMaisNovo`), em nenhum caminho: a conta em uso, a
+  saída, a trilha e o desligamento do serviço. Acontece quando a posse vence com o computador dormindo e outro renova.
+- A conta que chega do cofre com o login vencido é renovada antes de se saber de quem ela é. Se a resposta não vem, a
+  cópia nova volta ao cofre antes de a daqui ser apagada: a de antes já não renova. Se a nuvem não aceitar, ela fica em
+  `copias/` neste computador.
 
 ### 5b. A mesma conta em dois computadores: o login próprio (0.28.0)
 

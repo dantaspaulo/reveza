@@ -7,6 +7,37 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.30.1 · 22/12/2026
+
+Correção do login guardado na nuvem. Num computador parado, o login da conta em uso era renovado e a cópia da nuvem
+ficava com o anterior, que já não vale: o próximo computador a receber aquela conta podia ter de pedir login de novo.
+Muda só o programa dos computadores.
+
+### O que muda
+
+- **O login renovado sempre vai à nuvem.** Antes, só a renovação feita pelas sessões abertas subia. Agora sobe também a
+  que o próprio Reveza faz: ao pôr de volta a conta num computador sem sessões, ao trocar para uma conta com o login
+  perto de vencer, no botão Corrigir, na conta que chega da nuvem e na conta de um projeto separado. Se a internet
+  falhar na hora, ele tenta de novo um minuto depois.
+- **O login velho não apaga o novo.** Quando um computador dormia e outro renovava a mesma conta, o primeiro podia
+  mandar a cópia velha por cima ao trocar de conta ou ao reiniciar o serviço. Agora ele compara os dois e fica o mais novo.
+- **Cada login no nome da conta certa.** Quem entra em outra conta à mão troca o login antes de o Reveza perceber.
+  Agora ele confere de quem é o login antes de guardar na nuvem; sem resposta, espera.
+- **Renovação com a internet falhando.** Uma conta que chegava da nuvem com o login vencido e era renovada podia perder
+  o login novo se a conferência de quem é ela falhasse logo depois. O login novo volta à nuvem.
+- **Aviso velho no status.** A conta que está com outro computador mostrava, ao lado do número certo, o erro da última
+  leitura feita neste. O erro velho não aparece mais; o pedido de login continua aparecendo.
+
+- **Custo do modelo novo no Uso.** O modelo lançado agora em dezembro era contado com o nome e o preço de um mais antigo,
+  e o valor equivalente saía cerca de uma vez e meia o certo. Agora ele tem nome e preço próprios, e uma versão que o
+  Reveza ainda não conhece não é mais confundida com a anterior. O que já foi gravado antes da atualização fica como está.
+
+### Para atualizar
+
+- **Computadores**: no painel, Computadores, Atualizar (ou `npx github:dantaspaulo/reveza --atualizar` no terminal de
+  cada um). Quem deixou a atualização automática ligada não precisa fazer nada.
+- **Nuvem e painel**: sem mudança; só acompanham o número da versão.
+
 ## 0.30.0 · 18/12/2026
 
 O Uso do painel passa a somar os outros assistentes de programação além do Claude Code: o OpenAI pelo Codex e o Gemini
