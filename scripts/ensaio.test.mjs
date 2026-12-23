@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { ARGS_DO_DIFF, chamadoDireto, ensaioVale, execucaoDoEnsaio, FLUXOS, repositorioDoOrigin, soDocumentacao } from "./ensaio.mjs";
+import { ARGS_DO_DIFF, FLUXOS, chamadoDireto, conferirAqui, ensaioVale, esperarFluxo, execucaoDoEnsaio, faltouMaquina, lerEnsaio, repositorioDoOrigin, soDocumentacao } from "./ensaio.mjs";
 
 test("documentação e imagens não pedem ensaio; código, testes, scripts e travas pedem", () => {
   assert.equal(soDocumentacao(["README.md", "README.en.md", "docs/ARQUITETURA.md", "docs/imagens/pt/visao.webp"]), true);
@@ -123,4 +123,56 @@ test("o patch do ensaio leva arquivo binário e ignora a configuração de git d
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const SEM_MAQUINA = "The job was not acquired by Runner of type hosted even after multiple attempts";
+
+test("faltou máquina no GitHub: só quando nada do trabalho rodou e o GitHub disse que a máquina não veio", () => {
+  const verde = { id: 1, conclusion: "success", steps: [{}, {}] };
+  const cancelado = { id: 2, conclusion: "cancelled", steps: [] };
+  const falhou = { id: 3, conclusion: "failure", steps: [{}, {}] };
+  assert.equal(faltouMaquina([verde, cancelado], { 2: [SEM_MAQUINA, "longer queue times"] }), true);
+  assert.equal(faltouMaquina([verde, cancelado], { 2: ["The run was canceled by @fulana."] }), false, "cancelado à mão não se repete");
+  assert.equal(faltouMaquina([verde, cancelado], {}), false, "sem a explicação do GitHub, fica vermelho");
+  assert.equal(faltouMaquina([verde, falhou], { 3: ["Process completed with exit code 1."] }), false);
+  assert.equal(faltouMaquina([cancelado, falhou], { 2: [SEM_MAQUINA], 3: [] }), false, "um teste falhou de verdade ao lado");
+  assert.equal(faltouMaquina([{ id: 4, conclusion: "failure", steps: [{}] }], { 4: [SEM_MAQUINA] }), false, "começou a rodar");
+  assert.equal(faltouMaquina([{ id: 5, conclusion: null, steps: [] }], { 5: [SEM_MAQUINA] }), false, "ainda não terminou");
+  assert.equal(faltouMaquina([verde], {}), false);
+  assert.equal(faltouMaquina([], {}), false, "execução que nem abriu trabalho");
+  assert.equal(faltouMaquina(undefined, undefined), false);
+});
+
+test("sem máquina, só aquele fluxo é pedido de novo; o verde tem de vir, e teste que falhou não se repete", async () => {
+  // `fim`: como cada execução termina, na ordem ("verde", "maquina" ou "teste")
+  const rodar = async (fim, max) => {
+    const pedidos = [];
+    const r = await esperarFluxo("instalar.yml", 0, {
+      passou: async (run) => fim[run] === "verde",
+      semMaquina: async (run) => fim[run] === "maquina",
+      pedir: async (f) => (pedidos.push(f), pedidos.length),
+      max,
+    });
+    return { ...r, pedidos };
+  };
+  assert.deepEqual(await rodar(["verde"]), { ok: true, run: 0, pedidos: [] });
+  assert.deepEqual(await rodar(["maquina", "maquina", "verde"]), { ok: true, run: 2, pedidos: ["instalar.yml", "instalar.yml"] });
+  assert.deepEqual(await rodar(["teste", "verde"]), { ok: false, run: 0, pedidos: [] });
+  assert.deepEqual(await rodar(["maquina", "teste", "verde"]), { ok: false, run: 1, pedidos: ["instalar.yml"] });
+  assert.deepEqual(await rodar(["maquina", "maquina", "maquina", "verde"], 2), { ok: false, run: 2, pedidos: ["instalar.yml", "instalar.yml"] }, "tem limite");
+});
+
+test("--so-aqui roda as cinco partes daqui, para na primeira que falha e não anota o ensaio", () => {
+  const antes = lerEnsaio();
+  const feitos = [];
+  conferirAqui((nome, cmd, args, pasta) => feitos.push(`${pasta}: ${cmd} ${args.join(" ")}`));
+  assert.deepEqual(feitos, [".: npm test", "agente: npm test", "nuvem: npm test", "painel: npx tsc -b --noEmit", "painel: npx vitest run"]);
+  assert.equal(lerEnsaio(), antes, "conferir aqui não libera a publicação");
+  const ate = [];
+  const falhaNoAgente = (nome) => {
+    ate.push(nome);
+    if (nome === "testes do agente") throw new Error("falhou");
+  };
+  assert.throws(() => conferirAqui(falhaNoAgente), /falhou/);
+  assert.deepEqual(ate, ["testes da raiz", "testes do agente"]);
 });

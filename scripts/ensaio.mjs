@@ -2,13 +2,16 @@
 // Ensaio antes de publicar: nenhuma execução vermelha no GitHub depois do envio. Pedido do Paulo (12/10/2026): "não pode
 // ter falha ali... corrija sempre... mas não desligue os testes".
 //
-//   node scripts/ensaio.mjs
+//   node scripts/ensaio.mjs             o ensaio inteiro (abaixo)
+//   node scripts/ensaio.mjs --so-aqui   só a parte 1, também com mudança sem commit: confere, e não libera a publicação
 //
 // 1. Roda aqui, primeiro, tudo o que dá para rodar no Mac: os testes da raiz, do agente, da nuvem e do painel (tsc e
 //    vitest). Falhou aqui, nada vai ao GitHub.
 // 2. Leva a mudança ainda não publicada (git diff origin/main) para os três testes do GitHub que este Mac não roda
 //    (instalação nos três sistemas, Windows de verdade e ponta a ponta): pequena, no próprio disparo; grande, por um
 //    gist secreto do dono, apagado no fim. Cada disparo leva um id, e o fluxo dá à execução o nome "ensaio <id>".
+//    Quando o GitHub não tem máquina livre e cancela o trabalho sem começar, só aquele fluxo é pedido de novo, com a
+//    mesma mudança: teste que falhou não se repete, e nada passa sem o verde dos três.
 // 3. Tudo verde: anota a árvore do HEAD em .git/reveza-ensaio. O `lancar` e o pre-push da main só aceitam envio de
 //    código com o ensaio verde da mesma árvore (ou da árvore de antes do commit de versão).
 //
@@ -78,6 +81,41 @@ export function execucaoDoEnsaio(lista, id) {
   return r ? r.databaseId : null;
 }
 
+/** Quantas vezes um fluxo é pedido de novo por falta de máquina (o GitHub desiste em 15 min: dá até 1 h 30 a mais). */
+export const PEDIDOS_A_MAIS = 6;
+
+/**
+ * O GitHub ficou sem máquina para este fluxo? Só quando todo trabalho que não passou nem começou (nenhum passo rodou) e o
+ * GitHub disse que a máquina não veio. Falha de teste, execução cancelada à mão ou resposta que falta não contam: seguem
+ * vermelhas. `trabalhos`: os da execução; `avisos`: as mensagens do GitHub por id do trabalho.
+ */
+export function faltouMaquina(trabalhos, avisos) {
+  const ruins = (Array.isArray(trabalhos) ? trabalhos : []).filter((t) => t?.conclusion !== "success" && t?.conclusion !== "skipped");
+  return (
+    ruins.length > 0 &&
+    ruins.every(
+      (t) =>
+        !!t?.conclusion &&
+        Array.isArray(t.steps) &&
+        t.steps.length === 0 &&
+        (avisos?.[t.id] ?? []).some((m) => /not acquired by runner/i.test(String(m))),
+    )
+  );
+}
+
+/**
+ * Espera a execução de um fluxo e pede outra enquanto faltar máquina. Devolve a execução que valeu e se ela passou.
+ * `passou(run)`, `semMaquina(run)` e `pedir(fluxo)` falam com o GitHub (nos testes, são de mentira).
+ */
+export async function esperarFluxo(fluxo, run, { passou, semMaquina, pedir, avisar = () => undefined, max = PEDIDOS_A_MAIS }) {
+  for (let n = 0; ; n++) {
+    if (await passou(run)) return { ok: true, run };
+    if (n >= max || !(await semMaquina(run))) return { ok: false, run };
+    avisar(`· GitHub sem máquina livre para o ${fluxo}: peço de novo (${n + 1} de ${max})`);
+    run = await pedir(fluxo);
+  }
+}
+
 export function lerEnsaio(raiz = RAIZ) {
   const f = arquivoDoEnsaio(raiz);
   return existsSync(f) ? readFileSync(f, "utf8").trim() : null;
@@ -111,6 +149,20 @@ function rodarAqui(nome, cmd, args, cwd) {
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Tudo o que dá para rodar neste computador, na ordem: a primeira falha para o resto. */
+const PASSOS_DAQUI = [
+  ["testes da raiz", "npm", ["test"], "."],
+  ["testes do agente", "npm", ["test"], "agente"],
+  ["testes da nuvem", "npm", ["test"], "nuvem"],
+  ["painel: tipos", "npx", ["tsc", "-b", "--noEmit"], "painel"],
+  ["painel: testes", "npx", ["vitest", "run"], "painel"],
+];
+
+/** A conferência local (`--so-aqui`). Não anota o ensaio: sem os três sistemas do GitHub, a versão não sai. */
+export function conferirAqui(rodar = rodarAqui) {
+  for (const p of PASSOS_DAQUI) rodar(...p);
+}
+
 async function principal() {
   if (git("status", "--porcelain", "--untracked-files=no")) throw new Error("há mudança sem commit: commite (com pathspec) antes do ensaio");
   // o commit fica fixo do começo ao fim: outra sessão pode commitar no meio, e a prova tem de ser desta árvore
@@ -119,11 +171,7 @@ async function principal() {
   const REPO = repositorioDoOrigin(git("remote", "get-url", "origin"));
   if (!REPO) throw new Error("o origin não é um repositório do GitHub: o ensaio roda nos testes do GitHub do projeto");
   // 1. aqui
-  rodarAqui("testes da raiz", "npm", ["test"], ".");
-  rodarAqui("testes do agente", "npm", ["test"], "agente");
-  rodarAqui("testes da nuvem", "npm", ["test"], "nuvem");
-  rodarAqui("painel: tipos", "npx", ["tsc", "-b", "--noEmit"], "painel");
-  rodarAqui("painel: testes", "npx", ["vitest", "run"], "painel");
+  conferirAqui();
   // 2. no GitHub
   git("fetch", "-q", "origin");
   const diff = execFileSync("git", [...ARGS_DO_DIFF, "origin/main", commit], { cwd: RAIZ, maxBuffer: 256 * 1024 * 1024 });
@@ -146,24 +194,46 @@ async function principal() {
     }
     // cada disparo leva um id, e o fluxo dá à execução o nome "ensaio <id>": acha a dele mesmo com outro ensaio em
     // paralelo e sem depender do relógio deste computador
-    const id = randomBytes(6).toString("hex");
-    for (const f of FLUXOS) gh("workflow", "run", f, "-R", REPO, "-f", `id=${id}`, ...campo);
-    const ids = {};
-    for (let i = 0; i < 30 && Object.keys(ids).length < FLUXOS.length; i++) {
-      await esperar(4000);
-      for (const f of FLUXOS) {
-        if (ids[f]) continue;
-        const l = JSON.parse(gh("run", "list", "-R", REPO, "-w", f, "-e", "workflow_dispatch", "-L", "20", "--json", "databaseId,displayTitle"));
-        const r = execucaoDoEnsaio(l, id);
-        if (r) ids[f] = r;
+    const pedir = async (fluxos) => {
+      const id = randomBytes(6).toString("hex");
+      for (const f of fluxos) gh("workflow", "run", f, "-R", REPO, "-f", `id=${id}`, ...campo);
+      const ids = {};
+      for (let i = 0; i < 30 && Object.keys(ids).length < fluxos.length; i++) {
+        await esperar(4000);
+        for (const f of fluxos) {
+          if (ids[f]) continue;
+          const l = JSON.parse(gh("run", "list", "-R", REPO, "-w", f, "-e", "workflow_dispatch", "-L", "20", "--json", "databaseId,displayTitle"));
+          const r = execucaoDoEnsaio(l, id);
+          if (r) ids[f] = r;
+        }
       }
-    }
-    if (Object.keys(ids).length < FLUXOS.length) throw new Error("não achei as execuções do ensaio no GitHub");
+      if (Object.keys(ids).length < fluxos.length) throw new Error("não achei as execuções do ensaio no GitHub");
+      return ids;
+    };
+    const semMaquina = (run) => {
+      try {
+        const { jobs } = JSON.parse(gh("api", `repos/${REPO}/actions/runs/${run}/jobs?per_page=100`));
+        const avisos = {};
+        for (const t of jobs) {
+          if (t.conclusion === "success" || t.conclusion === "skipped") continue;
+          avisos[t.id] = JSON.parse(gh("api", `repos/${REPO}/check-runs/${t.id}/annotations`)).map((x) => x.message);
+        }
+        return faltouMaquina(jobs, avisos);
+      } catch {
+        return false; // sem a resposta do GitHub não dá para saber: fica vermelho, como antes
+      }
+    };
+    const ids = await pedir(FLUXOS);
     console.log(`· GitHub: ${FLUXOS.map((f) => `${f} #${ids[f]}`).join(", ")} (uns 10 minutos)`);
     const falhas = [];
     for (const f of FLUXOS) {
-      const r = spawnSync("gh", ["run", "watch", String(ids[f]), "-R", REPO, "--exit-status", "--interval", "30"], { cwd: RAIZ, stdio: "ignore" });
-      if (r.status !== 0) falhas.push(`${f}: https://github.com/${REPO}/actions/runs/${ids[f]}`);
+      const r = await esperarFluxo(f, ids[f], {
+        passou: (run) => spawnSync("gh", ["run", "watch", String(run), "-R", REPO, "--exit-status", "--interval", "30"], { cwd: RAIZ, stdio: "ignore" }).status === 0,
+        semMaquina,
+        pedir: async (fluxo) => (await pedir([fluxo]))[fluxo],
+        avisar: (m) => console.log(m),
+      });
+      if (!r.ok) falhas.push(`${f}: https://github.com/${REPO}/actions/runs/${r.run}`);
     }
     if (falhas.length) throw new Error(`o ensaio ficou vermelho no GitHub (nada foi publicado):\n  ${falhas.join("\n  ")}`);
   } finally {
@@ -183,7 +253,11 @@ if (chamadoDireto(import.meta.url)) {
     console.error("\ninterrompido: confira se ficou gist do ensaio (gh gist list) e apague");
     process.exit(130);
   });
-  principal().catch((e) => {
+  const soAqui = async () => {
+    conferirAqui();
+    console.log("tudo verde neste computador; para publicar, falta o ensaio inteiro");
+  };
+  (process.argv.includes("--so-aqui") ? soAqui : principal)().catch((e) => {
     console.error(e.message);
     process.exit(1);
   });
