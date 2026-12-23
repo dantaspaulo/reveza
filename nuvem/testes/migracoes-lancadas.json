@@ -1,5 +1,5 @@
 {
-  "ate": "0.30.0",
+  "ate": "0.31.0",
   "migracoes": {
     "0001_base.sql": "40e90c5da0e27cdf1bf333aae7f29c0f73866c44662b74b79214b9e9d5fda51a",
     "0002_agente.sql": "ce8fc7fe2007c8d3e5144ccab41c443fc4e96a97f1d9c995c3f0b86fc25efdc4",
@@ -74,6 +74,7 @@
     "0071_troca_pedida.sql": "e9376eaac06b0cd21e20c1d37a42d954ac46420a4d047361eb5b60ece328fd01",
     "0072_fora_da_trilha.sql": "53eebd1bd5356e1db557ddddbdf67619c4ebadd412626d276964c25e07bcaaab",
     "0073_uso_provedores.sql": "bf219cf833128324bdf9b8f1c0aa3a03b5e7277a6633b7f7698074cb3bed7ae2",
-    "0074_uso_provedores_funcoes.sql": "917c1d9c4b684b368e717133208ae2b60cd2c5940a8d0db838ecb8a059ce2fdf"
+    "0074_uso_provedores_funcoes.sql": "917c1d9c4b684b368e717133208ae2b60cd2c5940a8d0db838ecb8a059ce2fdf",
+    "0075_ordem_e_apagar_projeto.sql": "9b7532d4055aef3f6dead6546e8cca891e5cc0b81e626f810b948a2aa0242e7e"
   }
 }
