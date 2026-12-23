@@ -65,6 +65,61 @@ describe("uso da nuvem na visão pública", () => {
     assert.equal(publica(b).estado, "esgotada");
   });
 
+  test("histórico: a conta com outro computador ganha um ponto por leitura feita aqui, e não a leitura velha repetida nem 0 (0.31.0)", async () => {
+    await preparar();
+    const { a, b } = await contas();
+    const t0 = agora();
+    const ler = (id: string, em: number, pct: number, resetEm: number) =>
+      Object.assign(m.agente.estado.contas[id]!, { lidoEm: em, janelas: [{ tipo: "five_hour", pct, resetEm }, { tipo: "seven_day", pct: 40, resetEm: t0 + 2 * 86400 }] });
+    const registrar = (em: number) => m.agente.trocador.registrarHistorico(em);
+    const de = (id: string) => (m.agente.estado.historico[id] ?? []).map((p) => [p.t - t0, p.p5]);
+    m.agente.estado.historico = {};
+    // a conta saiu daqui com 99% e a janela renova em 4 min: quem a usa agora é o outro computador
+    ler(b, t0 - 30, 99, t0 + 240);
+    ler(a, t0 - 30, 30, t0 + 9000);
+    banco.usoContas = [daNuvem(CB, 14)];
+    await m.agente.usoDaNuvem!.ler(true);
+    for (const s of [0, 300, 600, 840]) registrar(t0 + s);
+    assert.deepEqual(de(b), [[-30, 99]], "um ponto, na hora da leitura; nada de 0 depois da renovação");
+    assert.deepEqual(de(a).map(([s]) => s), [0, 300, 600], "a em uso daqui segue de 5 em 5 min");
+    // uma leitura nova feita aqui (login próprio, por exemplo) conta
+    ler(b, t0 + 850, 21, t0 + 18000);
+    registrar(t0 + 860);
+    registrar(t0 + 1160);
+    assert.deepEqual(de(b), [[-30, 99], [850, 21]]);
+  });
+
+  test("histórico: a conta do agy com outro computador não ganha ponto daqui, porque a hora dela anda sem leitura (0.31.0)", async () => {
+    await preparar();
+    const { b } = await contas();
+    const t0 = agora();
+    m.agente.estado.historico = {};
+    const c = m.agente.estado.contas[b]!;
+    Object.assign(c, { provedor: "agy", lidoEm: t0, janelas: [{ tipo: "five_hour", pct: 99, resetEm: t0 + 240 }] });
+    banco.usoContas = [daNuvem(CB, 14)];
+    await m.agente.usoDaNuvem!.ler(true);
+    for (const s of [0, 300, 600]) {
+      c.lidoEm = t0 + s;
+      m.agente.trocador.registrarHistorico(t0 + s);
+    }
+    assert.deepEqual(m.agente.estado.historico[b] ?? [], []);
+    m.agente.estado.ativaAgy = b; // a em uso daqui segue ganhando o ponto dela
+    m.agente.trocador.registrarHistorico(t0 + 600);
+    assert.equal(m.agente.estado.historico[b]!.length, 1);
+  });
+
+  test("histórico: a conta parada, sem ninguém, segue como antes (o ponto de 5 em 5 min, e 0 depois da renovação)", async () => {
+    await preparar();
+    const { b } = await contas();
+    const t0 = agora();
+    m.agente.estado.historico = {};
+    Object.assign(m.agente.estado.contas[b]!, { lidoEm: t0 - 30, janelas: [{ tipo: "five_hour", pct: 99, resetEm: t0 + 240 }] });
+    banco.usoContas = [daNuvem(CB, 99, 60, null)];
+    await m.agente.usoDaNuvem!.ler(true);
+    for (const s of [0, 300]) m.agente.trocador.registrarHistorico(t0 + s);
+    assert.deepEqual(m.agente.estado.historico[b]!.map((p) => [p.t - t0, p.p5]), [[0, 99], [300, 0]]);
+  });
+
   test("o erro da última leitura daqui não aparece ao lado da leitura da nuvem; o pedido de login aparece", async () => {
     await preparar();
     const { b } = await contas();

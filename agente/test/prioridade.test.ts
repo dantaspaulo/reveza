@@ -243,6 +243,21 @@ describe("prioridade no agente", () => {
     assert.equal(ativa("xyz-999", dentro).criticas, undefined);
   });
 
+  test("o /api/estado mostra a espera pela prioridade, e só com projeto baixa neste computador (0.31.0)", async () => {
+    await preparar();
+    await contas(80, 85);
+    const publico = () => m.agente.publico().prioridade;
+    assert.equal("prioridade" in m.agente.publico(), false, "sem lista: o de antes");
+    banco.prioridades = { projetos: [{ id: P1, nome: "Cliente", prioridade: "alta" }], regras: [{ tipo: "pasta", padrao: "~/cliente", empresa: P1 }] };
+    await m.agente.prioridades!.ler(true);
+    assert.equal(publico(), undefined, "só alta: ninguém espera pela prioridade");
+    banco.prioridades = { projetos: [{ id: P1, nome: "Testes", prioridade: "baixa" }], regras: [{ tipo: "pasta", padrao: "~/teste", empresa: P1 }] };
+    await m.agente.prioridades!.ler(true);
+    assert.deepEqual(publico(), { segurar: true, gatilho: 75 });
+    e().config.prioridadeGatilho = 82;
+    assert.deepEqual(publico(), { segurar: false, gatilho: 82 }, "a conta em 80% está abaixo do gatilho novo");
+  });
+
   test("alta segue com as críticas ligadas e sem folga; a normal espera", async () => {
     await preparar();
     await contas(95, 96);

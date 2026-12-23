@@ -30,6 +30,7 @@ import {
   VENCIDO_EM_S,
   type Caminhos,
 } from "./config.js";
+import { loginRespondeu, tipoDaRecusa } from "./recusa.js";
 import type { Resultado } from "./util/executor.js";
 import {
   comLoginDe,
@@ -74,12 +75,15 @@ export interface Ganchos {
  * `false`: o assistente disse que o login não vale mais (pede /login, token revogado). `"momentaneo"`: não renovou, mas
  * sem o assistente dizer isso (rede, serviço fora, limite): a conta não é marcada na hora (relato do Paulo, 22/10/2026:
  * o MacBook marcou "precisa entrar de novo" numa conta que funcionava pelo cofre, depois de uma renovação que tropeçou).
+ * `"vivo"`: não renovou, mas o assistente acabou de usar o login (0.31.0): a conta não pede login.
  */
-export type ResultadoRenovar = true | false | "bloqueado" | "momentaneo";
+export type ResultadoRenovar = true | false | "bloqueado" | "momentaneo" | "vivo";
 /** O que o assistente diz quando o login morreu de fato. */
-export const LOGIN_MORTO = /\/login\b|invalid_grant|revoked|not logged in|"loggedIn"\s*:\s*false|invalid authentication|authentication_error/i;
+export const LOGIN_MORTO = /\/login\b|invalid_grant|revoked|not logged in|"loggedIn"\s*:\s*false|invalid authentication|authentication_error|session expired and could not be refreshed/i;
 /** A troca não pôs a conta: o login dela venceu e o assistente disse que ele morreu (a conta fica pedindo login). */
 export const ERRO_LOGIN_MORTO = "o login venceu e não renova mais";
+/** A conta em uso não voltou ao assistente: o login dela venceu, é o mesmo que já estava lá e não renovou agora. */
+export const ERRO_LOGIN_VENCIDO = "o login desta conta venceu e não renovou agora; tento de novo em 10 minutos (depois de 3 horas assim, ela passa a pedir login)";
 /** Depois de uma renovação que tropeçou, a próxima tentativa. */
 export const RECUO_RENOVAR_S = 1800;
 /** Tropeçando sem parar por este tempo, a conta passa a pedir login. */
@@ -147,6 +151,11 @@ export class Trocador {
   deFora: ((contaId: string | null) => LeituraDaNuvem | null) | null = null;
   /** Desde quando a renovação de cada conta tropeça sem o assistente dizer que o login morreu (epoch em segundos). */
   tropecoDesde: Record<string, number> = {};
+  /** O login (hash) da conta em uso que já voltou ao assistente vencido e sem renovar: o mesmo não volta de novo. */
+  private repostoVencido: Record<string, string> = {};
+  /** O motivo da última renovação que não pegou e o status da última leitura recusada, já no registro (por conta). */
+  private recusaAnotada: Record<string, string> = {};
+  private leituraAnotada: Record<string, number> = {};
   /** Pastas de conta sem login e fora da lista, já avisadas nesta partida do agente. */
   private pastasSemLogin = new Set<string>();
   /** Sessões atrasadas na troca que já foram mandadas continuar: em que conta estavam, em que versão e quantas vezes. */
@@ -284,6 +293,9 @@ export class Trocador {
         delete this.recuo[id];
         delete this.ultimaLeitura[id];
         delete this.tropecoDesde[id];
+        delete this.repostoVencido[id];
+        delete this.recusaAnotada[id];
+        delete this.leituraAnotada[id];
         if (this.proximaAtual === id) this.proximaAtual = null;
         this.evento("info", `A conta ${c.email} saiu do Reveza pelo painel; o login dela guardado neste computador foi apagado.`, { conta: id });
         this.salvar();
@@ -684,6 +696,9 @@ export class Trocador {
         alvo.precisaLogin = true;
         this.evento("erro", `${alvo.email}: o login venceu e não renova mais; entre de novo nela pelo painel (Contas, Entrar de novo).`, { conta: destino });
         return { ok: false, erro: ERRO_LOGIN_MORTO };
+      } else if (renovou !== "vivo" && semConta && destino === this.ativaAtual && this.provedor === "claude" && this.expiraP(blobAlvo) <= this.agora()) {
+        const parada = this.naoReporVencido(destino, alvo, this.hashP(blobAlvo));
+        if (parada) return parada;
       }
     }
     // Dentro da validade pelo relógio não quer dizer vivo: o provedor cancela o login quando a renovação dele é usada
@@ -708,6 +723,26 @@ export class Trocador {
       return { ok: false, erro: "conta sem login guardado" };
     }
     return { ok: true, blob: blobAlvo! };
+  }
+
+  /**
+   * A conta em uso saiu do assistente (ou o login dela não abre mais lá), o login guardado venceu e a renovação tropeçou.
+   * Ele volta uma vez, porque as sessões ainda podem renová-lo; o mesmo login não volta de novo (0.31.0). Antes, um
+   * computador sem sessões repunha o mesmo login morto de 10 em 10 minutos, sem fim, e a nuvem nunca sabia (09/12/2026).
+   * Vale a regra de sempre da renovação que tropeça: 3 horas assim, e a conta pede login.
+   */
+  private naoReporVencido(id: string, c: ContaLocal, hash: string | null): { ok: false; erro: string } | null {
+    if (!hash || (this.repostoVencido[id] !== hash && this.principalMorta?.hash !== hash)) {
+      if (hash) this.repostoVencido[id] = hash;
+      return null;
+    }
+    if (this.tropecoDesde[id] === undefined) {
+      this.evento("aviso", `${c.email}: o login venceu e não renovou agora; tento de novo a cada 10 minutos.`, { conta: id });
+    }
+    if (!this.tropecou(id, c, this.agora())) return { ok: false, erro: ERRO_LOGIN_VENCIDO };
+    c.precisaLogin = true;
+    this.evento("erro", `${c.email}: o login venceu e não renovou em 3 horas; entre de novo nela pelo painel (Contas, Entrar de novo).`, { conta: id });
+    return { ok: false, erro: ERRO_LOGIN_MORTO };
   }
 
   /**
@@ -957,23 +992,48 @@ export class Trocador {
     if (!this.ganchos.podeRenovar(id)) return "bloqueado";
     const antes = this.expiraP(await this.cred.ler(c.pasta));
     let morto = false;
+    let vivo = false;
+    const motivos: string[] = [];
     for (const tentativa of [0, 1] as const) {
       let r: Resultado | void;
       try {
         r = await this.cli.renovar(c.pasta, tentativa);
       } catch {
+        motivos.push("não rodou");
         continue;
       }
       const depois = this.expiraP(await this.cred.ler(c.pasta));
       if (depois > antes && depois > this.agora() + RENOVAR_ANTES_S) {
         delete this.tropecoDesde[id];
+        delete this.recusaAnotada[id];
         // o de antes não renova mais: a cópia da nuvem precisa ser esta (22/12/2026)
         this.ganchos.aoRenovar?.(id);
         return true;
       }
       if (r && LOGIN_MORTO.test(`${r.saida}\n${r.erro}`)) morto = true;
+      vivo = tentativa === 1 && loginRespondeu(r);
+      motivos.push(tipoDaRecusa(r));
+    }
+    // a chamada que respondeu agora vale mais que o que a conferência disse antes dela
+    if (vivo) return "vivo";
+    // o motivo, uma vez por episódio: sem ele, a causa do login que cai sozinho fica só em hipótese
+    const motivo = `conferência: ${motivos[0]}; chamada curta: ${motivos[1]}`;
+    if (this.recusaAnotada[id] !== motivo) {
+      this.recusaAnotada[id] = motivo;
+      this.log.erro(`o login de ${c.email} não renovou (${motivo})`);
     }
     return morto ? false : "momentaneo";
+  }
+
+  /**
+   * O login funciona (renovou agora, ou o assistente respondeu com ele) e a leitura de uso não veio: a conta não pede
+   * login (0.31.0). Antes, 3 horas assim a marcavam como caída, e só entrar de novo a trazia de volta (12/12/2026).
+   */
+  private vivaSemLeitura(id: string, c: ContaLocal, t: number, motivo: string): void {
+    delete this.tropecoDesde[id];
+    this.ultimaLeitura[id] = t + RECUO_RENOVAR_S - LER_ESTACIONADA_S;
+    c.precisaLogin = false;
+    c.erro = `o login funciona, mas ${motivo}; tento de novo em 30 min`;
   }
 
   /**
@@ -986,14 +1046,16 @@ export class Trocador {
       delete this.tropecoDesde[id];
       return true;
     }
-    this.ultimaLeitura[id] = t + RECUO_RENOVAR_S - LER_ESTACIONADA_S;
+    // a conta em uso é lida a cada ciclo: só a parada tem o prazo da leitura empurrado
+    if (id !== this.ativaAtual) this.ultimaLeitura[id] = t + RECUO_RENOVAR_S - LER_ESTACIONADA_S;
     c.erro = "o login não renovou agora (sem o assistente dizer que ele venceu); tento de novo em 30 min";
     return false;
   }
 
   // ------------------------------------------------------------------------------------------------ leitura de uso
 
-  async lerUso(id: string, forcar = false): Promise<void> {
+  /** `renovada`: esta leitura é a de logo depois de uma renovação que pegou (não renova outra vez por ela). */
+  async lerUso(id: string, forcar = false, renovada = false): Promise<void> {
     const t = this.agora();
     const c = this.estado.contas[id];
     if (!c) return;
@@ -1044,6 +1106,7 @@ export class Trocador {
         c.erro = this.sombra ? "modo sombra: o login precisaria ser renovado" : "o login venceu; renova quem tiver a posse";
         return;
       }
+      if (r === "vivo") return this.vivaSemLeitura(id, c, t, "a validade dele não mudou");
       if (r === "momentaneo" && !this.tropecou(id, c, t)) return;
       if (r !== true) {
         c.precisaLogin = true;
@@ -1060,6 +1123,9 @@ export class Trocador {
     this.ultimaLeitura[id] = t;
     if (id === this.ativaAtual && !ativa) return; // virou a ativa durante a leitura; o número é de antes da troca
     if (!trilha && this.trilhaDe(id)) return; // entrou numa trilha durante a leitura
+    if (status !== 200 && this.leituraAnotada[id] !== status) this.log.info(`[uso] a leitura de ${c.email} não veio (${status || "rede"})`);
+    if (status === 200) delete this.leituraAnotada[id];
+    else this.leituraAnotada[id] = status;
     if (status === 200 && janelas) {
       delete this.tropecoDesde[id];
       Object.assign(c, { janelas, lidoEm: t, fonte: "api", erro: null, precisaLogin: false, tokenExpiraEm: exp || null });
@@ -1067,8 +1133,9 @@ export class Trocador {
       this.recuo[id] = t + RECUO_429_S;
       c.erro = "leitura de uso limitada pelo provedor; tento de novo em 10 min";
     } else if ((status === 401 || status === 403) && !ativa && !trilha) {
-      const r = await this.renovarSeguro(id);
-      if (r === true) return this.lerUso(id, true);
+      const r = renovada ? "vivo" : await this.renovarSeguro(id);
+      if (r === true) return this.lerUso(id, true, true);
+      if (r === "vivo") return this.vivaSemLeitura(id, c, t, `a leitura de uso foi recusada (${status})`);
       if (r === "bloqueado") {
         c.erro = `login recusado (${status}); renova quem tiver a posse`;
         return;
@@ -1398,12 +1465,21 @@ export class Trocador {
       const pontos = (hist[id] ??= []);
       if (pontos.length && t - pontos[pontos.length - 1]!.t < HISTORICO_PASSO_S) continue;
       if (!c.lidoEm || t - c.lidoEm > LEITURA_VALIDA_S) continue;
+      // 0.31.0: com a conta em outro computador, a leitura daqui parou no tempo. Repetida a cada 5 min (e virando 0 depois
+      // da renovação), ela subia à nuvem quando a conta voltava para cá e se misturava à leitura verdadeira de quem a
+      // usava (99, 0, 99, 0). Agora cada leitura daqui vale um ponto só, na hora em que foi feita.
+      // A do agy parada só ganha leitura de verdade em uso: aqui, a hora dela anda sozinha (lerUsoEstacionadaAgy).
+      const emUso = id === this.estado.ativa || id === this.estado.ativaAgy || !!this.trilhaDe(id);
+      const emOutro = !emUso && !!this.deFora?.(c.contaId)?.com;
+      if (emOutro && provedorDe(c) === "agy") continue;
+      if (emOutro && pontos.length && c.lidoEm <= pontos[pontos.length - 1]!.t) continue;
+      const em = emOutro ? c.lidoEm : t;
       const janela = (tipo: TipoJanela) => {
         const j = c.janelas.find((x) => x.tipo === tipo);
         if (!j || j.pct === null) return null;
-        return j.resetEm && j.resetEm <= t ? 0 : j.pct;
+        return j.resetEm && j.resetEm <= em ? 0 : j.pct;
       };
-      pontos.push({ t, p5: janela("five_hour"), p7: janela("seven_day") });
+      pontos.push({ t: em, p5: janela("five_hour"), p7: janela("seven_day") });
       while (pontos.length && t - pontos[0]!.t > HISTORICO_JANELA_S) pontos.shift();
     }
   }

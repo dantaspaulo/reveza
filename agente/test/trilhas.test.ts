@@ -345,6 +345,164 @@ describe("trilhas no agente", () => {
     assert.equal(token(path.join(m.c.trilhas, E1)), "B1", "o login vivo da trilha fica como está");
   });
 
+  test("0.31.0: a conta nova da trilha não entra; a que as sessões do projeto usam segue com este computador", async () => {
+    await preparar();
+    await comPrincipal();
+    const { b, cwd } = await comEmpresa();
+    await pedir(cwd);
+    const idB = m.agente.estado.trilhas![E1]!.conta!;
+    const c = await semear("C");
+    await new NuvemFalsa(banco, "pc-2").pegarPosse(c, "leitura", 6000);
+    banco.trilhas.set("pc-1", new Map([[E1, { conta: c, versao: 2, motivo: "a outra tem mais folga" }]]));
+    // 5 min, mais que os 2 min da posse
+    for (let i = 0; i < 20; i++) {
+      await m.relogio.avancar(15_000);
+      await m.agente.busca();
+    }
+    assert.equal(m.agente.estado.trilhas![E1]!.conta, idB, "a troca não aconteceu");
+    const outro = await new NuvemFalsa(banco, "pc-2").pegarPosse(b, "leitura", 60);
+    assert.equal(outro.ok, false, "outro computador renovaria o login que as sessões do projeto usam");
+  });
+
+  test("0.31.0: a troca da trilha que para num erro também segura a conta dela; a posse sem confirmação é pedida de novo", async () => {
+    await preparar();
+    await comPrincipal();
+    const { b, cwd } = await comEmpresa();
+    await pedir(cwd);
+    const idB = m.agente.estado.trilhas![E1]!.conta!;
+    const posse = m.agente.posse!;
+    const soltar = NuvemFalsa.prototype.soltarPosse;
+    NuvemFalsa.prototype.soltarPosse = async () => {
+      throw new Error("fetch failed");
+    };
+    await posse.soltar(idB).catch(() => undefined);
+    NuvemFalsa.prototype.soltarPosse = soltar;
+    assert.equal(posse.temPosse(idB), false);
+    await m.relogio.avancar(15_000);
+    await m.agente.busca();
+    assert.equal(posse.temPosse(idB), true, "sem a posse, o login que as sessões renovam não subiria");
+    const c = await semear("C");
+    banco.trilhas.set("pc-1", new Map([[E1, { conta: c, versao: 2, motivo: "a outra tem mais folga" }]]));
+    m.agente.trocador.trocarTrilha = async () => {
+      throw new Error("o chaveiro recusou");
+    };
+    for (let i = 0; i < 20; i++) {
+      await m.relogio.avancar(15_000);
+      await m.agente.busca();
+      if (i === 0) assert.equal(banco.posse.get(b)!.motivo, "renovacao", "segura na mesma busca do erro");
+    }
+    assert.equal(banco.donoDaPosse(b), "pc-1");
+    assert.ok(m.log.linhas.some((l) => /trilhas: o chaveiro recusou/.test(l)), "o erro segue no registro");
+  });
+
+  test("0.31.0: a troca da conta em uso que para num erro não segura os projetos nem o relato de uso", async () => {
+    await preparar();
+    await comPrincipal();
+    const { cwd } = await comEmpresa();
+    await pedir(cwd);
+    const c = await semear("C");
+    banco.atribuir("pc-1", c, "a outra tem mais folga");
+    m.agente.aplicarAtribuicao = async () => {
+      throw new Error("o chaveiro recusou");
+    };
+    const vezes = (fn: string) => banco.chamadas.filter((x) => x.fn === fn).length;
+    const antes = vezes("trilhas");
+    let relatos = 0;
+    m.agente.relatarUso = async () => void relatos++;
+    await m.relogio.avancar(15_000);
+    await m.agente.busca();
+    assert.equal(vezes("trilhas"), antes + 1, "sem a busca das trilhas, a posse da conta do projeto venceria");
+    assert.equal(relatos, 1);
+    assert.ok(m.log.linhas.some((l) => /o chaveiro recusou/.test(l)), "o erro segue no registro");
+  });
+
+  test("0.31.0: a troca da trilha que para num erro não deixa a conta nova na mão só na memória", async () => {
+    await preparar();
+    await comPrincipal();
+    const { cwd } = await comEmpresa();
+    await pedir(cwd);
+    const c = await semear("C");
+    banco.trilhas.set("pc-1", new Map([[E1, { conta: c, versao: 2, motivo: "a outra tem mais folga" }]]));
+    let vezes = 0;
+    m.agente.trocador.trocarTrilha = async () => {
+      vezes++;
+      throw new Error("o chaveiro recusou");
+    };
+    await m.relogio.avancar(15_000);
+    await m.agente.busca();
+    const idC = m.agente.posse!.porContaId(c)!;
+    assert.equal(m.agente.posse!.temPosse(idC), false);
+    assert.equal(banco.donoDaPosse(c), null);
+    await m.relogio.avancar(15_000);
+    await m.agente.busca();
+    assert.equal(vezes, 1, "tenta de novo em 1 minuto, e não a cada busca");
+  });
+
+  test("0.31.0: a trilha que não firma e cujo login não subiu só solta a conta depois de ele subir", async () => {
+    await preparar();
+    await comPrincipal();
+    const { cwd } = await comEmpresa();
+    await pedir(cwd);
+    const c = await semear("C");
+    banco.trilhas.set("pc-1", new Map([[E1, { conta: c, versao: 2, motivo: "a outra tem mais folga" }]]));
+    m.agente.trocador.trocarTrilha = async () => ({ ok: false, erro: "a conferência não respondeu" });
+    const devolver = NuvemFalsa.prototype.devolverCofre;
+    NuvemFalsa.prototype.devolverCofre = async () => {
+      throw new Error("fetch failed");
+    };
+    await m.relogio.avancar(15_000);
+    await m.agente.busca();
+    NuvemFalsa.prototype.devolverCofre = devolver;
+    assert.equal(banco.donoDaPosse(c), "pc-1");
+    banco.trilhas.get("pc-1")!.delete(E1);
+    await m.relogio.avancar(15_000);
+    await m.agente.busca();
+    assert.equal(banco.donoDaPosse(c), null);
+  });
+
+  test("0.31.0: a conta nova da trilha que não pode subir ao cofre não conta como na mão, nem na segunda tentativa", async () => {
+    await preparar();
+    await comPrincipal();
+    const { cwd } = await comEmpresa();
+    await pedir(cwd);
+    const c = await semear("C");
+    const posse = m.agente.posse!;
+    posse.semEscrita = () => "a chave do cofre deste computador não é a da instalação";
+    banco.trilhas.set("pc-1", new Map([[E1, { conta: c, versao: 2, motivo: "a outra tem mais folga" }]]));
+    let vezes = 0;
+    m.agente.trocador.trocarTrilha = async () => {
+      vezes++;
+      return { ok: false, erro: "a conferência não respondeu" };
+    };
+    for (const n of [1, 2]) {
+      await m.relogio.avancar(61_000);
+      await m.agente.busca();
+      assert.equal(vezes, n);
+      assert.equal(posse.temPosse(posse.porContaId(c)!), false, `tentativa ${n}`);
+    }
+  });
+
+  test("0.31.0: um projeto que não larga a conta dele não segura os outros", async () => {
+    await preparar();
+    await comPrincipal();
+    const { b, cwd } = await comEmpresa();
+    await pedir(cwd);
+    const t = m.agente.estado.trilhas![E1]!;
+    // um segundo projeto, antes deste na lista, com a conta que não sai
+    m.agente.estado.trilhas = { [E2]: { ...structuredClone(t), empresa: E2, conta: "outra", pids: [] }, [E1]: t };
+    banco.trilhas.set("pc-1", new Map());
+    const liberar = m.agente.trocador.liberarTrilha.bind(m.agente.trocador);
+    m.agente.trocador.liberarTrilha = async (x, motivo) => {
+      if (x.empresa === E2) throw new Error("o chaveiro recusou apagar");
+      return liberar(x, motivo);
+    };
+    await m.relogio.avancar(15_000);
+    await m.agente.busca();
+    assert.equal(m.agente.estado.trilhas![E1]!.conta, null, "a conta deste projeto saiu dele");
+    assert.ok(m.agente.posse!.ocupada(m.agente.posse!.porContaId(b)!), "e está voltando ao cofre");
+    assert.ok(m.log.linhas.some((l) => /trilhas: o chaveiro recusou apagar/.test(l)));
+  });
+
   test("sem conta para a empresa agora: a sessão abre na principal e o painel recebe um aviso", async () => {
     await preparar();
     await comPrincipal();

@@ -39,6 +39,8 @@ import { POSSE_CURTA_S, POSSE_S } from "./config.js";
 /** Diferença no vencimento que separa dois logins: menor que isto é o mesmo, com o horário arredondado. */
 const FOLGA_VENCE_S = 60;
 
+/** A conta em uso que a nuvem já trocou por outra: de quanto em quanto pedir a posse de novo (ela vale 2 minutos). */
+export const SEGURAR_S = 45;
 /** Conta que saiu de uso e o cofre ainda não aceitou (outro computador está com ela): de quanto em quanto tentar. */
 export const SAIDA_DE_NOVO_S = 300;
 /**
@@ -124,6 +126,17 @@ export class PosseCofre {
   private semLoginAvisada = new Set<string>();
   /** Contas cuja saída deu erro (avisadas no log uma vez; sai quando a conta sai da lista). */
   private erroSaidaAvisado = new Set<string>();
+  /**
+   * Contas que este computador mandou soltar e a nuvem não confirmou (rede caindo na hora). A posse pode ter vencido lá,
+   * e outro computador pode ter renovado a conta: ela não conta como na mão, e a próxima posse curta pede uma nova.
+   * Antes, a conta ficava na mão só na memória do agente, que daí em diante lia e renovava sem posse, com a cópia velha
+   * (suspeita de 27/11/2026, provada na 0.31.0).
+   */
+  private semConfirmar = new Set<string>();
+  /** Contas cuja última devolução ao cofre não deu certo: só soltar não basta, o login daqui ainda precisa subir. */
+  private naoSubiu = new Set<string>();
+  /** Quando a posse da conta em uso que a nuvem já trocou foi pedida pela última vez (`segurar`). */
+  private seguradaEm = new Map<string, number>();
   /** Posses curtas (`com`) rodando agora, por conta. */
   private emCom = new Map<string, number>();
 
@@ -156,6 +169,9 @@ export class PosseCofre {
     this.versaoServidor.delete(id);
     this.venceNoCofre.delete(id);
     this.renovadas.delete(id);
+    this.semConfirmar.delete(id);
+    this.naoSubiu.delete(id);
+    this.seguradaEm.delete(id);
   }
 
   /**
@@ -256,7 +272,23 @@ export class PosseCofre {
   }
 
   temPosse(id: string): boolean {
-    return this.posses.has(id);
+    return this.posses.has(id) && !this.semConfirmar.has(id);
+  }
+
+  /** Com a posse de uso, a que a nuvem renova a cada busca. */
+  temPosseDeUso(id: string): boolean {
+    return this.motivoNaMao(id) === "uso";
+  }
+
+  /** O motivo da posse que vale agora; undefined sem ela, ou com a que a nuvem não confirmou. */
+  motivoNaMao(id: string): MotivoPosse | undefined {
+    return this.temPosse(id) ? this.posses.get(id) : undefined;
+  }
+
+  /** A nuvem acabou de dar a posse desta conta a este computador (quem chama falou com ela). */
+  naMao(id: string, motivo: MotivoPosse): void {
+    this.posses.set(id, motivo);
+    this.semConfirmar.delete(id);
   }
 
   /** A conta está na mão deste computador pelo login comum (posse, saída pendente ou posse curta rodando). */
@@ -337,6 +369,7 @@ export class PosseCofre {
     if (c.proprio) return { ok: false, erro: "este computador usa o login próprio desta conta", cofre: null };
     const r = await this.nuvem.pegarPosse(c.contaId, motivo, segundos);
     if (r.ok) {
+      this.semConfirmar.delete(id);
       if (this.posses.get(id) !== "uso") this.posses.set(id, motivo);
       if (r.cofre) this.anotarCofre(id, r.cofre);
     }
@@ -419,6 +452,8 @@ export class PosseCofre {
       return r === true;
     } finally {
       if (marcada && r === false) this.renovadas.add(id);
+      if (r === false) this.naoSubiu.add(id);
+      else this.naoSubiu.delete(id);
     }
   }
 
@@ -507,11 +542,62 @@ export class PosseCofre {
     return true;
   }
 
+  /** Solta a posse. Sem a confirmação da nuvem, a conta entra na lista de saída, que manda soltar de novo a cada busca. */
   async soltar(id: string): Promise<void> {
     const c = this.conta(id);
     if (!c?.contaId) return;
-    await this.nuvem.soltarPosse(c.contaId);
+    try {
+      await this.nuvem.soltarPosse(c.contaId);
+    } catch (e) {
+      if (this.posses.has(id)) {
+        this.semConfirmar.add(id);
+        if (!this.soltarDepois.has(id)) this.marcarParaSair(id, this.relogio.agora(), { novaSaida: false });
+      }
+      throw e;
+    }
     this.posses.delete(id);
+    this.semConfirmar.delete(id);
+    this.naoSubiu.delete(id);
+  }
+
+  /**
+   * A conta sai da mão sem perder o login (a troca para ela não firmou, ou o serviço vai desligar): com o login no cofre,
+   * solta; o que não subiu (rede fora, cópia que não se leu) fica na lista de saída, que devolve e solta nas próximas
+   * buscas. Soltar sem ele ter subido deixaria no cofre o login de antes, que já não renova (0.31.0).
+   */
+  async largar(id: string): Promise<void> {
+    await this.devolver(id).catch(() => false);
+    if (this.naoSubiu.has(id)) {
+      this.marcarParaSair(id, this.relogio.agora(), { novaSaida: false });
+      // ninguém mais a renova na nuvem, e ela vence lá: quem precisar da conta antes de o login subir pede outra
+      if (this.posses.has(id)) this.semConfirmar.add(id);
+    } else await this.soltar(id).catch(() => undefined);
+  }
+
+  /**
+   * A conta segue em uso aqui, e a nuvem já mandou outra que ainda não entrou (a troca falhou, ou espera). A nuvem só
+   * renova a posse da conta atribuída: a daqui vencia em 2 minutos, e outro computador podia pegá-la e renovar o login que
+   * as sessões daqui usam. Pede uma posse de renovação, no máximo uma vez a cada `intervaloS`. False quando a nuvem
+   * recusa: a conta já é de outro computador, e este não a segura.
+   */
+  async segurar(id: string, intervaloS = SEGURAR_S): Promise<boolean> {
+    const c = this.conta(id);
+    // o login próprio (0.28.0) é só deste computador: ninguém o tira daqui
+    if (!c?.contaId || c.proprio) return true;
+    const t = this.relogio.agora();
+    if (this.temPosse(id) && t - (this.seguradaEm.get(id) ?? -Infinity) < intervaloS) return true;
+    const r = await this.nuvem.pegarPosse(c.contaId, "renovacao", POSSE_S).catch(() => null);
+    if (!r?.ok) {
+      // Outro computador já está com ela: a daqui deixou de valer. A conta só atribuída a outro segue na mão até a posse
+      // vencer, para o login renovado aqui ainda subir ao cofre.
+      if (r?.erro === "conta com outro computador") this.posses.delete(id);
+      return false;
+    }
+    if (r.cofre) this.anotarCofre(id, r.cofre);
+    // na nuvem ela deixou de ser a posse de uso, a que a busca renova: se a nuvem voltar atrás, o agente pede a de uso
+    this.naMao(id, "renovacao");
+    this.seguradaEm.set(id, t);
+    return true;
   }
 
   /** Posse curta: pega, sincroniza, faz o trabalho, devolve ao cofre se o login mudou, solta. null = sem posse. */
@@ -551,7 +637,7 @@ export class PosseCofre {
         if (opcoes.devolverSempre || antes !== depois) await this.devolver(id).catch(() => false);
       }
     }
-    const jaTinha = this.posses.has(id);
+    const jaTinha = this.temPosse(id);
     let subir = false;
     if (!jaTinha) {
       const r = await this.pegar(id, motivo, POSSE_CURTA_S);
@@ -714,6 +800,12 @@ export class PosseCofre {
     const c = this.conta(id)!;
     // uma posse curta da mesma conta rodando agora: a posse e o login são dela; tenta na próxima busca
     if (this.emCom.has(id)) return;
+    if (this.semConfirmar.has(id) && !this.naoSubiu.has(id) && !this.renovadas.has(id)) {
+      // o login já está no cofre: falta só a nuvem confirmar que soltou
+      await this.soltar(id);
+      this.tirarDaSaida(id);
+      return;
+    }
     if (c.proprio) {
       // login próprio: não há posse a soltar nem cofre comum; a cópia daqui vai ao cofre próprio (a da pasta segue a
       // fonte, então a recusa não segura a saída)
@@ -762,7 +854,7 @@ export class PosseCofre {
       const versao = c.versaoCofre;
       const subir = await this.sincronizar(id, p.cofre);
       if (!subir && c.versaoCofre !== versao) {
-        await this.soltar(id).catch(() => undefined);
+        await this.soltar(id);
         this.tirarDaSaida(id);
         return;
       }
@@ -770,9 +862,9 @@ export class PosseCofre {
     if (await this.devolver(id).catch(() => false)) {
       // ainda com a posse: a nuvem só aceita a marca de login de quem está com a conta
       await this.aposDevolver(id).catch(() => undefined);
-      await this.soltar(id).catch(() => undefined);
-      this.tirarDaSaida(id);
       this.semLoginAvisada.delete(id);
+      await this.soltar(id); // sem resposta da nuvem, fica na lista e solta na próxima busca
+      this.tirarDaSaida(id);
     }
     // devolução recusada: fica na lista; sem posse (venceu na nuvem), a próxima volta pede outra
   }
@@ -788,7 +880,7 @@ export class PosseCofre {
     const ativa = this.trocador.ativaAtual;
     if (!ativa || !this.renovadas.has(ativa)) return;
     const c = this.conta(ativa);
-    if (!c || (!c.proprio && this.posses.get(ativa) !== "uso")) return;
+    if (!c || (!c.proprio && !this.temPosse(ativa))) return;
     if (this.relogio.agora() - this.ultimaSubidaAtiva < 60) return;
     this.ultimaSubidaAtiva = this.relogio.agora();
     await this.devolver(ativa).catch(() => false);

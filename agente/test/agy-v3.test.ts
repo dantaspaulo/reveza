@@ -213,6 +213,170 @@ describe("a nuvem decide pelo agy: precedência sobre o ciclo local", () => {
     assert.equal(banco.posse.get(b.contaId)!.motivo, "uso", "a posse de uso da conta nova é deste computador");
   });
 
+  test("0.31.0: a conta nova do agy não entra; a em uso segue com este computador", async () => {
+    const { a, b } = await palco();
+    banco.atribuirAgy("pc-1", a.contaId, "decisão da nuvem");
+    await m.agente.busca();
+    await new NuvemFalsa(banco, "pc-2").pegarPosse(b.contaId, "leitura", 6000);
+    banco.atribuirAgy("pc-1", b.contaId, "chegou a 99%");
+    // 5 min, mais que os 2 min da posse
+    for (let i = 0; i < 20; i++) {
+      await m.relogio.avancar(15_000);
+      await m.agente.busca();
+    }
+    assert.equal(m.agente.estado.ativaAgy, a.id, "a troca não aconteceu");
+    const outro = await new NuvemFalsa(banco, "pc-2").pegarPosse(a.contaId, "leitura", 60);
+    assert.equal(outro.ok, false, "outro computador renovaria o login que o agy daqui usa");
+  });
+
+  test("0.31.0: a troca do agy que para num erro também segura a em uso; a posse sem confirmação é pedida de novo", async () => {
+    const { a, b } = await palco();
+    banco.atribuirAgy("pc-1", a.contaId, "decisão da nuvem");
+    await m.agente.busca();
+    const posse = m.agente.posseAgy!;
+    const soltar = NuvemFalsa.prototype.soltarPosse;
+    NuvemFalsa.prototype.soltarPosse = async () => {
+      throw new Error("fetch failed");
+    };
+    await posse.soltar(a.id).catch(() => undefined);
+    NuvemFalsa.prototype.soltarPosse = soltar;
+    assert.equal(posse.temPosse(a.id), false);
+    await m.agente.busca();
+    assert.equal(posse.temPosse(a.id), true);
+    banco.atribuirAgy("pc-1", b.contaId, "chegou a 99%");
+    m.agente.trocadorAgy.trocar = async () => {
+      throw new Error("o disco recusou gravar");
+    };
+    for (let i = 0; i < 20; i++) {
+      await m.relogio.avancar(15_000);
+      await m.agente.busca();
+      if (i === 0) assert.equal(banco.posse.get(a.contaId)!.motivo, "renovacao", "segura na mesma busca do erro");
+    }
+    assert.equal(banco.donoDaPosse(a.contaId), "pc-1");
+  });
+
+  test("0.31.0: a conta do agy que não entrou não fica na mão só na memória, nem é solta sem o login subir", async () => {
+    const { a, b } = await palco();
+    // a nuvem guarda a mesma versão que este computador conhece: a primeira devolução já entra
+    const cifra = cifrarLoginDe((await lerChave(m.guarda))!, aadConta(b.contaId, 2), blobAgy("B1", 3600, m.relogio.agora()), "agy");
+    banco.contas.get(b.contaId)!.cofre = { ...cifra, versao: 2, expira_em: new Date((m.relogio.agora() + 3600) * 1000).toISOString() };
+    banco.atribuirAgy("pc-1", a.contaId, "decisão da nuvem");
+    await m.agente.busca();
+    const posse = m.agente.posseAgy!;
+    banco.atribuirAgy("pc-1", b.contaId, "chegou a 99%");
+    m.agente.trocadorAgy.trocar = async () => {
+      throw new Error("o disco recusou gravar");
+    };
+    await m.relogio.avancar(15_000);
+    await m.agente.busca();
+    assert.equal(posse.temPosse(b.id), false);
+    assert.equal(banco.donoDaPosse(b.contaId), null);
+    m.agente.trocadorAgy.trocar = async () => ({ ok: false, erro: "a conferência não respondeu" });
+    const devolver = NuvemFalsa.prototype.devolverCofre;
+    NuvemFalsa.prototype.devolverCofre = async () => {
+      throw new Error("fetch failed");
+    };
+    await m.relogio.avancar(61_000);
+    await m.agente.busca();
+    NuvemFalsa.prototype.devolverCofre = devolver;
+    assert.equal(banco.donoDaPosse(b.contaId), "pc-1");
+    banco.atribuirAgy("pc-1", a.contaId, "a de antes serve");
+    await m.relogio.avancar(15_000);
+    await m.agente.busca();
+    assert.equal(banco.donoDaPosse(b.contaId), null);
+  });
+
+  test("0.31.0: a conta do agy que não entrou e não pode subir ao cofre não conta como na mão, nem na segunda tentativa", async () => {
+    const { a, b } = await palco();
+    banco.atribuirAgy("pc-1", a.contaId, "decisão da nuvem");
+    await m.agente.busca();
+    const posse = m.agente.posseAgy!;
+    posse.semEscrita = () => "a chave do cofre deste computador não é a da instalação";
+    let vezes = 0;
+    m.agente.trocadorAgy.trocar = async () => {
+      vezes++;
+      return { ok: false, erro: "a conferência não respondeu" };
+    };
+    banco.atribuirAgy("pc-1", b.contaId, "chegou a 99%");
+    for (const n of [1, 2]) {
+      await m.relogio.avancar(61_000);
+      await m.agente.busca();
+      assert.equal(vezes, n);
+      assert.equal(posse.temPosse(b.id), false, `tentativa ${n}`);
+    }
+  });
+
+  test("0.31.0: a troca do agy que não entra espera 1 minuto para tentar de novo, como a do Claude", async () => {
+    const { a, b } = await palco();
+    banco.atribuirAgy("pc-1", a.contaId, "decisão da nuvem");
+    await m.agente.busca();
+    banco.atribuirAgy("pc-1", b.contaId, "chegou a 99%");
+    const trocar = m.agente.trocadorAgy.trocar.bind(m.agente.trocadorAgy);
+    for (const jeito of [
+      async () => ({ ok: false, erro: "a conferência não respondeu" }),
+      async () => {
+        throw new Error("o disco recusou gravar");
+      },
+    ]) {
+      let vezes = 0;
+      m.agente.trocadorAgy.trocar = async () => {
+        vezes++;
+        return jeito();
+      };
+      await m.relogio.avancar(61_000);
+      // 9 buscas em 2 min
+      for (let i = 0; i < 9; i++) {
+        await m.agente.busca();
+        await m.relogio.avancar(15_000);
+      }
+      assert.ok(vezes >= 2 && vezes <= 3, `em 2 min: ${vezes}`);
+    }
+    m.agente.trocadorAgy.trocar = trocar;
+    await m.relogio.avancar(61_000);
+    await m.agente.busca();
+    assert.equal(m.agente.estado.ativaAgy, b.id, "passado o minuto, ela entra");
+  });
+
+  test("0.31.0: ao desligar, a parada do agy cujo login não subiu volta à lista na próxima partida; a faxina não a põe lá", async () => {
+    const { b } = await palco();
+    await m.agente.busca();
+    const posse = m.agente.posseAgy!;
+    const { devolverCofre, soltarPosse } = NuvemFalsa.prototype;
+    const cai = async () => {
+      throw new Error("fetch failed");
+    };
+    // a faxina da partida, com a rede caindo
+    (m.agente as unknown as { possesLimpas: boolean }).possesLimpas = false;
+    Object.assign(NuvemFalsa.prototype, { devolverCofre: cai, soltarPosse: cai });
+    await m.relogio.avancar(15_000);
+    await m.agente.busca();
+    Object.assign(NuvemFalsa.prototype, { devolverCofre, soltarPosse });
+    assert.equal(posse.ocupada(b.id), false);
+    // o desligar, com a rede caindo no devolver
+    assert.equal((await posse.pegar(b.id, "renovacao")).ok, true);
+    NuvemFalsa.prototype.devolverCofre = cai;
+    await m.agente.desligar();
+    NuvemFalsa.prototype.devolverCofre = devolverCofre;
+    assert.equal(banco.donoDaPosse(b.contaId), "pc-1");
+    assert.notEqual(m.agente.estado.saidasPendentes?.[b.id], undefined);
+  });
+
+  test("0.31.0: a troca do agy que para num erro não segura o relato de uso", async () => {
+    const { a, b } = await palco();
+    banco.atribuirAgy("pc-1", a.contaId, "decisão da nuvem");
+    await m.agente.busca();
+    banco.atribuirAgy("pc-1", b.contaId, "chegou a 99%");
+    m.agente.aplicarAtribuicaoAgy = async () => {
+      throw new Error("o disco recusou gravar");
+    };
+    let relatos = 0;
+    m.agente.relatarUso = async () => void relatos++;
+    await m.relogio.avancar(15_000);
+    await m.agente.busca();
+    assert.equal(relatos, 1);
+    assert.ok(m.log.linhas.some((l) => /o disco recusou gravar/.test(l)));
+  });
+
   test("sem atribuição da nuvem, o ciclo local segue decidindo (a ativa a 98% troca para a livre)", async () => {
     const { b } = await palco();
     await m.agente.busca();

@@ -964,21 +964,33 @@ export class Trilhas {
     const r = await nuvem.trilhas(pedidas.map((t) => t.empresa));
     if (!r.ok) return;
     const daNuvem = new Map(r.trilhas.map((x) => [x.empresa, x]));
+    let falha: { erro: unknown } | null = null;
     // primeiro as que a nuvem soltou: a conta delas pode ser a que outra trilha recebe agora
     for (const t of locais) {
       const x = daNuvem.get(t.empresa);
       if (t.conta && !x) {
-        const saiu = await this.d.trocador.liberarTrilha(t, "nenhuma sessão dela há 10 minutos, ou a nuvem tirou a conta");
+        const saiu = await this.d.trocador
+          .liberarTrilha(t, "nenhuma sessão dela há 10 minutos, ou a nuvem tirou a conta")
+          .catch((erro: unknown) => {
+            falha ??= { erro }; // o chaveiro recusou apagar: não segura as outras
+            return null;
+          });
         if (saiu) posse.marcarParaSair(saiu, this.agora() + 20);
       }
     }
     for (const x of r.trilhas) {
       const nome = this.empresas.find((e) => e.id === x.empresa)?.nome;
-      await this.aplicar(this.trilha(x.empresa, nome), x);
+      const t = this.trilha(x.empresa, nome);
+      // o erro de uma (o chaveiro recusou gravar) não segura as outras, nem deixa vencer a posse da conta em uso nela
+      await this.aplicar(t, x).catch((erro: unknown) => (falha ??= { erro }));
+      // a conta nova não entrou, e as sessões seguem na de antes: a posse dela não vence (a mesma regra da principal)
+      const emUso = t.conta ? posse.conta(t.conta) : undefined;
+      if (emUso?.contaId && emUso.contaId !== x.conta_id && !emUso.precisaLogin && !this.d.sombra) await posse.segurar(emUso.id);
     }
     await this.subirRenovadas();
     await this.guardarOauthAccount();
     this.limparSessoes();
+    if (falha) throw (falha as { erro: unknown }).erro;
   }
 
   /** Põe na trilha a conta que a nuvem escolheu para ela. */
@@ -989,7 +1001,7 @@ export class Trilhas {
     const destino = posse.porContaId(x.conta_id);
     if (destino && destino === t.conta) {
       t.versaoNuvem = Math.max(t.versaoNuvem, x.versao);
-      if (posse.posses.get(destino) === "uso") return; // a nuvem renovou a posse de uso dela agora (agente_trilhas)
+      if (posse.temPosseDeUso(destino)) return; // a nuvem renovou a posse de uso dela agora (agente_trilhas)
       // Depois de o agente religar, a posse dela não está mais na mão (o mapa vive na memória): sem posse na nuvem, o
       // login que as sessões da empresa renovam não subiria ao cofre, e a próxima máquina pegaria um login morto. Retoma a
       // posse de uso; o cofre que volta não é aplicado (o login vivo é o da trilha).
@@ -998,7 +1010,7 @@ export class Trilhas {
       if (r.ok) {
         // o vencimento do que está no cofre: o login da trilha não sobe por cima de um mais novo
         if (r.cofre) posse.anotarCofre(destino, r.cofre);
-        posse.posses.set(destino, "uso");
+        posse.naMao(destino, "uso");
         this.falhas.delete(`posse#${destino}`);
       } else {
         this.falhas.set(`posse#${destino}`, this.agora() + 60);
@@ -1035,16 +1047,18 @@ export class Trilhas {
     } else {
       await posse.sincronizar(id, r.cofre);
     }
-    const ja = posse.posses.get(id);
-    posse.posses.set(id, "uso");
-    const res = await this.d.trocador.trocarTrilha(t, id, x.motivo || "decisão da nuvem");
+    const ja = posse.motivoNaMao(id);
+    posse.naMao(id, "uso");
+    const res = await this.d.trocador.trocarTrilha(t, id, x.motivo || "decisão da nuvem").catch(async (erro) => {
+      // parou num erro: a posse pega agora não fica só na memória (a mesma regra da principal, aplicarAtribuicaoDentro)
+      this.falhas.set(chave, this.agora() + 60);
+      if (ja !== "uso" && t.conta !== id) await posse.largar(id!);
+      throw erro;
+    });
     if (!res.ok) {
       this.falhas.set(chave, this.agora() + 60);
       if (res.erro === ERRO_LOGIN_MORTO) await this.d.loginMorto(id).catch(() => undefined);
-      if (ja !== "uso") {
-        await posse.devolver(id).catch(() => false);
-        await posse.soltar(id).catch(() => undefined);
-      }
+      if (ja !== "uso") await posse.largar(id);
       return;
     }
     this.falhas.delete(chave);
@@ -1062,7 +1076,7 @@ export class Trilhas {
   private async subirRenovadas(): Promise<void> {
     const posse = this.d.posse()!;
     for (const t of Object.values(this.trilhas)) {
-      if (!t.conta || posse.posses.get(t.conta) !== "uso") continue;
+      if (!t.conta || !posse.temPosse(t.conta)) continue;
       const antes = this.subidas.get(t.empresa);
       if (antes && this.agora() - antes.em < SUBIR_TRILHA_S) continue;
       const h = hashToken(await this.d.cred.ler(t.pasta).catch(() => null));

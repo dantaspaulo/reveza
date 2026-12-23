@@ -41,7 +41,7 @@ import { chaveDaPonte, criarPonte, type ConsultaAtiva, type Resposta } from "./p
 import { Contador } from "./registro/contador.js";
 import { ContadorOutros, locaisOutros } from "./registro/outros.js";
 import { Pastas, pastaNaNuvem, relativaAPessoal } from "./registro/pasta.js";
-import { ERRO_LOGIN_MORTO, rotinaValida, Trocador } from "./troca.js";
+import { ERRO_LOGIN_MORTO, ERRO_LOGIN_VENCIDO, rotinaValida, Trocador } from "./troca.js";
 import { isoParaEpoch, epochParaIso, type Relogio } from "./util/tempo.js";
 import type { Log } from "./util/log.js";
 import type { Guarda } from "./cofre/guarda.js";
@@ -1544,14 +1544,18 @@ export class Agente {
         }
       }
       if (!this.d.sombra) this.anotarDaNuvem(r.atribuicao, r.enxugar === true);
-      if (r.atribuicao) await this.aplicarAtribuicao(r.atribuicao);
-      if (r.atribuicao_agy && !this.loginsAgy.emAndamento()) await this.aplicarAtribuicaoAgy(r.atribuicao_agy);
+      // A troca que para num erro não segura o resto da busca (a posse das contas dos projetos, os comandos, o relato de
+      // uso): o erro sai no fim (0.31.0).
+      let falha: { erro: unknown } | null = null;
+      const noFim = (erro: unknown) => void (falha ??= { erro });
+      if (r.atribuicao) await this.aplicarAtribuicao(r.atribuicao).catch(noFim);
+      if (r.atribuicao_agy && !this.loginsAgy.emAndamento()) await this.aplicarAtribuicaoAgy(r.atribuicao_agy).catch(noFim);
       if (this.trilhas) {
         // a principal já está certa: a falha de uma trilha não segura o resto da busca
         this.trilhas.ligadas = r.trilhas === true;
         await this.trilhas.busca().catch((e: Error) => this.d.log.erro(`trilhas: ${e.message}`));
       }
-      // a prioridade por projeto (0.22.4): no máximo a cada minuto, solta (a chamada à nuvem não tem prazo próprio e não
+      // a prioridade por projeto (0.22.4): no máximo a cada minuto, solta (a chamada pode levar os 30 s do prazo e não
       // pode segurar a busca); a falha vale a última lista
       if (this.prioridades) this.fundo(this.prioridades.ler());
       // a leitura da nuvem das contas que estão com outro computador (0.25.1): só para mostrar, solta pelo mesmo motivo
@@ -1561,6 +1565,7 @@ export class Agente {
       if (!this.d.sombra) await this.esquecerRemovidas();
       await this.relatarUso();
       this.vigiarLeituraDaAtiva();
+      if (falha) throw (falha as { erro: unknown }).erro;
     } catch (e) {
       const msg = (e as Error).message;
       if (this.online !== false || this.ultimaFalhaNuvem !== msg) this.d.log.erro(`nuvem: ${msg}; mantenho a conta atual e tento de novo`);
@@ -1754,6 +1759,13 @@ export class Agente {
     k.prioridadeGatilho = gatilhoPrioridade(cfg.prioridade_gatilho);
   }
 
+  /** A espera dos projetos de prioridade baixa agora; null sem nenhum projeto baixa neste computador. */
+  private situacaoPrioridade(t: number): { segurar: boolean; gatilho: number } | null {
+    if (this.prioridades?.temBaixa() !== true) return null;
+    const gatilho = gatilhoPrioridade(this.estado.config.prioridadeGatilho);
+    return { segurar: !folgaAbaixo(this.estado, t, gatilho), gatilho };
+  }
+
   /** Se as sessões de projeto baixa estavam em espera pelo gatilho B na última volta (null: ainda não olhado). */
   private segurandoBaixa: boolean | null = null;
 
@@ -1762,8 +1774,9 @@ export class Agente {
    * algum projeto baixa neste computador; a espera pelo gatilho das críticas já tem o evento delas.
    */
   vigiarPrioridade(t: number): void {
+    const s = this.situacaoPrioridade(t);
     const b = gatilhoPrioridade(this.estado.config.prioridadeGatilho);
-    const segurar = this.prioridades?.temBaixa() === true && !folgaAbaixo(this.estado, t, b);
+    const segurar = s?.segurar === true;
     const antes = this.segurandoBaixa;
     this.segurandoBaixa = segurar;
     if (antes === null ? !segurar : antes === segurar) return;
@@ -1849,10 +1862,11 @@ export class Agente {
       // a conta numa trilha (0.18.0) está em uso pelas sessões da empresa: a busca das trilhas retoma a posse dela
       // o login próprio (0.28.0) não tem posse a limpar
       if (!c.contaId || c.proprio || c.id === this.estado.ativa || this.trocador.trilhaDe(c.id) || this.posse!.temPosse(c.id) || saindo.has(c.id)) continue;
-      this.posse!.posses.set(c.id, "renovacao");
+      this.posse!.naMao(c.id, "renovacao");
       await this.posse!.devolver(c.id, { silencioso: true }).catch(() => false);
-      await this.posse!.soltar(c.id).catch(() => undefined);
+      // antes do soltar: a que este agente nem pegou não entra na lista de saída se a rede cair
       this.posse!.posses.delete(c.id);
+      await this.posse!.soltar(c.id).catch(() => undefined);
     }
     // O mesmo para as contas do agy, com a posse delas (v3).
     if (this.posseAgy) {
@@ -1860,10 +1874,10 @@ export class Agente {
       for (const c of Object.values(this.estado.contas)) {
         if (provedorDe(c) !== "agy") continue;
         if (!c.contaId || c.id === this.estado.ativaAgy || this.posseAgy.temPosse(c.id) || saindoAgy.has(c.id)) continue;
-        this.posseAgy.posses.set(c.id, "renovacao");
+        this.posseAgy.naMao(c.id, "renovacao");
         await this.posseAgy.devolver(c.id, { silencioso: true }).catch(() => false);
-        await this.posseAgy.soltar(c.id).catch(() => undefined);
         this.posseAgy.posses.delete(c.id);
+        await this.posseAgy.soltar(c.id).catch(() => undefined);
       }
     }
   }
@@ -1971,15 +1985,15 @@ export class Agente {
     const trabalho = (async () => {
       if (!this.posse || this.d.sombra || this.online === false) return;
       for (const [id] of [...this.posse.posses]) {
-        await this.posse.devolver(id).catch(() => false);
         // a conta de uma trilha (0.18.0) segue com as sessões da empresa: a posse fica e vence sozinha, como a da principal
-        if (id !== this.estado.ativa && !this.trocador.trilhaDe(id)) await this.posse.soltar(id).catch(() => undefined);
+        if (id === this.estado.ativa || this.trocador.trilhaDe(id)) await this.posse.devolver(id).catch(() => false);
+        else await this.posse.largar(id);
       }
       // As contas do agy na mão voltam ao cofre do mesmo jeito (v3); a em uso fica com a posse, que vence sozinha.
       if (this.posseAgy) {
         for (const [id] of [...this.posseAgy.posses]) {
-          await this.posseAgy.devolver(id).catch(() => false);
-          if (id !== this.estado.ativaAgy) await this.posseAgy.soltar(id).catch(() => undefined);
+          if (id === this.estado.ativaAgy) await this.posseAgy.devolver(id).catch(() => false);
+          else await this.posseAgy.largar(id);
         }
       }
     })();
@@ -2003,14 +2017,14 @@ export class Agente {
   private async garantirPosseDaAtiva(): Promise<void> {
     const ativa = this.estado.ativa;
     const c = ativa ? this.estado.contas[ativa] : null;
-    if (!ativa || !c?.contaId || this.posse!.posses.get(ativa) === "uso") return;
+    if (!ativa || !c?.contaId || this.posse!.temPosseDeUso(ativa)) return;
     // o login próprio (0.28.0) não usa posse: a posse é do login comum, que segue com outro computador
     if (c.proprio) return;
     // A nuvem só dá posse de uso da conta que ela atribuiu a este computador; se atribuiu outra, a troca vem já.
     if (this.estado.nuvem.atribuicaoConta && this.estado.nuvem.atribuicaoConta !== c.contaId) return;
     const r = await this.posse!.pegar(ativa, "uso");
     if (r.ok) {
-      this.posse!.posses.set(ativa, "uso");
+      this.posse!.naMao(ativa, "uso");
       await this.posse!.conferirCopiaDaAtiva(ativa);
     } else if (this.semLivre !== `posse:${ativa}`) {
       this.semLivre = `posse:${ativa}`;
@@ -2022,12 +2036,12 @@ export class Agente {
   private async garantirPosseDaAtivaAgy(): Promise<void> {
     const ativa = this.estado.ativaAgy;
     const c = ativa ? this.estado.contas[ativa] : null;
-    if (!ativa || !c?.contaId || !this.posseAgy || this.posseAgy.posses.get(ativa) === "uso") return;
+    if (!ativa || !c?.contaId || !this.posseAgy || this.posseAgy.temPosseDeUso(ativa)) return;
     // A nuvem só dá posse de uso da conta que ela atribuiu a este computador; se atribuiu outra, a troca vem já.
     if (this.estado.nuvem.atribuicaoContaAgy && this.estado.nuvem.atribuicaoContaAgy !== c.contaId) return;
     const r = await this.posseAgy.pegar(ativa, "uso");
     if (r.ok) {
-      this.posseAgy.posses.set(ativa, "uso");
+      this.posseAgy.naMao(ativa, "uso");
       await this.posseAgy.conferirCopiaDaAtiva(ativa);
     } else if (this.semLivreAgy !== `posse:${ativa}`) {
       this.semLivreAgy = `posse:${ativa}`;
@@ -2079,11 +2093,20 @@ export class Agente {
    * recusar (aí a troca não espera mais).
    */
   private async manterAtivaDuranteEspera(): Promise<boolean> {
+    if (!this.estado.ativa || !this.d.nuvem || !this.posse) return true;
+    return this.posse.segurar(this.estado.ativa, 0);
+  }
+
+  /**
+   * A conta que a nuvem mandou não entrou: a em uso segue com este computador, porque as sessões daqui usam o login dela
+   * (0.31.0). Não vale para a que pede login nem com o assistente sem conta: ninguém a usa aqui, e quem entrar nela de
+   * novo em outro computador precisa dela livre.
+   */
+  private async segurarAtiva(a: Atribuicao): Promise<void> {
     const c = this.estado.ativa ? this.estado.contas[this.estado.ativa] : undefined;
-    // o login próprio (0.28.0) é só deste computador: ninguém o tira daqui durante a espera
-    if (!c?.contaId || !this.d.nuvem || c.proprio) return true;
-    const r = await this.d.nuvem.pegarPosse(c.contaId, "renovacao", POSSE_S).catch(() => null);
-    return r?.ok === true;
+    if (this.d.sombra || !this.posse || !a.conta_id || !c?.contaId || c.contaId === a.conta_id) return;
+    if (c.precisaLogin || this.principalSemLoginHaMuito()) return;
+    await this.posse.segurar(c.id);
   }
 
   /**
@@ -2091,6 +2114,18 @@ export class Agente {
    * então a conta entra mesmo sendo a que já consta em uso, com a cópia mais nova do cofre, e sem a espera de 1 min.
    */
   async aplicarAtribuicao(a: Atribuicao, principalSemConta = false): Promise<{ ok: boolean; erro?: string }> {
+    let ok = false;
+    try {
+      const r = await this.aplicarAtribuicaoDentro(a, principalSemConta);
+      ok = r.ok;
+      return r;
+    } finally {
+      // vale também para a troca que para num erro (o chaveiro recusou gravar, a rede caiu)
+      if (!ok) await this.segurarAtiva(a);
+    }
+  }
+
+  private async aplicarAtribuicaoDentro(a: Atribuicao, principalSemConta: boolean): Promise<{ ok: boolean; erro?: string }> {
     if (!a.conta_id) return { ok: false, erro: "a nuvem não atribuiu conta" };
     this.estado.nuvem.atribuicaoConta = a.conta_id;
     const destino = this.posse!.porContaId(a.conta_id);
@@ -2163,9 +2198,15 @@ export class Agente {
     } else {
       await this.posse!.sincronizar(id, r.cofre, semLogin);
     }
-    const ja = this.posse!.posses.get(id);
-    this.posse!.posses.set(id, "uso");
-    const res = await this.trocador.trocar(id, repor ? "o assistente estava sem login" : a.motivo || "decisão da nuvem");
+    const ja = this.posse!.motivoNaMao(id);
+    this.posse!.naMao(id, "uso");
+    const res = await this.trocador.trocar(id, repor ? "o assistente estava sem login" : a.motivo || "decisão da nuvem").catch(async (x) => {
+      // Parou num erro (o chaveiro recusou gravar): a posse pega agora não fica só na memória, onde ninguém a renova e este
+      // computador seguiria mexendo num login que já pode ser de outro (0.31.0). A que chegou a entrar segue com ele.
+      this.falhaAtribuicao.set(chave, this.d.relogio.agora() + 60);
+      if (ja !== "uso" && this.estado.ativa !== id) await this.posse!.largar(id!);
+      throw x;
+    });
     if (!res.ok) {
       // Não trocou (conta sem login guardado, rede fora na hora de identificar a principal...): solta a conta e
       // tenta de novo em 1 min, sem martelar a cada busca.
@@ -2173,10 +2214,7 @@ export class Agente {
       // Login morto: a nuvem fica sabendo já, com a conta ainda na mão, e manda outra a este computador na busca
       // seguinte (sem isso, mandava a mesma de novo).
       if (res.erro === ERRO_LOGIN_MORTO) await this.informarLogin(this.estado.contas[id]!);
-      if (ja !== "uso") {
-        await this.posse!.devolver(id).catch(() => false);
-        await this.posse!.soltar(id).catch(() => undefined);
-      }
+      if (ja !== "uso") await this.posse!.largar(id);
       return this.falhouAtribuir(a, principalSemConta, res.erro);
     }
     this.falhaAtribuicao.delete(chave);
@@ -2233,10 +2271,11 @@ export class Agente {
    * Mais uma tentativa de pôr a conta atribuída que não deu certo. Com TROCA_FALHOU_TENTATIVAS tentativas em
    * TROCA_FALHOU_APOS_S, vira o erro com o motivo troca_falhou que a nuvem transforma em alerta. Um por sequência:
    * volta a avisar depois que uma troca firmar ou a nuvem mandar outra conta. O conserto da credencial não conta (o
-   * painel já mostra o erro a quem pediu).
+   * painel já mostra o erro a quem pediu), nem o login vencido da própria conta em uso (0.31.0): não há troca nenhuma, ele
+   * tem o próprio aviso, e o alerta de troca ainda pararia a atualização dos outros computadores.
    */
   private falhouAtribuir(a: Atribuicao, principalSemConta: boolean, erro: string | undefined): { ok: false; erro?: string } {
-    if (principalSemConta || !a.conta_id) return { ok: false, erro };
+    if (principalSemConta || !a.conta_id || erro === ERRO_LOGIN_VENCIDO) return { ok: false, erro };
     const agora = this.d.relogio.agora();
     if (this.trocaQueNaoSai?.conta !== a.conta_id) this.trocaQueNaoSai = { conta: a.conta_id, desde: agora, vezes: 0, avisado: false };
     const s = this.trocaQueNaoSai;
@@ -2259,6 +2298,17 @@ export class Agente {
    * novas nascem na conta nova (docs/AGY.md). Falhou, fica a conta atual e a próxima busca tenta de novo.
    */
   async aplicarAtribuicaoAgy(a: Atribuicao): Promise<void> {
+    try {
+      await this.aplicarAtribuicaoAgyDentro(a);
+    } finally {
+      // a que a nuvem mandou não entrou: a em uso segue com a posse deste computador (como na do Claude)
+      const c = this.estado.ativaAgy ? this.estado.contas[this.estado.ativaAgy] : undefined;
+      const outra = !this.d.sombra && !!a.conta_id && !!c?.contaId && c.contaId !== a.conta_id;
+      if (outra && !c.precisaLogin && this.temAgy()) await this.posseAgy?.segurar(c.id);
+    }
+  }
+
+  private async aplicarAtribuicaoAgyDentro(a: Atribuicao): Promise<void> {
     // 0.25.0: sem o agy aqui, a conta do agy não serve a este computador (a nuvem nova nem a manda; a de antes manda)
     if (!a.conta_id || !this.posseAgy || !this.temAgy()) return;
     this.estado.nuvem.atribuicaoContaAgy = a.conta_id;
@@ -2270,6 +2320,10 @@ export class Agente {
       this.d.log.faria(`pegar a posse e trocar o agy para ${email} (${a.motivo || "atribuição da nuvem"})`);
       return;
     }
+    // a troca que não firmou espera 1 minuto, como a do Claude: a cada busca, ela pegava e soltava a posse sem parar
+    const chave = `agy#${a.conta_id}`;
+    const falhou = () => this.falhaAtribuicao.set(chave, this.d.relogio.agora() + 60);
+    if ((this.falhaAtribuicao.get(chave) ?? 0) > this.d.relogio.agora()) return;
     const nuvem = this.d.nuvem!;
     const r = await nuvem.pegarPosse(a.conta_id, "uso", POSSE_S);
     if (!r.ok) {
@@ -2288,17 +2342,21 @@ export class Agente {
     } else {
       await this.posseAgy.sincronizar(id, r.cofre);
     }
-    const ja = this.posseAgy.posses.get(id);
-    this.posseAgy.posses.set(id, "uso");
-    const res = await tr.trocar(id, a.motivo || "decisão da nuvem");
+    const ja = this.posseAgy.motivoNaMao(id);
+    this.posseAgy.naMao(id, "uso");
+    const res = await tr.trocar(id, a.motivo || "decisão da nuvem").catch(async (x) => {
+      // parou num erro: a posse pega agora não fica só na memória (como na do Claude)
+      falhou();
+      if (ja !== "uso" && this.estado.ativaAgy !== id) await this.posseAgy!.largar(id!);
+      throw x;
+    });
     if (!res.ok) {
-      if (ja !== "uso") {
-        await this.posseAgy.devolver(id).catch(() => false);
-        await this.posseAgy.soltar(id).catch(() => undefined);
-      }
-      this.d.log.erro(`a troca do agy para ${a.email ?? a.conta_id} não firmou: ${res.erro ?? "sem motivo"}; tento de novo na próxima busca`);
+      falhou();
+      if (ja !== "uso") await this.posseAgy.largar(id);
+      this.d.log.erro(`a troca do agy para ${a.email ?? a.conta_id} não firmou: ${res.erro ?? "sem motivo"}; tento de novo em 1 minuto`);
       return;
     }
+    this.falhaAtribuicao.delete(chave);
     if (res.de && res.de !== id && this.estado.contas[res.de]?.contaId) {
       // A que saiu volta ao cofre depois da conferência da troca, como no Claude.
       this.posseAgy.marcarParaSair(res.de, this.d.relogio.agora() + 20);
@@ -3610,6 +3668,8 @@ export class Agente {
   // ------------------------------------------------------------------------------------------------ ponte
 
   publico(): Record<string, unknown> {
+    // 0.31.0: a espera pela prioridade do projeto também aparece no /api/estado e no /reveza (só com projeto baixa aqui)
+    const prioridade = this.situacaoPrioridade(this.d.relogio.agora());
     return this.trocador.publico({
       // a versão do programa que está rodando: o instalador confere por ela que a versão nova subiu de verdade
       programa: VERSAO,
@@ -3626,6 +3686,7 @@ export class Agente {
         ligada: this.estado.config.criticas === true,
         marcadas: Object.keys(this.estado.sessoesCriticas ?? {}).length,
       },
+      ...(prioridade ? { prioridade } : {}),
     });
   }
 

@@ -46,11 +46,32 @@ function semRede(mensagem: string): boolean {
   return /fetch failed|network|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|timeout|aborted/i.test(mensagem);
 }
 
-export async function rpcSupabase(id: IdentidadeComputador, manterSessao = true): Promise<Rpc> {
+/** Quanto uma chamada à nuvem espera, do pedido ao fim da resposta. O banco corta a consulta bem antes disso. */
+export const PRAZO_NUVEM_MS = 30_000;
+
+/**
+ * O `fetch` com prazo do pedido ao fim da resposta. Sem ele vale o do Node, de 5 minutos sem resposta (medido: 301 s), e
+ * de novo a cada chamada: a nuvem que aceitava a conexão e não respondia segurava a busca, a posse das contas (2 minutos)
+ * vencia, e o computador ficava sem trocar de conta. O relógio é um `setTimeout` nosso, e não `AbortSignal.any` com
+ * `AbortSignal.timeout`, que o Node 20 pode recolher antes da hora.
+ */
+export function buscarComPrazo(prazoMs: number): (entrada: string | URL | Request, opcoes?: RequestInit) => Promise<Response> {
+  return (entrada, opcoes) => {
+    const corte = new AbortController();
+    const relogio = setTimeout(() => corte.abort(new Error(`timeout: a nuvem não respondeu em ${Math.round(prazoMs / 1000)} s`)), prazoMs);
+    relogio.unref();
+    const deQuemChama = opcoes?.signal;
+    if (deQuemChama?.aborted) corte.abort(deQuemChama.reason);
+    else deQuemChama?.addEventListener("abort", () => corte.abort(deQuemChama.reason), { once: true });
+    return fetch(entrada, { ...opcoes, signal: corte.signal });
+  };
+}
+
+export async function rpcSupabase(id: IdentidadeComputador, manterSessao = true, prazoMs = PRAZO_NUVEM_MS): Promise<Rpc> {
   const { createClient } = await import("@supabase/supabase-js");
   const cliente = createClient(id.url, id.chavePublica, {
     auth: { persistSession: false, autoRefreshToken: manterSessao, detectSessionInUrl: false },
-    global: { headers: { "X-Client-Info": "reveza-agente" } },
+    global: { headers: { "X-Client-Info": "reveza-agente" }, fetch: buscarComPrazo(prazoMs) },
   });
   let logado = false;
 
