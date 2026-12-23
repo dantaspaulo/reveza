@@ -82,6 +82,9 @@ The refresh token rotates on every use. Two computers with the same copy burn ea
   it encrypts the newest login and gives it back to the vault, and only then lets it go.
 - Reading the usage of a stopped account: the cloud picks a computer that is on, which takes a short ownership, renews
   if needed, reads, gives it back to the vault and lets it go.
+- While the account the cloud sent has not gone in (a failed switch), the computer keeps the ownership of the one its
+  sessions are using, asking for it every 45 s (0.31.0). Letting an account go only counts once the cloud answers; until
+  then it is not treated as held and is let go again on every poll. Every call to the cloud has a 30 s limit.
 
 ## 6. Decision (in the cloud)
 
@@ -191,6 +194,10 @@ only 0020 ran and `agente_vez_de_atualizar` went back to its body, without the p
 (VAPID) are born once. The same rule holds on both paths: the installer (Management API, with the token) and, since
 0.3.0, the cloud itself (7e), which applies each migration in a transaction. That is why a new migration cannot control
 its own transaction or use `concurrently` or `vacuum` (the cloud refuses before starting and says why).
+
+An update that stops halfway picks up where it stopped (0.31.0): before the first migration, the registered ones that
+will run again get a zeroed hash, and each one gets its real hash back when it runs. A registry that went missing is
+rebuilt by the installer from the function bodies in the database, up to the last migration it can prove.
 
 ## 7d. Updating the computers' program
 

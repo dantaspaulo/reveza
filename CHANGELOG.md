@@ -7,6 +7,45 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.31.0 · 23/12/2026
+
+Conserto do que prendia uma conta ou derrubava um login quando a internet falhava, uma troca não dava certo ou uma
+atualização parava no meio. Mudam o programa dos computadores, a nuvem e o painel. A regra de quem fica com cada conta é
+a mesma.
+
+### O que muda
+
+- **A conta em uso não escapa quando a troca falha.** Se a conta nova não entrava, a que as sessões seguiam usando ficava
+  livre depois de 2 minutos, e outro computador podia pegá-la e trocar o login por baixo delas. Agora ela segue com o
+  computador até a nova entrar. Vale também para os projetos separados e para o segundo assistente.
+- **A internet que cai na hora de soltar uma conta não a prende mais.** O computador pede de novo até a nuvem confirmar e,
+  enquanto isso, não mexe no login dela.
+- **A nuvem que não responde não para o programa.** Cada pedido espera no máximo 30 segundos. Antes, cada um
+  podia prender o programa por 5 minutos, sem trocar de conta nesse tempo.
+- **Login vencido que não renova.** Num computador sem sessões abertas, o mesmo login vencido era posto de volta de 10 em
+  10 minutos, sem fim e sem aviso. Agora ele volta uma vez; se não renovar, o painel avisa e, depois de 3 horas, pede para
+  entrar de novo.
+- **Conta boa não pede login à toa.** Se a conta responde, mas a leitura de uso falha, ela não é mais marcada como "precisa
+  entrar de novo". E, quando um login cai sozinho, o registro do computador passa a dizer o tipo do motivo.
+- **Entrar de novo no computador certo.** A tela mostra em qual computador a janela do login vai abrir e já marca o que está
+  com a conta. Com mais de um e nada que diga qual, você escolhe; antes, vinha marcado o primeiro da lista. E, se o login
+  da conta ainda vale, a tela diz isso antes.
+- **Histórico de uso sem número fantasma.** A conta que passava por outro computador e voltava podia mostrar no histórico
+  99%, 0%, 99%, 0%. Agora cada leitura conta uma vez, na hora em que foi feita. O que já foi gravado fica como está.
+- **Projetos no painel.** Apagar um projeto espera a sessão que está abrindo nele naquele instante. O aviso de falta de
+  conta não aparece mais quando o próprio computador já está usando uma que serve. E, quando só a prioridade é recusada, a
+  tela diz "Salvo em parte".
+- **A espera por prioridade aparece no status.** O `/reveza` diz quando os projetos de prioridade baixa estão esperando e se
+  a sessão em que você está é uma delas.
+- **Atualização da nuvem que parou no meio** continua de onde parou, e o instalador refaz a lista das mudanças já aplicadas
+  se ela sumir ou ficar pela metade.
+
+### Quem precisa fazer alguma coisa
+
+- Ninguém. A nuvem, o painel e os computadores se atualizam sozinhos. A migração 0075 só troca funções; nenhuma conta,
+  projeto ou número de uso muda.
+- Computador que ainda não atualizou segue funcionando com a nuvem nova, e o painel novo, com a nuvem de antes.
+
 ## 0.30.1 · 22/12/2026
 
 Correção do login guardado na nuvem. Num computador parado, o login da conta em uso era renovado e a cópia da nuvem

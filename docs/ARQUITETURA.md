@@ -120,6 +120,23 @@ O token de renovação gira a cada uso. Dois computadores com a mesma cópia que
 - A conta que chega do cofre com o login vencido é renovada antes de se saber de quem ela é. Se a resposta não vem, a
   cópia nova volta ao cofre antes de a daqui ser apagada: a de antes já não renova. Se a nuvem não aceitar, ela fica em
   `copias/` neste computador.
+- A conta em uso segue com este computador enquanto a que a nuvem mandou não entra (0.31.0, `PosseCofre.segurar`). A
+  busca só renova a posse da conta atribuída: com a troca falhando (login vencido, rede, erro), a da conta em uso vencia
+  em 2 minutos, e outro computador podia pegá-la e girar o login que as sessões daqui usam. Agora o agente pede para ela
+  uma posse de renovação a cada 45 s. Vale na conta do computador, na trilha de projeto e no agy. A nuvem recusa quando a
+  conta já é de outro, e aí ele não a segura; a que pede login também não é segurada, porque quem entrar nela de novo em
+  outro computador precisa dela livre.
+- Soltar só vale com a resposta da nuvem (0.31.0, `semConfirmar`). Com a rede caindo na hora, a conta ficava na mão só na
+  memória do agente, que daí em diante a lia e renovava sem posse, com a cópia velha. Agora ela deixa de contar como na
+  mão, entra na lista de saída e é solta de novo a cada busca até a nuvem responder. Se a última devolução ao cofre
+  também falhou (`naoSubiu`), o login sobe antes de ela ser solta. E a que volta a ser a em uso pede a posse de novo.
+- A posse pedida para uma troca que não firmou não fica esquecida (0.31.0, `PosseCofre.largar`): o login volta ao cofre e
+  ela é solta. Se ele não subir, a conta entra na lista de saída (`saidasPendentes`), que sobrevive a um reinício, e deixa
+  de contar como na mão: ninguém mais renova a posse dela, que vence na nuvem. Vale no computador, nas trilhas, no agy e ao
+  desligar. A troca que não firmou espera 1 minuto para tentar de novo, também no agy. E o erro de uma conta não pula as
+  outras da mesma busca.
+- Toda chamada à nuvem tem prazo de 30 s, do pedido ao fim da resposta (0.31.0, `buscarComPrazo`). Sem ele, a conexão
+  aceita e sem resposta segurava a busca pelos 5 min do Node a cada chamada: as posses (2 min) venciam no meio.
 
 ### 5b. A mesma conta em dois computadores: o login próprio (0.28.0)
 
@@ -438,9 +455,11 @@ pessoa, "operação já usada". Na tela, apagar um projeto salvo fica bloqueado 
 recarregar; a revisão dele não existe, mas a tranca do caminho novo espera por ele.
 
 Limites conhecidos: a revisão resume o conteúdo, então uma mudança e a volta exata dela entre a leitura da revisão e a
-das tabelas (frações de segundo) passariam (um contador por gatilho resolveria); `cadastro_operacoes` cresce uma
-linha por gravação, sem limpeza; e o apagar confere as trilhas abertas (`atribuicao_trilhas`) sem trancá-las, então
-uma sessão aberta no mesmo instante perde a trilha pela cascata (já existia antes da 0048).
+das tabelas (frações de segundo) passariam (um contador por gatilho resolveria).
+
+Desde a 0.31.0 (0075): o apagar tranca as linhas do projeto e dos de dentro antes de olhar se há trilha aberta.
+Quem abre uma trilha precisa da linha do projeto: ou entra antes, e o apagar recusa, ou espera, e já não acha o projeto
+(antes, a sessão aberta no mesmo instante perdia a trilha pela cascata).
 
 - **Só as contas dela (`empresas.so_contas_dela`, 0043):** nasce falso, e a tela nova grava verdadeiro. Unidade assim
   (estrita) não usa transbordo (`rvz_serve_trilha`), e a conta marcada para ela, com a unidade ligada, não fica na
@@ -579,9 +598,9 @@ enquanto outro computador, ligado e parado, segurava uma conta com folga. A 0047
   giraria o token), conta escolhida à mão e a troca automática desligada.
 - **Limites:** "parado" vem do que a nuvem vê: a última linha de cada sessão e as leituras de uso. Uma sessão que espera
   mais de 60 min sem escrever nada (uma tarefa de fundo longa) parece parada; ela segue na conta do meio e, se bater o
-  limite, troca pelo caminho normal. Resolver de vez pede um sinal de sessão viva do agente. E, como em toda troca,
-  se o agente do doador não conseguir instalar a conta do meio, a posse da conta antiga vence em 2 min (a busca só
-  renova a da atribuída): o mesmo risco da troca que falha em qualquer computador, anotado para uma versão do agente.
+  limite, troca pelo caminho normal. Resolver de vez pede um sinal de sessão viva do agente. Se o agente do doador não
+  conseguir instalar a conta do meio, ele segue com a conta que ia ceder e a segura (0.31.0, seção 5): quem pediu espera,
+  e a troca é tentada de novo. Até a 0.30.1, a posse dela vencia em 2 min com as sessões de lá ainda no login.
 
 ## 6g. Projeto pelas pastas da barra do OpenBot (0.22.0)
 
@@ -682,17 +701,19 @@ de menos importância esperar antes. Quem decide é o agente de cada computador;
   quando muda e DEPOIS do `painel_unidades_seguro` (a revisão do cadastro inclui a coluna). Cada prioridade grava
   sozinha: recusa depois de o cadastro ou de outra prioridade gravar relê a tela, sem rascunho com a revisão velha.
   Nuvem sem a 0052 (sondagem pela coluna, 42703): campo e cartão somem. Computador abaixo da 0.22.4 visto em 24 h: aviso.
+- **No status (0.31.0):** com algum projeto baixa no computador, o `/api/estado` leva `prioridade: { segurar, gatilho }`,
+  e o `/reveza` diz que esses projetos esperam, até que uso, e se a própria sessão é uma delas. Sem nenhum, o campo não
+  vai; o mod novo com o agente antigo (ou o contrário) segue sem a linha.
 - **Eventos:** `prioridade: segurando/liberadas` (só com projeto baixa no computador; a espera pelo gatilho das
   críticas tem o evento delas) e `prioridade_mudou`.
 - **Limites conhecidos:** sessões de projeto separado leem `/api/trilha/ativa` e não esperam pela prioridade (o painel
   diz); `folgaAbaixo` conta todas as contas que o agente conhece, inclusive as das trilhas (já era assim nas críticas);
-  `painel_prioridade` não confere a revisão (dois administradores ao mesmo tempo: vale a última); o `/reveza` e o
-  `/api/estado` ainda não mostram a espera pela prioridade. O `painel_unidade` (gravar um projeto) chama a `decidir` dos
-  computadores cuja conta deixou de valer, e ela pode entregar a outro computador a conta que um pedido à mão logo
-  depois queria (revisão da 0.27.0). Fica anotado, sem correção: essa `decidir` roda só onde a conta deixou de valer e,
-  sem ela, a de minuto em minuto faria o mesmo; segurar a conta para o pedido à mão é transferir conta entre
-  computadores (posse e cofre dos dois, conta do meio), outro desenho. O caminho de hoje: trocar antes a conta do
-  computador que pegou a liberada e depois escolher.
+  `painel_prioridade` não confere a revisão (dois administradores ao mesmo tempo: vale a última). O `painel_unidade`
+  (gravar um projeto) chama a `decidir` dos computadores cuja conta deixou de valer, e ela pode entregar a outro
+  computador a conta que um pedido à mão logo depois queria (revisão da 0.27.0). Fica anotado, sem correção: essa
+  `decidir` roda só onde a conta deixou de valer e, sem ela, a de minuto em minuto faria o mesmo; segurar a conta
+  para o pedido à mão é transferir conta entre computadores (posse e cofre dos dois, conta do meio), outro desenho. O
+  caminho de hoje: trocar antes a conta do computador que pegou a liberada e depois escolher.
 
 ## 6j. Segundo assistente: o agy (0.25.0)
 
@@ -734,6 +755,10 @@ pública (`Trocador.publico()`: ponte, `reveza status`, barra) troca essa leitur
   a leitura daqui. Nunca sobrepõe a conta em uso daqui nem a de uma trilha; só entra a leitura mais nova que a local e,
   sem outro computador com a conta, só com mais de `LEITURA_VALIDA_S` de diferença (senão a leitura que este mesmo
   computador relatou sairia marcada como da nuvem).
+- **Histórico (0.31.0):** com a conta em outro computador, a leitura daqui parou no tempo. Ela entrava no histórico de
+  novo a cada 5 min (e como 0 depois da renovação) e, quando a conta voltava para cá, subia à nuvem misturada à leitura
+  de quem a usava: 99, 0, 99, 0. Agora cada leitura daqui vale um ponto só, na hora em que foi feita. O que já foi
+  gravado fica como está.
 
 ## 6k. O uso dos outros assistentes: OpenAI e Gemini (0.30.0)
 
@@ -960,6 +985,18 @@ ou troca para outra, sem esperar. Antes de trocar para uma conta cujo login pare
 nos últimos 10 minutos, o agente confere o perfil; recusado (401 ou 403) e sem renovação, a conta fica marcada como
 "precisa entrar de novo" e a troca vai para outra.
 
+**O login que cai sozinho (0.31.0).** Três regras, para a conta que renova não pedir login e a que morreu não ficar
+escondida:
+- **O motivo no registro.** A renovação que não pega deixa uma linha com o tipo da recusa em cada tentativa, tirado de uma
+  lista fechada (`recusa.ts`), e a leitura de uso que não vem deixa o status. Nunca um trecho da saída do assistente, que
+  pode trazer um token. Uma linha por episódio.
+- **Quem respondeu está vivo.** Se a chamada curta respondeu com aquele login, ou bateu o limite de uso da conta, ele vale,
+  mesmo que a validade não tenha mudado e que a leitura de uso seja recusada: a conta mostra o erro da leitura, não pede
+  login e, se estava marcada como caída, volta a valer. Antes, 3 horas assim a marcavam como caída.
+- **O mesmo login vencido volta uma vez só** (`naoReporVencido`). Num computador sem sessões, a conta em uso sem login no
+  assistente recebia de novo a mesma cópia vencida de 10 em 10 minutos, sem fim, e a nuvem nunca sabia. Agora a segunda
+  vez para, com aviso; 3 horas sem renovar, e a conta pede login. Uma cópia diferente (do cofre ou de um Entrar) volta.
+
 **Conversas do OpenBot e o mod (0.16.4).** O OpenBot só carrega os hooks e plugins de `~/.claude` (onde mora o mod)
 com a opção "Usar minha configuração do Claude Code", desligada de fábrica. Desligada, as conversas dele rodam sem o mod:
 o Reveza não vê o limite nem o uso ao vivo delas e só troca pela leitura do uso. O `reveza doctor` (e a Saúde) mostra a
@@ -983,9 +1020,22 @@ reaplicáveis depois dela, uma por transação: dezenas de corpos antigos de fun
 `decidir` rodando, e uma falha no meio deixa a nuvem parada neles. A mudança vai numa migração nova, no fim; chave nova
 da configuração leva a lista completa só na migração nova (as antigas guardam a lista do tempo delas e nunca rodam de
 novo). `nuvem/testes/migracoes-lancadas.json` guarda o resumo de cada migração lançada (menos a 0099, que roda em toda
-atualização) e o teste recusa edição e migração nova com número menor que uma lançada; ao começar a versão seguinte,
-acrescente a ele as migrações da versão que saiu. Até a 0.22.2 o padrão era editar as antigas que recriam
+atualização) e o teste recusa edição e migração nova com número menor que uma lançada. O `lancar` acrescenta a ele as
+migrações da versão que sai (0.31.0; antes era à mão). Até a 0.22.2 o padrão era editar as antigas que recriam
 `config_chave_check` (0009, 0012, 0018, 0021, 0026, 0027, 0033); a última vez foi na 0.15.0.
+
+A atualização que para no meio continua de onde parou (0.31.0). Antes da primeira do plano, as já registradas que vão
+rodar de novo ficam com o resumo zerado (`PENDENTE`, 64 zeros); cada uma volta ao resumo certo quando roda. Sem a marca,
+elas pareciam em dia: o plano seguinte vinha vazio, com o corpo antigo de uma função valendo no banco. O agente e a nuvem
+de versões anteriores só veem um resumo que não bate, e esperam a nuvem.
+
+O registro que sumiu se refaz pelo que está no banco (0.31.0, só no instalador). Com as tabelas lá e a `reveza_migracoes`
+vazia, rodar tudo de novo falhava: as antigas recriam a lista de chaves do tempo delas sobre linhas novas.
+`registroPelosCorpos` compara o corpo das funções do banco com o de cada migração e registra até a última que se prova. A
+0046 troca frases dentro do banco sem repetir o corpo das funções: a prova refaz essas trocas no texto antes de comparar.
+Sem prova (nenhum corpo conhecido, ou uma função mexida à mão), vale o caminho de antes. O mesmo vale para o registro que
+perdeu a primeira migração. A atualização que a nuvem faz sozinha não refaz registro nenhum: sem a primeira nele, ela para
+antes de mexer em qualquer coisa e manda usar o instalador.
 
 ## 7d. Atualizar o programa dos computadores
 
@@ -1092,7 +1142,8 @@ URL do Postgres do projeto; cliente `jsr:@db/postgres` 0.19.5, o do exemplo ofic
   se não for, para sem mexer e diz os papéis (a nuvem segue pelo instalador).
 - Aplica o plano de 7c, cada migração numa transação com `pg_advisory_xact_lock` (778805), `lock_timeout` de 15 s e o
   registro conferido de novo dentro da trava: duas rodadas juntas não aplicam a mesma migração duas vezes, e a que
-  falha não deixa nada dela (as anteriores ficam, e a próxima rodada continua dali). Uma rodada por vez
+  falha não deixa nada dela (as anteriores ficam, e a próxima rodada continua dali; desde a 0.31.0, também na parte das
+  reaplicáveis). Uma rodada por vez
   (`servico_nuvem_comecar`, a vez vale 10 minutos). No fim, `nuvem_versao` (só sobe), `nuvem_atualizacao` e os
   resumos das partes (`impressoes`).
 - As funções `servico_nuvem_*` não são liberadas para nenhum papel de fora, nem para a chave de serviço: só o dono do
