@@ -15,7 +15,8 @@
 
 import { execFileSync, execSync } from "node:child_process";
 import { chamadoDireto, ensaioVale, lerEnsaio, repositorioDoOrigin, soDocumentacao } from "./ensaio.mjs";
-import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -90,8 +91,33 @@ function imprimirParaAtualizar(de, ate) {
   console.log(`para o aviso da versão:\n${paraAtualizar(p)}`);
 }
 
+/** O registro das migrações já lançadas, que o `lancar` completa (nuvem/testes/migracoes-lancadas.test.mjs). */
+const LANCADAS = "nuvem/testes/migracoes-lancadas.json";
+const MIGRACOES = "nuvem/migracoes";
+
 /** Os arquivos que o commit de versão do `lancar` muda (e só eles). */
-export const ARQUIVOS_DA_VERSAO = [...PACOTES, ...TRAVAS, CONFIG, ...BADGES.map(([f]) => f)];
+export const ARQUIVOS_DA_VERSAO = [...PACOTES, ...TRAVAS, CONFIG, ...BADGES.map(([f]) => f), LANCADAS];
+
+/**
+ * O registro das migrações lançadas com as desta versão: cada uma entra com o sha256 do texto (fim de linha em LF, o
+ * mesmo da nuvem e do instalador). A 0099 fica de fora (muda em toda versão). A já lançada que mudou ou sumiu recusa.
+ */
+export function registroSelado(registro, migracoes, versao) {
+  const resumo = (sql) => createHash("sha256").update(sql.replace(/\r\n/g, "\n")).digest("hex");
+  const agora = new Map(migracoes.filter((m) => !m.nome.startsWith("0099")).map((m) => [m.nome, resumo(m.sql)]));
+  for (const [nome, hash] of Object.entries(registro.migracoes)) {
+    if (agora.get(nome) !== hash) throw new Error(`${nome} já foi lançada e ${agora.has(nome) ? "mudou" : "sumiu"}: a mudança vai numa migração nova`);
+  }
+  const novas = [...agora].filter(([nome]) => !registro.migracoes[nome]);
+  if (!novas.length) return registro;
+  const todas = Object.fromEntries([...Object.entries(registro.migracoes), ...novas].sort(([a], [b]) => (a < b ? -1 : 1)));
+  return { ...registro, ate: versao, migracoes: todas };
+}
+
+function lerMigracoes() {
+  return readdirSync(path.join(RAIZ, MIGRACOES)).filter((f) => f.endsWith(".sql")).sort()
+    .map((nome) => ({ nome, sql: ler(`${MIGRACOES}/${nome}`) }));
+}
 
 /** O commit muda só os arquivos da versão? (Só então o ensaio da árvore de antes dele vale para ele.) */
 export function soArquivosDaVersao(mudados) {
@@ -292,6 +318,8 @@ function lancar(nova) {
   if (!ensaioVale(lerEnsaio(), [git("rev-parse", "HEAD^{tree}")])) {
     throw new Error("rode antes `node scripts/ensaio.mjs` (testes aqui e no GitHub sobre esta mesma árvore): nenhuma versão sai sem ensaio verde");
   }
+  const lancadas = registroSelado(JSON.parse(ler(LANCADAS)), lerMigracoes(), nova);
+  writeFileSync(path.join(RAIZ, LANCADAS), JSON.stringify(lancadas, null, 2) + "\n");
   for (const f of PACOTES) trocar(f, `"version": "${atual}"`, `"version": "${nova}"`);
   for (const f of TRAVAS) {
     const t = JSON.parse(ler(f));

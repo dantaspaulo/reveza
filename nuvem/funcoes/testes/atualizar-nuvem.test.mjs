@@ -368,6 +368,45 @@ test("uma reaplicável antiga que mudou roda com as seguintes pelo caminho da fu
   assert.equal(tem, true, "o corpo da 0021, com o portão da publicação");
 });
 
+test("a atualização que para no meio segue, na próxima, da primeira que faltou (a marca de pendente)", async () => {
+  const db = await nuvemDe030();
+  await db.exec("update public.reveza_migracoes set hash = repeat('1', 64) where nome = '0065_teto_manual_funcoes.sql'");
+  await db.exec(`insert into public.config (chave, valor) values ('publicado', '{"funcoes": "0.3.0", "painel": "0.3.0"}')`);
+  const g = github({ versoes: ["0.3.1", "0.3.0"], pacotes: { "0.3.1": pacoteDe("0.3.1"), "0.3.0": pacoteDe("0.3.0") } });
+  // a conexão cai na 0068, com a 0065, a 0066 e a 0067 já de novo no banco
+  const boa = conexao(db);
+  const cai = { ...boa, executar: async (sql) => {
+    if (sql.startsWith("-- Reveza AI · 0068")) throw new Error("a conexão caiu");
+    return boa.executar(sql);
+  } };
+  const primeira = await L.atualizarNuvem({ banco: cai, fetch: g.f, por: "painel" });
+  assert.equal(primeira.estado, "falhou", JSON.stringify(primeira));
+  await db.exec("reset role");
+  const pendentes = (await db.query("select nome from public.reveza_migracoes where hash = $1 order by nome", [L.PENDENTE])).rows.map((l) => l.nome);
+  assert.equal(pendentes[0], "0068_login_proprio_funcoes.sql");
+  assert.equal(pendentes.at(-1), "0099_permissoes.sql");
+  const segunda = await L.atualizarNuvem({ banco: boa, fetch: g.f, por: "painel" });
+  assert.equal(segunda.estado, "atualizada", JSON.stringify(segunda));
+  assert.deepEqual(segunda.aplicadas, pendentes, "da primeira que faltou até a 0099, sem repetir as que já entraram");
+  await db.exec("reset role");
+  assert.equal((await db.query("select count(*)::int as n from public.reveza_migracoes where hash = $1", [L.PENDENTE])).rows[0].n, 0);
+});
+
+test("o registro com um pedaço das migrações (sem a primeira): para antes de mexer em qualquer coisa, e manda ao instalador", async () => {
+  const db = await nuvemDe030();
+  await db.exec("delete from public.reveza_migracoes where nome < '0060'");
+  await db.exec(`insert into public.config (chave, valor) values ('publicado', '{"funcoes": "0.3.0", "painel": "0.3.0"}')`);
+  const registro = async () => (await db.query("select nome, hash from public.reveza_migracoes order by nome")).rows;
+  const antes = await registro();
+  assert.ok(antes.length > 10);
+  const g = github({ versoes: ["0.3.1", "0.3.0"], pacotes: { "0.3.1": pacoteDe("0.3.1"), "0.3.0": pacoteDe("0.3.0") } });
+  const r = await L.atualizarNuvem({ banco: conexao(db), fetch: g.f, por: "painel" });
+  assert.equal(r.estado, "falhou", JSON.stringify(r));
+  assert.match(r.motivo, /não tem o registro completo das migrações: atualize pelo instalador/);
+  await db.exec("reset role");
+  assert.deepEqual(await registro(), antes, "marcadas como pendentes, o instalador rodaria as antigas de novo sobre o banco de hoje");
+});
+
 test("a nuvem da 0.3.0 vai para a 0.3.1 sozinha: a migração nova e as permissões entram como o papel dono, e tudo fica registrado", async () => {
   const db = await nuvemDe030();
   await db.exec(`insert into public.config (chave, valor) values ('publicado', '{"funcoes": "0.3.0", "painel": "0.3.0"}')`);

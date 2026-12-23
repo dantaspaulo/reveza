@@ -3,8 +3,8 @@
 // em uso reinstalar dezenas de corpos antigos de função, um por um, com o decidir rodando no meio, e uma falha no meio
 // deixa a nuvem parada neles. A mudança vai sempre numa migração nova, no fim (chave nova da configuração: a lista
 // completa só na migração nova). A 0099 (permissões) fica de fora: ela roda de novo em toda atualização, de propósito.
-// O registro `migracoes-lancadas.json` guarda o resumo de cada migração já lançada; ao começar a versão seguinte,
-// acrescente a ele as migrações da versão que saiu.
+// O registro `migracoes-lancadas.json` guarda o resumo de cada migração já lançada; o `scripts/versao.mjs lancar`
+// acrescenta a ele as da versão que sai, no commit de versão (0.31.0; antes era à mão, ao começar a seguinte).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   conferir,
   dentroDoIntervalo,
@@ -10,6 +11,7 @@ import {
   partesDaVersao,
   precisaVersao,
   primeiraDoChangelog,
+  registroSelado,
   secaoDoChangelog,
   soArquivosDaVersao,
   versoes,
@@ -55,6 +57,21 @@ test("CHANGELOG: a primeira entrada e o texto de uma versão", () => {
   assert.equal(secaoDoChangelog(CHANGELOG, "0.2.0"), "Recurso novo.\n\n- item");
   assert.equal(secaoDoChangelog(CHANGELOG, "0.1.1"), "Correção.");
   assert.equal(secaoDoChangelog(CHANGELOG, "9.9.9"), null);
+});
+
+test("o lançamento sela as migrações da versão no registro das lançadas, dentro do commit de versão", () => {
+  const sha = (t) => createHash("sha256").update(t).digest("hex");
+  const antes = { ate: "0.1.0", migracoes: { "0001_a.sql": sha("a\n"), "0002_b.sql": sha("b\n") } };
+  const migracoes = [{ nome: "0001_a.sql", sql: "a\r\n" }, { nome: "0002_b.sql", sql: "b\n" }, { nome: "0003_c.sql", sql: "c\r\n" },
+    { nome: "0099_permissoes.sql", sql: "p" }];
+  const depois = registroSelado(antes, migracoes, "0.2.0");
+  assert.equal(depois.ate, "0.2.0");
+  assert.deepEqual(Object.entries(depois.migracoes), [["0001_a.sql", sha("a\n")], ["0002_b.sql", sha("b\n")], ["0003_c.sql", sha("c\n")]]);
+  assert.deepEqual(Object.keys(antes.migracoes), ["0001_a.sql", "0002_b.sql"], "não mexe no que recebeu");
+  assert.equal(registroSelado(depois, migracoes, "0.3.0"), depois, "sem migração nova, o registro fica igual");
+  assert.throws(() => registroSelado(antes, [{ nome: "0001_a.sql", sql: "outra" }, migracoes[1]], "0.2.0"), /0001_a\.sql já foi lançada e mudou/);
+  assert.throws(() => registroSelado(antes, [migracoes[0]], "0.2.0"), /0002_b\.sql já foi lançada e sumiu/);
+  assert.equal(soArquivosDaVersao(["nuvem/testes/migracoes-lancadas.json", "package.json"]), true);
 });
 
 test("versão nova só quando o que se instala mudou e a versão ficou a mesma", () => {

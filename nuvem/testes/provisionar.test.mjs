@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Gerencia, provisionar, configuracaoAuth, migracoes, planoMigracoes, reaplicavel, sqlRegistrar, trocarSite } from "../provisionar.mjs";
+import { createHash } from "node:crypto";
+import { Gerencia, provisionar, configuracaoAuth, migracoes, planoMigracoes, reaplicavel, registroPelosCorpos, sqlRegistrar,
+  trocarSite, PENDENTE, SQL_CORPOS, SQL_REGISTRO } from "../provisionar.mjs";
 import { banco } from "./apoio.mjs";
 
-function falso({ jaTem = false, recusar = [], registro = new Map(), segredos = [] } = {}) {
+// `corpos`: as funções que estão no banco; `parar`: a migração (0000) em que a chamada falha; `banco`: roda de verdade.
+function falso({ jaTem = false, recusar = [], registro = new Map(), segredos = [], corpos = [], parar = null } = {}) {
   const chamadas = [];
   const f = async (url, init = {}) => {
     const corpo = init.body && typeof init.body === "string" ? JSON.parse(init.body) : init.body;
@@ -14,8 +17,11 @@ function falso({ jaTem = false, recusar = [], registro = new Map(), segredos = [
       const q = corpo.query;
       if (q.includes("to_regclass")) return ok([{ existe: jaTem }]);
       if (q.startsWith("select nome, hash from public.reveza_migracoes")) return ok([...registro].map(([nome, hash]) => ({ nome, hash })));
-      const reg = q.match(/^insert into public\.reveza_migracoes \(nome, hash\) values \('([^']+)', '([0-9a-f]+)'\)/);
-      if (reg) registro.set(reg[1], reg[2]);
+      if (q === SQL_CORPOS) return ok(corpos);
+      if (parar && q.startsWith(`-- Reveza AI · ${parar}`)) return new Response(JSON.stringify({ message: "caiu no meio" }), { status: 500 });
+      for (const reg of q.matchAll(/^insert into public\.reveza_migracoes \(nome, hash\) values \('([^']+)', '([0-9a-f]+)'\)/gm)) registro.set(reg[1], reg[2]);
+      const marca = q.match(/^update public\.reveza_migracoes set hash = '([0-9a-f]+)' where nome in \((.*)\)$/);
+      if (marca) for (const [, nome] of marca[2].matchAll(/'([^']+)'/g)) registro.set(nome, marca[1]);
       return ok([]);
     }
     if (url.endsWith("/config/auth")) {
@@ -104,6 +110,127 @@ test("atualização com o registro em dia não aplica nada; arquivo de função 
   // a 0003 e todas as reaplicáveis depois dela (uma função redefinida adiante não volta ao corpo antigo), a 0099 por último
   const depois = migracoes().map((m) => m.nome.slice(0, 4)).filter((n) => n >= "0003");
   assert.deepEqual(nomes, depois);
+});
+
+const semRede = { ref: "ref1", site: "https://p.exemplo.com", log: () => {}, computador: false };
+const rodar = (nuvem) => provisionar({ ...semRede, gerencia: new Gerencia("t", { fetch: nuvem.f, esperar: async () => {} }), fetch: nuvem.f });
+const numeros = (nuvem) => migracoesAplicadas(nuvem.chamadas).map((q) => q.match(/· (\d{4})/)[1]);
+
+test("a atualização que para no meio segue, na próxima, da primeira que faltou, até a 0099", async () => {
+  const registro = new Map();
+  await rodar(falso({ registro }));
+  registro.set("0050_pastas_openbot_funcoes.sql", "1".repeat(64)); // uma antiga mudou: ela e as seguintes rodam de novo
+  const caiu = falso({ jaTem: true, registro, parar: "0060" });
+  await assert.rejects(rodar(caiu), /caiu no meio/);
+  assert.equal(numeros(caiu).at(-1), "0060");
+  assert.equal(registro.get(migracoes().find((m) => m.nome.startsWith("0061")).nome), PENDENTE);
+  const segunda = falso({ jaTem: true, registro });
+  await rodar(segunda);
+  const todas = migracoes().map((m) => m.nome.slice(0, 4));
+  assert.deepEqual(numeros(segunda), todas.filter((n) => n >= "0060"), "as que já tinham entrado antes da queda não voltam");
+  const terceira = falso({ jaTem: true, registro });
+  await rodar(terceira);
+  assert.deepEqual(numeros(terceira), [], "terminou: em dia");
+  assert.ok(![...registro.values()].includes(PENDENTE));
+});
+
+test("a queda entre a migração nova e as permissões não deixa a nuvem sem a 0099", async () => {
+  const registro = new Map();
+  await rodar(falso({ registro }));
+  const ultima = migracoes().at(-2).nome;
+  registro.delete(ultima);
+  await assert.rejects(rodar(falso({ jaTem: true, registro, parar: "0099" })), /caiu no meio/);
+  const segunda = falso({ jaTem: true, registro });
+  await rodar(segunda);
+  assert.deepEqual(numeros(segunda), ["0099"]);
+});
+
+const soLocais = () => migracoes().filter((m) => !m.nome.endsWith(".supabase.sql"));
+const corposDo = async (b) => b.sql(SQL_CORPOS);
+
+test("registro vazio num banco com tudo: refeito pelos corpos, sem voltar às listas antigas de chaves", async () => {
+  const b = await banco();
+  await b.config("aproveitar_vencer", true); // chave que a lista da 0009 não conhece
+  await b.config("impressoes", {});
+  const antes = await corposDo(b);
+  const feitas = registroPelosCorpos(migracoes(), antes);
+  assert.equal([...feitas.keys()].at(-1), "0075_ordem_e_apagar_projeto.sql", "a última com função");
+  assert.equal(feitas.size, migracoes().length - 1, "todas, menos a 0099");
+  const plano = planoMigracoes(migracoes(), feitas, true).map((m) => m.nome);
+  assert.deepEqual(plano, ["0099_permissoes.sql"]);
+  // o caminho de antes: a 0009 recusa a chave nova, com as funções de 0002 a 0008 já de volta aos corpos antigos
+  await assert.rejects(b.db.exec(migracoes().find((m) => m.nome.startsWith("0009")).sql), /check constraint/);
+  // o instalador grava o registro refeito e só então roda o que falta
+  const nuvem = falso({ jaTem: true, corpos: antes });
+  await rodar(nuvem);
+  assert.deepEqual(numeros(nuvem), plano.map((n) => n.slice(0, 4)));
+  assert.equal(nuvem.registro.size, migracoes().length);
+});
+
+test("registro sem a primeira migração (parte dele se perdeu): completado pelos corpos; o que estava anotado fica", async () => {
+  const b = await banco();
+  const corpos = await corposDo(b);
+  const todas = migracoes();
+  // sobraram três linhas; as duas últimas esperam a vez delas (a atualização parou no meio)
+  const sobrou = todas.slice(-3);
+  const registro = new Map(sobrou.map((m) => [m.nome, planoMigracoes([m], new Map(), false)[0].hash]));
+  for (const m of sobrou.slice(1)) registro.set(m.nome, PENDENTE);
+  const nuvem = falso({ jaTem: true, corpos, registro });
+  await rodar(nuvem);
+  assert.deepEqual(numeros(nuvem), ["0075", "0099"], "só as que esperavam");
+  assert.equal(registro.size, todas.length);
+  assert.ok(![...registro.values()].includes(PENDENTE));
+  // sem prova pelos corpos, nada é anotado e a criação das tabelas não roda por cima das que existem
+  const semProva = falso({ jaTem: true, registro: new Map([[sobrou[0].nome, registro.get(sobrou[0].nome)]]) });
+  await rodar(semProva);
+  assert.ok(!numeros(semProva).includes("0001"));
+});
+
+test("o corpo repetido de uma migração anterior não prova que a posterior entrou", () => {
+  const f = (nome, corpo) => `create or replace function public.${nome}() returns int language sql as $$ ${corpo} $$;`;
+  const todas = [
+    { nome: "0001_a.sql", sql: f("um", "select 1") },
+    { nome: "0002_b.sql", sql: f("dois", "select 2") },
+    { nome: "0003_c.sql", sql: `create table public.nova (id int);\n${f("um", "select 1")}` },
+  ];
+  const md5 = (t) => createHash("md5").update(t).digest("hex");
+  const noBanco = [{ nome: "um", corpo: md5(" select 1 ") }, { nome: "dois", corpo: md5(" select 2 ") }];
+  assert.deepEqual([...registroPelosCorpos(todas, noBanco).keys()], ["0001_a.sql", "0002_b.sql"], "a 0003 cria uma tabela que pode faltar");
+});
+
+test("banco criado por um instalador do Windows (fim de linha CRLF dentro das funções): o registro se refaz igual", async () => {
+  const b = await banco();
+  const corpos = await b.sql("select proname as nome, md5(replace(prosrc, E'\\n', E'\\r\\n')) as corpo from pg_proc where pronamespace = 'public'::regnamespace");
+  assert.equal(registroPelosCorpos(migracoes(), corpos).size, migracoes().length - 1);
+});
+
+test("registro vazio num banco antigo: segue da primeira que falta, com as tabelas novas", async () => {
+  const b = await banco({ ate: "0050" });
+  const feitas = registroPelosCorpos(migracoes(), await corposDo(b));
+  assert.equal([...feitas.keys()].at(-1), "0050_pastas_openbot_funcoes.sql");
+  const plano = planoMigracoes(migracoes(), feitas, true);
+  assert.equal(plano[0].nome, "0051_aproveitar_vencer.sql");
+  await b.db.exec(SQL_REGISTRO);
+  for (const m of plano.filter((x) => !x.nome.endsWith(".supabase.sql"))) await b.db.exec(m.sql);
+  const novo = await banco();
+  const chave = (l) => l.map((c) => `${c.nome} ${c.corpo}`).sort();
+  assert.deepEqual(chave(await corposDo(b)), chave(await corposDo(novo)), "o mesmo banco de uma instalação nova");
+});
+
+test("registro vazio sem prova de até onde foi (nenhum corpo, ou corpo antigo de volta): o caminho de sempre", async () => {
+  assert.equal(registroPelosCorpos(migracoes(), []).size, 0);
+  const b = await banco();
+  // uma atualização antiga parou no meio e deixou a rvz_escolher da 0066
+  await b.db.exec(migracoes().find((m) => m.nome.startsWith("0066")).sql);
+  assert.equal(registroPelosCorpos(migracoes(), await corposDo(b)).size, 0);
+  // e a cada passo da instalação, a prova nunca passa da última que entrou
+  const c = await banco({ ate: "0001" });
+  for (const m of soLocais().filter((x) => !/^(0001|0099)/.test(x.nome))) {
+    await c.db.exec(m.sql);
+    const ate = [...registroPelosCorpos(migracoes(), await corposDo(c)).keys()].at(-1);
+    assert.ok(ate && ate <= m.nome, `${m.nome}: a prova deu ${ate}`);
+    if (/create or replace function/.test(m.sql)) assert.equal(ate, m.nome);
+  }
 });
 
 test("migração de tabela que mudou depois de aplicada é recusada", () => {

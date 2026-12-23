@@ -78,6 +78,10 @@ export const SQL_REGISTRO = `create table if not exists public.reveza_migracoes 
 alter table public.reveza_migracoes enable row level security;
 revoke all on public.reveza_migracoes from anon, authenticated;`;
 
+/** O corpo das funções que estão no banco, para refazer o registro que sumiu (registroPelosCorpos). */
+export const SQL_CORPOS = `select p.proname as nome, md5(p.prosrc) as corpo
+  from pg_proc p where p.pronamespace = 'public'::regnamespace`;
+
 /**
  * O que aplicar: migração nova entra; migração que mudou entra de novo se for reaplicável (só funções), e é recusada
  * se cria tabela (mudança de tabela vai numa migração nova); depois da primeira que entra, as reaplicáveis seguintes
@@ -86,8 +90,9 @@ revoke all on public.reveza_migracoes from anon, authenticated;`;
  */
 export function planoMigracoes(todas, feitas, bancoExiste, t = (pt) => pt) {
   const conhecidas = new Map(feitas);
-  if (bancoExiste && conhecidas.size === 0) {
-    for (const m of todas) if (!reaplicavel(m)) conhecidas.set(m.nome, hashDe(m.sql));
+  // sem a primeira no registro de um banco que existe, ele é de antes do registro ou perdeu linhas
+  if (bancoExiste && !conhecidas.has(todas[0]?.nome)) {
+    for (const m of todas) if (!reaplicavel(m) && !conhecidas.has(m.nome)) conhecidas.set(m.nome, hashDe(m.sql));
   }
   const aplicar = [];
   // Depois da primeira que roda, as reaplicáveis seguintes rodam de novo, em ordem: uma função definida em mais de uma
@@ -103,12 +108,94 @@ export function planoMigracoes(todas, feitas, bancoExiste, t = (pt) => pt) {
       throw new Error(t(`${m.nome} mudou depois de aplicada e mexe em tabela: a mudança precisa ir numa migração nova`,
         `${m.nome} changed after it was applied and touches a table: the change must go in a new migration`));
     }
-    aplicar.push({ ...m, hash });
+    aplicar.push(igual ? { ...m, hash, denovo: true } : { ...m, hash });
     depoisDeUma = true;
   }
   const perm = todas.find((m) => m.nome.startsWith("0099"));
-  if (aplicar.length && perm && !aplicar.some((m) => m.nome === perm.nome)) aplicar.push({ ...perm, hash: hashDe(perm.sql) });
+  if (aplicar.length && perm && !aplicar.some((m) => m.nome === perm.nome)) aplicar.push({ ...perm, hash: hashDe(perm.sql), denovo: true });
   return aplicar;
+}
+
+/** O resumo de quem ainda vai rodar de novo nesta atualização: nenhum arquivo tem este sha256. */
+export const PENDENTE = "0".repeat(64);
+
+/**
+ * Antes da primeira migração do plano: as que já estavam registradas e rodam de novo (`denovo`) ficam marcadas como
+ * pendentes. Se a atualização parar no meio, o próximo plano as acha com o resumo diferente e segue da primeira que
+ * faltou; sem a marca, elas pareceriam em dia, com o corpo antigo das anteriores valendo no banco (0.31.0).
+ */
+export function sqlMarcarPendentes(plano, t = (pt) => pt) {
+  const nomes = plano.filter((m) => m.denovo).map((m) => m.nome);
+  if (!nomes.length) return null;
+  if (!nomes.every((n) => /^[0-9a-z_.]+$/.test(n))) throw new Error(t("migração com nome inesperado", "migration with an unexpected name"));
+  return `update public.reveza_migracoes set hash = '${PENDENTE}' where nome in (${nomes.map((n) => `'${n}'`).join(", ")})`;
+}
+
+const md5 = (texto) => createHash("md5").update(texto).digest("hex");
+
+/** Um corpo de função: o nome, o texto e o resumo dele, com o fim de linha em LF e em CRLF. */
+const corpoDe = (nome, texto) => ({ nome, texto, corpos: [md5(texto), md5(texto.replace(/\n/g, "\r\n"))] });
+
+/** As funções que uma migração define. */
+function corposDe(sql) {
+  const lf = sql.replace(/\r\n/g, "\n");
+  return [...lf.matchAll(/^create (?:or replace )?function public\.(\w+)\s*\([\s\S]*?\bas\s+(\$\w*\$)([\s\S]*?)\2/gm)]
+    .map(([, nome, , corpo]) => corpoDe(nome, corpo));
+}
+
+/**
+ * A migração que troca frases dentro do banco, sem repetir o corpo das funções (a 0046): os nomes e as trocas, na ordem
+ * dela. Sem isto, o corpo que está no banco não bate com o de nenhum arquivo.
+ */
+function trocasDe(sql) {
+  const [, frases] = sql.match(/v_frases text\[\] := array\[([\s\S]*?)\n\s*\];/) ?? [];
+  const [, nomes] = sql.match(/p\.proname in \(([^)]*)\) loop/) ?? [];
+  if (!frases || !nomes) return null;
+  return {
+    nomes: new Set([...nomes.matchAll(/'(\w+)'/g)].map((x) => x[1])),
+    frases: [...frases.matchAll(/\['([^']*)', '([^']*)'\]/g)].map((x) => [x[1], x[2]]),
+  };
+}
+
+/**
+ * O registro sumiu (banco com tudo e a reveza_migracoes vazia): até onde as migrações chegaram, pelo corpo das funções
+ * que estão no banco (`corpos`: nome e md5 de cada uma). Rodar tudo de novo não serve: as antigas refazem as listas de
+ * chaves do tempo delas e falham sobre as linhas novas, com os corpos antigos já no lugar. Devolve o registro das que
+ * já entraram. Sem prova (nenhum corpo conhecido, ou uma função que não está como a última migração a deixou), devolve
+ * o mapa vazio, e vale o caminho de antes: as reaplicáveis rodam de novo.
+ */
+export function registroPelosCorpos(todas, corpos) {
+  const noBanco = new Set(corpos.map((c) => `${c.nome} ${c.corpo}`));
+  const tem = (f) => f.corpos.some((c) => noBanco.has(`${f.nome} ${c}`));
+  const vistos = new Set();
+  const finais = new Map();
+  const atual = new Map();
+  let ate = -1;
+  // o que cada migração deixa no banco: as funções que ela define e as que ela só muda de frase
+  const definidas = todas.map((m) => {
+    const lista = corposDe(m.sql);
+    for (const f of lista) atual.set(f.nome, f);
+    const trocas = trocasDe(m.sql.replace(/\r\n/g, "\n"));
+    for (const nome of trocas?.nomes ?? []) {
+      const antes = atual.get(nome);
+      const texto = antes && trocas.frases.reduce((s, [de, para]) => s.replaceAll(de, para), antes.texto);
+      if (!antes || texto === antes.texto) continue;
+      atual.set(nome, corpoDe(nome, texto));
+      lista.push(atual.get(nome));
+    }
+    return lista;
+  });
+  definidas.forEach((lista, i) => {
+    for (const f of lista) {
+      const chave = `${f.nome} ${f.corpos[0]}`;
+      // corpo repetido de uma anterior não prova que esta entrou
+      if (!vistos.has(chave) && tem(f)) ate = i;
+      vistos.add(chave);
+    }
+  });
+  definidas.slice(0, ate + 1).forEach((lista) => lista.forEach((f) => finais.set(f.nome, f)));
+  if (ate < 0 || [...finais.values()].some((f) => !tem(f))) return new Map();
+  return new Map(todas.slice(0, ate + 1).filter((m) => !m.nome.startsWith("0099")).map((m) => [m.nome, hashDe(m.sql)]));
 }
 
 export function sqlRegistrar(nome, hash, t = (pt) => pt) {
@@ -217,8 +304,23 @@ export async function provisionar({ gerencia, ref, site, admin, smtp, turnstileS
   // instalação, até o 0099 rodar, o padrão do Supabase deixaria tudo executável por quem tem a chave pública).
   await gerencia.sql(ref, SQL_FECHAR_PADRAO);
   const registro = await gerencia.sql(ref, "select nome, hash from public.reveza_migracoes");
-  const feitas = new Map((Array.isArray(registro) ? registro : []).map((r) => [r.nome, r.hash]));
-  const plano = planoMigracoes(migracoes(), feitas, jaTem, t);
+  let feitas = new Map((Array.isArray(registro) ? registro : []).map((r) => [r.nome, r.hash]));
+  const todas = migracoes();
+  // Sem a primeira migração, o registro sumiu ou perdeu linhas: as que faltam se provam pelo que está no banco. A que já
+  // está anotada fica como está (pode ser uma que espera a vez dela, PENDENTE).
+  if (jaTem && !feitas.has(todas[0].nome)) {
+    const corpos = await gerencia.sql(ref, SQL_CORPOS);
+    const refeitas = [...registroPelosCorpos(todas, Array.isArray(corpos) ? corpos : [])].filter(([nome]) => !feitas.has(nome));
+    if (refeitas.length) {
+      await gerencia.sql(ref, refeitas.map(([nome, hash]) => sqlRegistrar(nome, hash, t)).join(";\n"));
+      feitas = new Map([...feitas, ...refeitas]);
+      log(t(`O registro das migrações estava vazio ou incompleto: refeito até a ${refeitas.at(-1)[0]}, pelo que está no banco`,
+        `The migration registry was empty or incomplete: rebuilt up to ${refeitas.at(-1)[0]}, from what is in the database`));
+    }
+  }
+  const plano = planoMigracoes(todas, feitas, jaTem, t);
+  const marcar = sqlMarcarPendentes(plano, t);
+  if (marcar) await gerencia.sql(ref, marcar);
   for (const m of plano) {
     await gerencia.sql(ref, m.sql);
     await gerencia.sql(ref, sqlRegistrar(m.nome, m.hash, t));

@@ -280,7 +280,9 @@ export type Planejada = Migracao & { hash: string; denovo?: boolean };
 
 /** O que aplicar (a regra do instalador, provisionar.mjs), com o resumo de cada uma. */
 export async function planoMigracoes(todas: Migracao[], feitas: Map<string, string>): Promise<Planejada[]> {
-  if (!feitas.size) throw new Error("a nuvem não tem o registro das migrações: atualize pelo instalador no computador que criou a instalação");
+  // Sem a primeira (a tabela vazia, ou com um pedaço dela), o registro não é o desta instalação: por ele, as de tabela
+  // rodariam de novo e a atualização pararia no meio. Quem o reconstrói, olhando as funções do banco, é o instalador (0.31.0).
+  if (!todas[0] || !feitas.has(todas[0].nome)) throw new Error("a nuvem não tem o registro completo das migrações: atualize pelo instalador no computador que criou a instalação");
   const aplicar: Planejada[] = [];
   let depoisDeUma = false;
   for (const m of todas) {
@@ -389,6 +391,23 @@ export async function migracoesFeitas(banco: Banco): Promise<Map<string, string>
   if (t?.tem !== true) return new Map();
   const linhas = await banco.consulta("select nome, hash from public.reveza_migracoes");
   return new Map(linhas.map((l) => [String(l.nome), String(l.hash)]));
+}
+
+/** O resumo de quem ainda vai rodar de novo nesta atualização: nenhum arquivo tem este sha256. */
+export const PENDENTE = "0".repeat(64);
+
+/**
+ * Antes da primeira migração do plano: as que já estavam registradas e rodam de novo (`denovo`) ficam marcadas como
+ * pendentes (a mesma regra do instalador, provisionar.mjs). Se a atualização parar no meio, o próximo plano segue da
+ * primeira que faltou; sem a marca, elas pareceriam em dia, com o corpo antigo das anteriores valendo no banco (0.31.0).
+ */
+export async function marcarPendentes(banco: Banco, plano: Planejada[]): Promise<void> {
+  const nomes = plano.filter((m) => m.denovo).map((m) => m.nome);
+  if (!nomes.length) return;
+  await banco.consulta(
+    "update public.reveza_migracoes set hash = $2 where nome in (select jsonb_array_elements_text($1::jsonb))",
+    [JSON.stringify(nomes), PENDENTE],
+  );
 }
 
 /**
@@ -504,6 +523,7 @@ export async function atualizarNuvem(o: Opcoes): Promise<Resultado> {
       }
     }
     await banco.executar(SQL_FECHAR_PADRAO);
+    await marcarPendentes(banco, plano);
     const aplicadas: string[] = [];
     for (const m of plano) if (await aplicarUma(banco, m)) aplicadas.push(m.nome);
     await chamar(banco, "select public.servico_nuvem_terminou($1, $2::jsonb, $3::jsonb) as r", [alvo, JSON.stringify(aplicadas), JSON.stringify(impressoes)]);
