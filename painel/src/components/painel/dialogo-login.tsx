@@ -59,6 +59,29 @@ export function computadoresDoLogin(ligados: Computador[], agy: boolean, contaCo
   return contaComum ? doProvedor.filter((c) => !c.loginsProprios?.some((l) => l.contaId === contaComum)) : doProvedor
 }
 
+/**
+ * O computador que já vem marcado no login (0.31.0): o que está com a conta (a posse dela ou, sem posse, a conta em uso
+ * nele), se for uma das opções; sem isso, só quando há uma opção. Com mais de uma e nada que diga qual, null: a pessoa
+ * escolhe, porque a janela do login abre na tela daquele computador. Antes vinha o primeiro da lista, e o login abria
+ * longe de quem pediu (14/12/2026).
+ */
+export function computadorSugerido(conta: Conta | undefined, opcoes: Computador[]): string | null {
+  if (conta) {
+    const agy = provedorDaConta(conta) === "agy"
+    const daPosse = opcoes.find((c) => c.id === conta.posse?.computadorId)
+    const emUso = opcoes.find((c) => (agy ? c.atribuicaoAgy : c.atribuicao)?.contaId === conta.id)
+    const achado = daPosse ?? emUso
+    if (achado) return achado.id
+  }
+  return opcoes.length === 1 ? opcoes[0]!.id : null
+}
+
+/** O login guardado da conta ainda vale: entrar de novo abre uma janela à toa (0.31.0: a tela avisa antes). */
+export function loginAindaVale(conta: Conta, agora: Date): boolean {
+  if (conta.precisaLogin || conta.cofreDisponivel !== true || !conta.loginExpiraEm) return false
+  return Date.parse(conta.loginExpiraEm) > agora.getTime()
+}
+
 export function urlDeLoginAgy(v: unknown): string | null {
   return urlDeLoginNosDominios(v, DOMINIOS_DO_LOGIN_AGY)
 }
@@ -169,8 +192,9 @@ export function DialogoLogin({
   const ligados = estado.computadores.filter((c) => estadoComputador(c, agora, atualizadoEm) === "online")
   // quem abre passa key={chave da abertura}: o formulário nasce limpo a cada vez
   const [email, setEmail] = React.useState(conta?.email ?? "")
-  const [pc, setPc] = React.useState<string>(() => proprio?.computadorId ?? ligados[0]?.id ?? "")
   const [cmdId, setCmdId] = React.useState<number | null>(null)
+  // 0.31.0: o computador que recebeu o pedido. O código e o Cancelar vão a ele, e não ao que estiver marcado na hora
+  const [pcDoPedido, setPcDoPedido] = React.useState<string | null>(null)
   const [codigo, setCodigo] = React.useState("")
   const [enviando, setEnviando] = React.useState(false)
   // Conta nova: a pessoa escolhe o provedor. Entrar de novo: o provedor é o da conta, sem escolha.
@@ -179,11 +203,11 @@ export function DialogoLogin({
   const agy = provedor === "agy"
   // 0.25.0: o login do agy só serve num computador que tem o agy (a nuvem só dá conta do agy a quem o roda)
   const opcoes = proprio ? ligados.filter((c) => c.id === proprio.computadorId) : computadoresDoLogin(ligados, agy, conta?.id)
-  const chaveOpcoes = opcoes.map((c) => c.id).join(",")
-  React.useEffect(() => {
-    if (!opcoes.some((c) => c.id === pc)) setPc(opcoes[0]?.id ?? "")
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chaveOpcoes])
+  // 0.31.0: o que vem marcado não muda sozinho quando a lista de ligados muda. O marcado que desligou deixa o campo sem
+  // escolha (e volta a valer se ele religar); sem nada marcado, vale a sugestão da hora
+  const [marcado, setMarcado] = React.useState<string>(() => proprio?.computadorId ?? computadorSugerido(conta, opcoes) ?? "")
+  const pc = marcado || (computadorSugerido(conta, opcoes) ?? "")
+  const pcLigado = opcoes.some((c) => c.id === pc)
   const cmd = useComando(cmdId)
   // o último código mandado: a resposta do login aparece embaixo do campo (antes, só um "enviado" que sumia)
   const [cmdCodigoId, setCmdCodigoId] = React.useState<number | null>(null)
@@ -193,11 +217,14 @@ export function DialogoLogin({
   const loginId = typeof cmd?.resposta?.login_id === "string" ? cmd.resposta.login_id : null
   const url = agy ? urlDeLoginAgy(cmd?.resposta?.url) : urlDeLogin(cmd?.resposta?.url)
   const janela = agy ? null : janelaDoLogin(cmd?.resposta?.janela)
-  const nomePc = estado.computadores.find((c) => c.id === pc)?.nome ?? ""
+  const nomePc = estado.computadores.find((c) => c.id === (pcDoPedido ?? pc))?.nome ?? ""
   // Conectada de verdade: a conta nova apareceu, ou a que pedia login deixou de pedir (comparando com o pedido).
   // A conta que prova é a do provedor do pedido: o mesmo e-mail no outro provedor não prova nada.
   const [antes, setAntes] = React.useState<{ existia: boolean; precisava: boolean; proprio?: string | null } | null>(null)
-  const alvo = estado.contas.find((c) => c.email === email.trim().toLowerCase() && provedorDaConta(c) === provedor)
+  // Com a conta dada, é ela (0.31.0): o mesmo e-mail pode ter duas contas, uma por organização, e uma não prova a outra.
+  const daConta = (c: Conta) =>
+    conta ? c.id === conta.id : c.email === email.trim().toLowerCase() && provedorDaConta(c) === provedor
+  const alvo = estado.contas.find(daConta)
   // no login próprio, a prova é a linha dele na nuvem: nova, ou gravada de novo e valendo
   const loginProprio = proprio && conta ? loginProprioDe(estado.computadores, proprio.computadorId, conta.id) : undefined
   const conectada = proprio
@@ -205,15 +232,19 @@ export function DialogoLogin({
     : !!cmdId && !!antes && !!alvo && !alvo.precisaLogin && (antes.existia ? antes.precisava : true)
 
   const pedir = async () => {
-    const atual = estado.contas.find((c) => c.email === email.trim().toLowerCase() && provedorDaConta(c) === provedor)
-    setAntes({ existia: !!atual, precisava: !!atual?.precisaLogin, proprio: loginProprio?.gravadoEm ?? null })
+    // o destino é o que estava na tela no clique, mesmo que a lista de ligados mude no meio do pedido
+    const destino = proprio?.computadorId ?? pc
+    setAntes({ existia: !!alvo, precisava: !!alvo?.precisaLogin, proprio: loginProprio?.gravadoEm ?? null })
     setEnviando(true)
     if (proprio && conta) {
       const [ok, c] = await acao(() =>
-        fonte.comando(proprio.computadorId, "entrar_proprio", { conta_id: conta.id, email: conta.email })
+        fonte.comando(destino, "entrar_proprio", { conta_id: conta.id, email: conta.email })
       )
       setEnviando(false)
-      if (ok) setCmdId(c.id)
+      if (ok) {
+        setPcDoPedido(destino)
+        setCmdId(c.id)
+      }
       return
     }
     const acaoConectar: AcaoComando = conta
@@ -223,9 +254,12 @@ export function DialogoLogin({
       : agy
         ? "conectar_agy"
         : "conectar"
-    const [ok, c] = await acao(() => fonte.comando(pc, acaoConectar, { email: email.trim().toLowerCase() }))
+    const [ok, c] = await acao(() => fonte.comando(destino, acaoConectar, { email: email.trim().toLowerCase() }))
     setEnviando(false)
-    if (ok) setCmdId(c.id)
+    if (ok) {
+      setPcDoPedido(destino)
+      setCmdId(c.id)
+    }
   }
 
   const estadoCmd = cmd?.estado ?? (cmdId ? "pendente" : null)
@@ -265,7 +299,13 @@ export function DialogoLogin({
                     variant="outline"
                     size="sm"
                     value={provedorSel}
-                    onValueChange={(v) => v && setProvedorSel(v as Provedor)}
+                    onValueChange={(v) => {
+                      if (!v) return
+                      setProvedorSel(v as Provedor)
+                      // outro provedor, outra lista: o marcado que não serve a ele sai
+                      const novas = computadoresDoLogin(ligados, v === "agy")
+                      if (!novas.some((c) => c.id === marcado)) setMarcado("")
+                    }}
                     className="self-start"
                   >
                     <ToggleGroupItem value="claude">{t("contas.provedor.claude")}</ToggleGroupItem>
@@ -288,9 +328,9 @@ export function DialogoLogin({
               <Field>
                 <FieldLabel htmlFor="login-pc">{t("contas.login.computador")}</FieldLabel>
                 {opcoes.length ? (
-                  <Select value={pc} onValueChange={setPc}>
+                  <Select value={pcLigado ? pc : ""} onValueChange={(v) => v && setMarcado(v)}>
                     <SelectTrigger id="login-pc" className="w-full">
-                      <SelectValue />
+                      <SelectValue placeholder={t("contas.login.escolherComputador")} />
                     </SelectTrigger>
                     <SelectContent>
                       {opcoes.map((c) => (
@@ -305,11 +345,22 @@ export function DialogoLogin({
                     <AlertDescription>{t(agy ? "contas.login.semComputadorAgy" : "contas.login.semComputador")}</AlertDescription>
                   </Alert>
                 )}
+                {pcLigado ? (
+                  <p className="text-sm font-semibold" role="status">
+                    {t("contas.login.ondeAbre", { computador: nomePc })}
+                  </p>
+                ) : null}
               </Field>
+              {conta && alvo && !proprio && loginAindaVale(alvo, agora) ? (
+                <Alert>
+                  <AlertDescription>{t("contas.login.jaEntrou")}</AlertDescription>
+                </Alert>
+              ) : null}
             </FieldGroup>
           </form>
         ) : (
           <div className="flex flex-col gap-4">
+            <p className="text-sm font-semibold">{t("contas.login.pedidoEm", { computador: nomePc })}</p>
             <div className="flex items-start gap-3 rounded-lg border p-3 text-sm" role="status" aria-live="polite">
               {estadoCmd === "feito" ? (
                 <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-ok" />
@@ -365,7 +416,7 @@ export function DialogoLogin({
                     return
                   }
                   const [ok, c] = await acao(
-                    () => fonte.comando(pc, agy ? "codigo_login_agy" : "codigo_login", { login_id: loginId, codigo: codigo.trim() }),
+                    () => fonte.comando(pcDoPedido ?? pc, agy ? "codigo_login_agy" : "codigo_login", { login_id: loginId, codigo: codigo.trim() }),
                     t("contas.login.codigoEnviado")
                   )
                   if (ok) {
@@ -419,7 +470,7 @@ export function DialogoLogin({
               <Button variant="outline" onClick={aoFechar}>
                 {t("comum.cancelar")}
               </Button>
-              <Button type="submit" form="form-login" disabled={!pc || !email || enviando}>
+              <Button type="submit" form="form-login" disabled={!pcLigado || !email || enviando}>
                 {enviando ? <Spinner /> : null}
                 {t("contas.login.enviar")}
               </Button>
@@ -431,7 +482,7 @@ export function DialogoLogin({
               <Button
                 variant="outline"
                 onClick={async () => {
-                  if (loginId) await acao(() => fonte.comando(pc, agy ? "cancelar_login_agy" : "cancelar_login", { login_id: loginId }))
+                  if (loginId) await acao(() => fonte.comando(pcDoPedido ?? pc, agy ? "cancelar_login_agy" : "cancelar_login", { login_id: loginId }))
                   aoFechar()
                 }}
               >

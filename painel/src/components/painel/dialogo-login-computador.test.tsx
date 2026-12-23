@@ -1,0 +1,239 @@
+// @vitest-environment jsdom
+// 0.31.0: o login abre no computador certo. O caso de 14/12/2026: o diálogo vinha com o primeiro computador ligado da
+// lista, a janela abriu num que estava longe da pessoa, e o Cancelar foi a outro ("login desconhecido").
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+
+import { AuthDemo } from "@/auth/auth"
+import { SessaoProvider } from "@/auth/sessao"
+import { ThemeProvider } from "@/components/theme-provider"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import { DadosFixos } from "@/dados/contexto"
+import { FonteDemo } from "@/dados/demo"
+import type { Comando, Computador, Conta, Instantaneo } from "@/dados/tipos"
+import { I18nProvider } from "@/i18n"
+import { computadorSugerido, DialogoLogin, loginAindaVale } from "./dialogo-login"
+
+let raiz: Root | undefined
+let tela: HTMLDivElement | undefined
+
+beforeAll(() => {
+  Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { value: true, configurable: true })
+  Object.defineProperty(window, "matchMedia", {
+    value: () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }),
+  })
+  class ResizeObserverFalso { observe() {} unobserve() {} disconnect() {} }
+  Object.assign(globalThis, { ResizeObserver: ResizeObserverFalso })
+})
+
+afterEach(async () => {
+  if (raiz) await act(async () => raiz?.unmount())
+  tela?.remove()
+  raiz = undefined
+  vi.restoreAllMocks()
+})
+
+const LOGIN = "login-1"
+
+/** Os computadores da demonstração, todos vistos agora; `ligados` diz quais e em que ordem. */
+function estadoCom(base: Instantaneo, ligados: string[], conta: Partial<Conta> & { id: string }): Instantaneo {
+  const agora = new Date().toISOString()
+  const pcs = ligados.map((id) => ({ ...base.computadores.find((c) => c.id === id)!, vistoEm: agora, revogado: false, atribuicao: null }))
+  const fora = base.computadores.filter((c) => !ligados.includes(c.id)).map((c) => ({ ...c, vistoEm: null, atribuicao: null }))
+  return {
+    ...base,
+    agora,
+    computadores: [...pcs, ...fora],
+    contas: base.contas.map((c) => (c.id === conta.id ? { ...c, ...conta } : c)),
+  }
+}
+
+async function montar(preparar: (base: Instantaneo) => { estado: Instantaneo; conta?: Conta }) {
+  localStorage.setItem("reveza.idioma", "pt-BR")
+  const fonte = new FonteDemo({ atrasoMs: 0, relogio: false })
+  const base = await fonte.carregar()
+  const { estado, conta } = preparar(base)
+  const comando = vi.spyOn(fonte, "comando").mockImplementation(async (computadorId, acao) => ({
+    id: 700, computadorId, acao, estado: "pendente", criadoEm: new Date().toISOString(), resposta: null,
+  }))
+  const feito: Comando = {
+    id: 700, computadorId: "?", acao: "entrar_de_novo", estado: "feito", criadoEm: new Date().toISOString(),
+    resposta: { login_id: LOGIN, url: "https://claude.ai/oauth/authorize?code=true" },
+  }
+  vi.spyOn(fonte, "lerComando").mockResolvedValue(feito)
+  tela = document.createElement("div")
+  document.body.append(tela)
+  raiz = createRoot(tela)
+  const aoFechar = vi.fn()
+  const desenhar = (e: Instantaneo) =>
+    act(async () => {
+      raiz?.render(
+        <ThemeProvider><I18nProvider><TooltipProvider><SessaoProvider auth={new AuthDemo()}>
+          <DadosFixos fonte={fonte} estado={e}><DialogoLogin aberto conta={conta} aoFechar={aoFechar} /></DadosFixos>
+        </SessaoProvider></TooltipProvider></I18nProvider></ThemeProvider>
+      )
+    })
+  await desenhar(estado)
+  return { base, comando, desenhar, aoFechar }
+}
+
+// o diálogo mora num portal: procura na página inteira
+const texto = () => document.body.textContent ?? ""
+function botao(nome: string): HTMLButtonElement {
+  const b = [...document.body.querySelectorAll("button")].find((x) => x.textContent?.trim() === nome)
+  if (!b) throw new Error(`Botão ausente: ${nome}`)
+  return b
+}
+const clicar = (b: HTMLElement) => act(async () => b.click())
+const daBase = (base: Instantaneo, id: string) => base.contas.find((c) => c.id === id)!
+const posse = (computadorId: string) => ({ computadorId, motivo: "uso" as const, expiraEm: "2099-01-01T00:00:00Z" })
+
+describe("computadorSugerido", () => {
+  const pc = (id: string, extra: Partial<Computador> = {}) => ({ id, nome: id, atribuicao: null, ...extra }) as unknown as Computador
+  const conta = (extra: Partial<Conta> = {}) => ({ id: "x", email: "x@exemplo.com", posse: null, ...extra }) as unknown as Conta
+  it("o da posse da conta; sem posse, o que a tem em uso", () => {
+    expect(computadorSugerido(conta({ posse: posse("b") }), [pc("a"), pc("b")])).toBe("b")
+    const emUso = pc("b", { atribuicao: { contaId: "x" } as Computador["atribuicao"] })
+    expect(computadorSugerido(conta(), [pc("a"), emUso])).toBe("b")
+  })
+  it("o da posse desligado (fora das opções): não vira o primeiro da lista", () => {
+    expect(computadorSugerido(conta({ posse: posse("c") }), [pc("a"), pc("b")])).toBeNull()
+  })
+  it("sem nada que diga qual: a pessoa escolhe, salvo quando só há um", () => {
+    expect(computadorSugerido(conta(), [pc("a"), pc("b")])).toBeNull()
+    expect(computadorSugerido(undefined, [pc("a"), pc("b")])).toBeNull()
+    expect(computadorSugerido(undefined, [pc("a")])).toBe("a")
+    expect(computadorSugerido(undefined, [])).toBeNull()
+  })
+  it("a conta do AGY olha a atribuição do AGY", () => {
+    const b = pc("b", { atribuicaoAgy: { contaId: "x" } as Computador["atribuicao"] })
+    expect(computadorSugerido(conta({ provedor: "agy" }), [pc("a"), b])).toBe("b")
+    expect(computadorSugerido(conta(), [pc("a"), b])).toBeNull()
+  })
+})
+
+describe("loginAindaVale", () => {
+  const agora = new Date("2026-12-23T12:00:00Z")
+  const conta = (extra: Partial<Conta> = {}) =>
+    ({ precisaLogin: false, cofreDisponivel: true, loginExpiraEm: "2026-12-23T18:00:00Z", ...extra }) as unknown as Conta
+  it("só com login guardado, dentro do prazo e sem pedido de entrar de novo", () => {
+    expect(loginAindaVale(conta(), agora)).toBe(true)
+    expect(loginAindaVale(conta({ precisaLogin: true }), agora)).toBe(false)
+    expect(loginAindaVale(conta({ cofreDisponivel: null }), agora)).toBe(false)
+    expect(loginAindaVale(conta({ loginExpiraEm: null }), agora)).toBe(false)
+    expect(loginAindaVale(conta({ loginExpiraEm: "2026-12-23T11:59:59Z" }), agora)).toBe(false)
+  })
+})
+
+describe("Entrar de novo: o computador do login (0.31.0)", () => {
+  const CONTA = "conta-pessoal"
+
+  it("vem no computador que está com a conta, com o nome à vista, e não no primeiro da lista", async () => {
+    const { comando } = await montar((base) => {
+      const estado = estadoCom(base, ["pc-notebook", "pc-desktop"], { id: CONTA, precisaLogin: true, posse: posse("pc-desktop") })
+      return { estado, conta: daBase(estado, CONTA) }
+    })
+    expect(texto()).toContain("A janela do login vai abrir em Desktop.")
+    await clicar(botao("Abrir o login no computador"))
+    expect(comando).toHaveBeenCalledTimes(1)
+    expect(comando.mock.calls[0]!.slice(0, 2)).toEqual(["pc-desktop", "entrar_de_novo"])
+    expect(texto()).toContain("Login pedido em Desktop")
+  })
+
+  it("a lista de ligados muda com o login aberto: o Cancelar vai ao computador do pedido", async () => {
+    const { base, comando, desenhar, aoFechar } = await montar((b) => {
+      const estado = estadoCom(b, ["pc-notebook", "pc-desktop"], { id: CONTA, precisaLogin: true, posse: posse("pc-desktop") })
+      return { estado, conta: daBase(estado, CONTA) }
+    })
+    await clicar(botao("Abrir o login no computador"))
+    // o Desktop some da lista e a conta aparece com outro
+    await desenhar(estadoCom(base, ["pc-notebook"], { id: CONTA, precisaLogin: true, posse: posse("pc-notebook") }))
+    expect(texto()).toContain("Login pedido em Desktop")
+    await clicar(botao("Cancelar o login"))
+    expect(comando.mock.calls.at(-1)).toEqual(["pc-desktop", "cancelar_login", { login_id: LOGIN }])
+    expect(aoFechar).toHaveBeenCalledTimes(1)
+  })
+
+  it("o computador sugerido na hora, sem ninguém marcar: outro liga depois, e o Cancelar ainda vai ao do pedido", async () => {
+    const semPosse = { id: CONTA, precisaLogin: true, posse: null }
+    const { base, comando, desenhar } = await montar((b) => {
+      const estado = estadoCom(b, [], semPosse)
+      return { estado, conta: daBase(estado, CONTA) }
+    })
+    expect(botao("Abrir o login no computador").disabled).toBe(true)
+    await desenhar(estadoCom(base, ["pc-notebook"], semPosse))
+    await clicar(botao("Abrir o login no computador"))
+    await desenhar(estadoCom(base, ["pc-desktop", "pc-notebook"], semPosse))
+    expect(texto()).toContain("Login pedido em Notebook")
+    await clicar(botao("Cancelar o login"))
+    expect(comando.mock.calls.at(-1)).toEqual(["pc-notebook", "cancelar_login", { login_id: LOGIN }])
+  })
+
+  it("o código da página também vai ao computador do pedido", async () => {
+    const { base, comando, desenhar } = await montar((b) => {
+      const estado = estadoCom(b, ["pc-notebook", "pc-desktop"], { id: CONTA, precisaLogin: true, posse: posse("pc-desktop") })
+      return { estado, conta: daBase(estado, CONTA) }
+    })
+    await clicar(botao("Abrir o login no computador"))
+    await desenhar(estadoCom(base, ["pc-notebook"], { id: CONTA, precisaLogin: true, posse: null }))
+    const campo = document.body.querySelector<HTMLInputElement>("#login-codigo")!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(campo, "AbC123#xyz789")
+      campo.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await clicar(botao("Enviar o código"))
+    expect(comando.mock.calls.at(-1)).toEqual(["pc-desktop", "codigo_login", { login_id: LOGIN, codigo: "AbC123#xyz789" }])
+  })
+
+  it("o computador marcado desliga antes do pedido: não troca sozinho para outro, e o botão espera a escolha", async () => {
+    const { base, comando, desenhar } = await montar((b) => {
+      const estado = estadoCom(b, ["pc-notebook", "pc-desktop"], { id: CONTA, precisaLogin: true, posse: posse("pc-desktop") })
+      return { estado, conta: daBase(estado, CONTA) }
+    })
+    await desenhar(estadoCom(base, ["pc-notebook"], { id: CONTA, precisaLogin: true, posse: posse("pc-notebook") }))
+    expect(botao("Abrir o login no computador").disabled).toBe(true)
+    expect(texto()).not.toContain("vai abrir em")
+    expect(comando).not.toHaveBeenCalled()
+    // religou: a escolha de antes volta a valer
+    await desenhar(estadoCom(base, ["pc-notebook", "pc-desktop"], { id: CONTA, precisaLogin: true, posse: null }))
+    expect(texto()).toContain("A janela do login vai abrir em Desktop.")
+  })
+
+  it("conta sem computador conhecido e mais de um ligado: nada vem marcado", async () => {
+    await montar((b) => {
+      const estado = estadoCom(b, ["pc-notebook", "pc-desktop"], { id: CONTA, precisaLogin: true, posse: null })
+      return { estado, conta: daBase(estado, CONTA) }
+    })
+    expect(texto()).toContain("Escolha o computador")
+    expect(botao("Abrir o login no computador").disabled).toBe(true)
+  })
+
+  it("avisa quando a conta já entrou, sem impedir; a que pede login não leva o aviso", async () => {
+    const AVISO = "Essa conta já entrou"
+    const valendo = { loginExpiraEm: "2099-01-01T00:00:00Z", cofreDisponivel: true, posse: posse("pc-desktop") }
+    const { base, desenhar } = await montar((b) => {
+      const estado = estadoCom(b, ["pc-notebook", "pc-desktop"], { id: CONTA, precisaLogin: false, ...valendo })
+      return { estado, conta: daBase(estado, CONTA) }
+    })
+    expect(texto()).toContain(AVISO)
+    expect(botao("Abrir o login no computador").disabled).toBe(false)
+    await desenhar(estadoCom(base, ["pc-notebook", "pc-desktop"], { id: CONTA, ...valendo, precisaLogin: true }))
+    expect(texto()).not.toContain(AVISO)
+  })
+
+  it("duas contas com o mesmo e-mail: a outra, já dentro, não faz esta parecer conectada", async () => {
+    const montado = await montar((b) => {
+      const estado = estadoCom(b, ["pc-desktop"], { id: CONTA, precisaLogin: true, posse: posse("pc-desktop") })
+      const esta = daBase(estado, CONTA)
+      const irma: Conta = { ...esta, id: "conta-irma", precisaLogin: false, loginExpiraEm: "2099-01-01T00:00:00Z" }
+      return { estado: { ...estado, contas: [irma, ...estado.contas] }, conta: esta }
+    })
+    expect(texto()).not.toContain("Essa conta já entrou")
+    await clicar(botao("Abrir o login no computador"))
+    expect(texto()).not.toContain("Pronto: a conta está conectada.")
+    // a conta certa entrou: aí sim
+    await montado.desenhar(estadoCom(montado.base, ["pc-desktop"], { id: CONTA, precisaLogin: false, posse: posse("pc-desktop") }))
+    expect(texto()).toContain("Pronto: a conta está conectada.")
+  })
+})

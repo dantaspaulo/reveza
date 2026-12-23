@@ -411,6 +411,24 @@ describe("o aviso de conta livre", () => {
     expect(aviso(lista, contas, {}, usados, computadores, [{ contaId: "c3" }])).toMatchObject({ tipo: "semFolga" })
   })
 
+  it("a conta em uso neste computador serve ao trabalho dele (0.31.0)", () => {
+    const lista = ligadoComAna(["c1"])
+    const emUso = (computadorId: string) => c("c2", { posse: { computadorId, motivo: "uso", expiraEm: "2099-01-01T00:00:00Z" } })
+    const daqui = [{ id: MAC, atribuicao: { contaId: "c2" } }]
+    expect(aviso(lista, [c("c1"), emUso(MAC)], { c2: "em_uso" }, usados, daqui)).toBeNull()
+    // a posse vencida (o computador parou um instante) não muda isso
+    expect(aviso(lista, [c("c1"), c("c2")], {}, usados, daqui)).toBeNull()
+    // em uso por outro computador, ou com a posse nele, segue sem servir
+    expect(aviso(lista, [c("c1"), emUso(PC2)], { c2: "em_uso" }, usados, daqui)).toMatchObject({ tipo: "semFolga" })
+    expect(aviso(lista, [c("c1"), emUso(PC2)], { c2: "em_uso" }, usados, [{ id: PC2, atribuicao: { contaId: "c2" } }])).toMatchObject({ tipo: "semFolga" })
+    // a posse de uso daqui sem ser a conta do computador (uma conta separada, por exemplo) também não
+    expect(aviso(lista, [c("c1"), emUso(MAC)], { c2: "em_uso" }, usados, [{ id: MAC, atribuicao: { contaId: "c9" } }])).toMatchObject({ tipo: "semFolga" })
+    // e as outras exigências valem para ela: no aviso de consumo, no teto da semana ou presa a um projeto separado
+    expect(aviso(lista, [c("c1"), emUso(MAC)], { c2: "aviso" }, usados, daqui)).toMatchObject({ tipo: "semFolga" })
+    expect(aviso(lista, [c("c1"), { ...emUso(MAC), tetoSemana: 10 }], { c2: "em_uso" }, usados, daqui)).toMatchObject({ tipo: "semFolga" })
+    expect(aviso(lista, [c("c1"), emUso(MAC)], { c2: "em_uso" }, usados, daqui, [{ contaId: "c2" }])).toMatchObject({ tipo: "semFolga" })
+  })
+
   it("respeita a agenda no fuso configurado", () => {
     const lista = ligadoComAna(["c1"])
     const fora = c("c2", { agenda: [{ dias: [3], de: "13:00", ate: "14:00" }] })

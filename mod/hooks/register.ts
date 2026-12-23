@@ -142,6 +142,8 @@ export type Estado = {
   sombra?: boolean
   nuvem?: { ligada?: boolean; online?: boolean | null }
   criticas?: { ligada?: boolean; gatilho?: number; segurar?: boolean }
+  /** 0.31.0: a espera dos projetos de prioridade baixa; ausente sem nenhum neste computador (ou com o agente antigo). */
+  prioridade?: { gatilho?: number; segurar?: boolean }
 }
 
 /**
@@ -203,7 +205,8 @@ export function janelasTexto(janelas: Janela[], idioma?: Idioma): string {
   return partes.length ? partes.join(', ') : x.semLeitura
 }
 
-export function resumo(estado: Estado, idioma?: Idioma, critica?: boolean): string {
+/** `esperaDaSessao`: o gatilho da espera desta sessão pela prioridade do projeto dela; null ou ausente: ela não espera. */
+export function resumo(estado: Estado, idioma?: Idioma, critica?: boolean, esperaDaSessao?: number | null): string {
   const x = textos(idioma)
   const linhas = estado.contas.map(
     c => `- ${c.email}${c.org ? ` (${c.org})` : ''}: ${x.estados[c.estado] ?? c.estado}. ${janelasTexto(c.janelas, idioma)}`,
@@ -217,6 +220,10 @@ export function resumo(estado: Estado, idioma?: Idioma, critica?: boolean): stri
   if (critica !== undefined && estado.criticas) {
     const k = estado.criticas
     extra.push(x.criticas.resumo(k.ligada === true, k.gatilho ?? 75, k.segurar === true, critica))
+  }
+  const esta = typeof esperaDaSessao === 'number'
+  if (esta || estado.prioridade?.segurar === true) {
+    extra.push(x.prioridade.resumo(esta ? esperaDaSessao : (estado.prioridade?.gatilho ?? 75), esta))
   }
   return ['Reveza AI', troca, ...extra, ...(linhas.length ? linhas : [x.semContas])].join('\n')
 }
@@ -832,6 +839,6 @@ export const register: Register = (on, options) => {
     if (!estado) {
       return { text: textos().foraDoAr }
     }
-    return { text: resumo(estado, undefined, critica) }
+    return { text: resumo(estado, undefined, critica, segurando() && motivo === 'prioridade' ? gatilho : null) }
   })
 }

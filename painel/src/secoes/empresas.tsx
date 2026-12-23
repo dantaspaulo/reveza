@@ -220,7 +220,8 @@ export default function Empresas() {
   // Descartar (o rascunho fica para a pessoa ver)
   const [recusado, setRecusado] = React.useState(false)
   // salvou: o rascunho fica na tela até a leitura nova chegar, para nada piscar com o valor de antes
-  const [aguardando, setAguardando] = React.useState<{ versao: number; tipo: "salvo" | "incerto" } | null>(null)
+  // ("parcial": o cadastro gravou e a prioridade foi recusada; segue como o salvo, mas a faixa não diz que tudo salvou)
+  const [aguardando, setAguardando] = React.useState<{ versao: number; tipo: "salvo" | "parcial" | "incerto" } | null>(null)
   // a trava das gravações é da aba inteira: sair da tela e voltar não a solta, e o Alocar de Contas grava o mesmo cadastro
   const gravacao = React.useSyncExternalStore(
     React.useCallback((ouvir: () => void) => ouvirGravacao(fonte, ouvir), [fonte]),
@@ -284,7 +285,7 @@ export default function Empresas() {
   const leituraAtualizada = !!aguardando && !cadastro.carregando && !cadastro.erro && !!dados &&
     cadastro.versaoConcluida >= aguardando.versao
   React.useEffect(() => {
-    if (!aguardando || aguardando.tipo !== "salvo" || !leituraAtualizada) return
+    if (!aguardando || aguardando.tipo === "incerto" || !leituraAtualizada) return
     const ids = new Map(criados.current)
     const real = (id: string | null) => (id ? (ids.get(id) ?? id) : id)
     setSelecionada(real)
@@ -479,7 +480,7 @@ export default function Empresas() {
     }
     if (ok || !recusaConfirmada || soPrioridadeRecusada) {
       const versao = cadastro.recarregar()
-      setAguardando({ versao, tipo: ok || soPrioridadeRecusada ? "salvo" : "incerto" })
+      setAguardando({ versao, tipo: ok ? "salvo" : soPrioridadeRecusada ? "parcial" : "incerto" })
     }
   }
   // o projeto já está na nuvem (ou foi criado numa gravação que parou no meio): apagar é uma gravação
@@ -606,7 +607,9 @@ export default function Empresas() {
       {aguardando || incerto || gravandoAntes ? (
         <Alert role="status">
           <AlertTitle>{t(
-            incerto ? "empresas.op.incertoAtualizar" : aguardando ? "empresas.op.salvoAtualizar" : "empresas.op.gravandoAntes"
+            incerto ? "empresas.op.incertoAtualizar"
+              : aguardando?.tipo === "parcial" ? "empresas.op.parcialAtualizar"
+              : aguardando ? "empresas.op.salvoAtualizar" : "empresas.op.gravandoAntes"
           )}</AlertTitle>
           {incerto ? (
             // incerto não volta a editar nesta aba (nem com a leitura de volta): a saída é recarregar e conferir

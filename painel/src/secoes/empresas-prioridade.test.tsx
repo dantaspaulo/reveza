@@ -151,6 +151,31 @@ describe("Projetos: prioridade quando as contas estão curtas (0.22.4)", () => {
     expect(opcao("Normal").getAttribute("aria-pressed")).toBe("true")
   })
 
+  it("cadastro salvo e prioridade recusada: enquanto relê, a faixa diz que salvou em parte (0.31.0)", async () => {
+    const fonte = await montar()
+    vi.spyOn(fonte, "salvarPrioridade").mockRejectedValue(
+      new ErroPainel("prioridade_invalida", "prioridade: alta, normal ou baixa", true)
+    )
+    await clicar(opcao("Baixa"))
+    await clicar(tela.querySelector<HTMLElement>('[aria-label="Ligar Agência"]')!)
+    // a leitura nova demora: a faixa fica na tela
+    let soltar = () => {}
+    const espera = new Promise<void>((ok) => { soltar = ok })
+    vi.spyOn(fonte, "empresas").mockImplementation(async () => {
+      await espera
+      return FonteDemo.prototype.empresas.call(fonte)
+    })
+    await clicar(botao("Salvar"))
+    const faixa = () => [...tela.querySelectorAll('[role="status"]')].map((x) => x.textContent).join(" ")
+    expect(faixa()).toContain("Salvo em parte: uma prioridade foi recusada")
+    expect(faixa()).not.toContain("Salvo. Falta atualizar o cadastro.")
+    // e some como a do salvo, com a leitura nova
+    await act(async () => { soltar(); await espera })
+    await act(async () => { await new Promise((ok) => setTimeout(ok, 0)) })
+    expect(faixa()).not.toContain("Salvo em parte")
+    expect(temSalvar()).toBe(false)
+  })
+
   it("só prioridades, a primeira grava e a segunda é recusada: a tela lê de novo e não deixa rascunho velho", async () => {
     const fonte = await montar()
     const gravadas: string[] = []

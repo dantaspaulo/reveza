@@ -322,7 +322,7 @@ const NAO_RODA: ReadonlySet<EstadoConta> = new Set<EstadoConta>(["saindo", "prec
 interface CondicoesDoAviso {
   agora: Date
   fuso: string
-  computadores: { atribuicao: { contaId: string | null } | null }[]
+  computadores: { id: string; atribuicao: { contaId: string | null } | null }[]
   trilhas: { contaId: string }[]
   trilhasConhecidas: boolean
 }
@@ -335,6 +335,8 @@ function agendaPermite(c: Conta, agora: Date, fuso: string): boolean {
 /**
  * Com algum projeto ligado, a conta marcada nele deixa de servir ao resto (rvz_principal_pode). Avisa quando há pasta
  * usada fora dos projetos ligados e nenhuma conta sobra para ela, ou as que sobram não rodam agora. null: nada a avisar.
+ * 0.31.0: a conta em uso no próprio computador também serve ao trabalho dele. Antes ela contava como ocupada, e a tela
+ * avisava que faltava conta para uma pasta que já estava rodando nela.
  */
 export function avisoContas(
   lista: UnidadeRascunho[],
@@ -371,7 +373,9 @@ export function avisoContas(
     if (c.semModeloConhecido !== true) return false
     const { agora, fuso, computadores, trilhas, trilhasConhecidas } = condicoes
     if (!trilhasConhecidas) return false
-    if (computadores.some((pc) => pc.atribuicao?.contaId === c.id) || trilhas.some((t) => t.contaId === c.id)) return false
+    const emUsoAqui = computadores.some((pc) => pc.id === computador && pc.atribuicao?.contaId === c.id)
+    if (computadores.some((pc) => pc.id !== computador && pc.atribuicao?.contaId === c.id)) return false
+    if (trilhas.some((t) => t.contaId === c.id)) return false
     if (c.semModelo.some((s) => s.computadorId === computador && Date.parse(s.ate) > agora.getTime())) return false
     if (!agendaPermite(c, agora, fuso)) return false
     const semana = c.janelas.find((j) => j.tipo === "seven_day")?.pct ?? 0
@@ -379,7 +383,7 @@ export function avisoContas(
     const lido = c.lidoEm ? Date.parse(c.lidoEm) : NaN
     if (!Number.isFinite(lido) || agora.getTime() - lido >= 15 * 60_000 || cheia(c, agora) === null) return false
     if (!c.posse || Date.parse(c.posse.expiraEm) <= agora.getTime()) return true
-    return c.posse.computadorId === computador && c.posse.motivo !== "uso"
+    return c.posse.computadorId === computador && (emUsoAqui || c.posse.motivo !== "uso")
   })
   const semAlternativa = [...foraPorComputador].reduce((n, [pc, quantidade]) => n + (temAlternativa(pc) ? 0 : quantidade), 0)
   if (semAlternativa) return { tipo: "semFolga", fora: semAlternativa, livres: livres.length }

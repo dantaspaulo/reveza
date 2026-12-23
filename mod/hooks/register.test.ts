@@ -18,6 +18,23 @@ import {
   tipoDoLimite,
 } from './register'
 
+/**
+ * O relógio de mentira, que espera também a prova do agente. Ela é conferida com digest assíncrono, e o `settle` do host só
+ * espera o que passa por ele: com o computador ocupado, o teste seguia antes da resposta e um caso diferente falhava a
+ * cada vez.
+ */
+function relogioDe(on: On) {
+  const r = mock.clock(on)
+  const settle = async () => {
+    for (let i = 0; i < 12; i++) {
+      await r.settle()
+      await hmacHex('c'.repeat(64), 'espera')
+    }
+    await r.settle()
+  }
+  return { settle, advance: async (ms: number) => (await r.advance(ms), settle()) }
+}
+
 // Agente falso: responde /api/ativa com a versão do momento e guarda o que o mod mandou.
 // `instalacao` é o conteúdo do instalacao.json (o idioma da instalação); sem ele, o arquivo não existe (português).
 function agente(on: On, instalacao?: string) {
@@ -129,7 +146,7 @@ function agente(on: On, instalacao?: string) {
 }
 
 test('no limite, avisa o agente e continua sozinha quando a conta troca', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { recebidos, estado } = agente(on)
   const enviados: string[] = []
   on('prompt.submit', ($, e) => {
@@ -172,7 +189,7 @@ test('no limite, avisa o agente e continua sozinha quando a conta troca', async 
 })
 
 test('a pessoa digitou durante a espera: não manda continuar por cima', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado } = agente(on)
   const enviados: string[] = []
   on('prompt.submit', ($, e) => {
@@ -348,7 +365,7 @@ async function rodar($: Parameters<TestBody>[0], comando: string) {
 }
 
 test('saída enxuta ligada no painel: tira as dicas do git status e deixa o stderr como veio', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado } = agente(on)
   estado.enxugar = true
   bash(on, { stdout: STATUS, stderr: 'aviso: algo' })
@@ -362,7 +379,7 @@ test('saída enxuta ligada no painel: tira as dicas do git status e deixa o stde
 })
 
 test('saída enxuta desligada (o padrão): a saída passa inteira, como o Claude Code mandou', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   agente(on)
   bash(on, { stdout: STATUS })
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
@@ -374,7 +391,7 @@ test('saída enxuta desligada (o padrão): a saída passa inteira, como o Claude
 })
 
 test('saída enxuta: o painel desliga e a próxima leitura já vale', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado } = agente(on)
   estado.enxugar = true
   bash(on, { stdout: STATUS })
@@ -391,7 +408,7 @@ test('saída enxuta: o painel desliga e a próxima leitura já vale', async ($, 
 })
 
 test('saída enxuta: com pipe, interrompida ou com erro, nada muda', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado } = agente(on)
   estado.enxugar = true
   const saida: { stdout: string; interrupted?: boolean; erro?: boolean } = { stdout: STATUS }
@@ -428,7 +445,7 @@ test('/reveza sai em inglês com a instalação em inglês', async ($, on) => {
 })
 
 test('a retomada sai em inglês com a instalação em inglês', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado } = agente(on, JSON.stringify({ idioma: 'en' }))
   const enviados: string[] = []
   on('prompt.submit', ($, e) => {
@@ -480,7 +497,7 @@ function comModelo(on: On) {
 }
 const FABLE_SEM_CREDITO = { error: 'rate_limit', last_assistant_message: 'Fable 5.1 requires usage credits. Switch to another model to continue.' } as never
 
-async function andar(relogio: ReturnType<typeof mock.clock>, ms: number) {
+async function andar(relogio: ReturnType<typeof relogioDe>, ms: number) {
   for (let feito = 0; feito < ms; feito += 5000) {
     await relogio.advance(5000)
     await relogio.settle()
@@ -488,7 +505,7 @@ async function andar(relogio: ReturnType<typeof mock.clock>, ms: number) {
 }
 
 test('conta sem o modelo da sessão: avisa o agente com o modelo e continua no Fable quando a conta troca', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { recebidos, estado, avisos } = agente(on)
   const { comandos, enviados } = comModelo(on)
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
@@ -505,7 +522,7 @@ test('conta sem o modelo da sessão: avisa o agente com o modelo e continua no F
 })
 
 test('conta sem o modelo e nenhuma troca em 2 minutos: vai para o modelo padrão e continua', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { avisos } = agente(on)
   const { comandos, enviados } = comModelo(on)
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
@@ -521,7 +538,7 @@ test('conta sem o modelo e nenhuma troca em 2 minutos: vai para o modelo padrão
 })
 
 test('parou de novo pelo modelo logo depois: não pede outra troca, vai direto para o modelo padrão', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { recebidos, estado } = agente(on)
   const { comandos, enviados } = comModelo(on)
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
@@ -591,7 +608,7 @@ test('Claude Code sem o authorize, ou perfil sem resposta: a medida vai sem a co
 })
 
 test('limite numa sessão de outra conta: avisa, não espera troca nem manda continuar', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado, avisos } = agente(on)
   on('session.authorize', () => ({ value: { handle: 'h', kind: 'bearer' as const } }))
   const enviados: string[] = []
@@ -623,7 +640,7 @@ function comEnvio(on: On) {
 }
 
 test('sessão atrasada na troca: o agente pede 35 s e a sessão só continua depois deles, já com a versão nova', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado, avisos } = agente(on)
   on('session.authorize', () => ({ value: { handle: 'h', kind: 'bearer' as const } }))
   const enviados = comEnvio(on)
@@ -644,7 +661,7 @@ test('sessão atrasada na troca: o agente pede 35 s e a sessão só continua dep
 })
 
 test('no limite, a conta da sessão é lida de novo (a guardada pode ser de antes de ela reler o login)', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { recebidos, estado, perfis } = agente(on)
   on('session.authorize', () => ({ value: { handle: 'h', kind: 'bearer' as const } }))
   estado.perfil = PERFIL_A
@@ -661,7 +678,7 @@ test('no limite, a conta da sessão é lida de novo (a guardada pode ser de ante
 })
 
 test('voltou e não pegou a troca: o mod diz em que conta a sessão ficou e não manda continuar', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado, avisos, status } = agente(on)
   on('session.authorize', () => ({ value: { handle: 'h', kind: 'bearer' as const } }))
   const enviados = comEnvio(on)
@@ -678,7 +695,7 @@ test('voltou e não pegou a troca: o mod diz em que conta a sessão ficou e não
 })
 
 test('modelo recusado numa sessão atrasada: espera o que o agente pede e continua no mesmo modelo', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado, avisos } = agente(on)
   const { comandos, enviados } = comModelo(on)
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
@@ -704,7 +721,7 @@ test('a conta da sessão é relida logo quando ela está numa conta deste comput
 })
 
 test('o limite leva de onde a sessão roda (o app de desktop tem login próprio, e o agente não o manda esperar)', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { recebidos, estado } = agente(on)
   comModelo(on)
   estado.entrada = 'claude-desktop'
@@ -720,7 +737,7 @@ test('o limite leva de onde a sessão roda (o app de desktop tem login próprio,
 })
 
 test('a rotina que lançou a sessão (REVEZA_ROTINA) vai na medida e no limite; sem a marca, nada vai', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { recebidos, estado } = agente(on)
   comModelo(on)
   estado.rotina = 'com.exemplo.vigia-horaria'
@@ -736,7 +753,7 @@ test('a rotina que lançou a sessão (REVEZA_ROTINA) vai na medida e no limite; 
 })
 
 test('sem REVEZA_ROTINA o limite não leva rotina', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { recebidos } = agente(on)
   comModelo(on)
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: false })
@@ -748,7 +765,7 @@ test('sem REVEZA_ROTINA o limite não leva rotina', async ($, on) => {
 })
 
 test('a sessão da trilha (REVEZA_TRILHA) lê a conta da trilha e manda a trilha na medida e no limite', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { recebidos, estado } = agente(on)
   comModelo(on)
   estado.trilha = ' 11111111-2222-4333-8444-555555555555 '
@@ -765,7 +782,7 @@ test('a sessão da trilha (REVEZA_TRILHA) lê a conta da trilha e manda a trilha
 })
 
 test('sem REVEZA_TRILHA nada leva trilha, e a marca só vale com a forma de um id', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { recebidos } = agente(on)
   comModelo(on)
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: false })
@@ -814,7 +831,7 @@ test('a espera que o agente pede vale em segundos, com teto de 10 minutos', () =
 // Relato do Paulo (03/11/2026): no Chat do Orca (pelo SDK) cada chamada da linha de status vira um bloco novo, e a
 // leitura de 30 s repetia "conta contato · 5h 25%" sem parar. A linha só é refeita quando o texto muda.
 test('a linha de status só é refeita quando o texto muda', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado, status } = agente(on)
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
   await andar(relogio, 100_000)
@@ -843,7 +860,7 @@ const FIM_NO_LIMITE = {
 }
 
 test('Team (sem o StopFailure): o fim do turno no limite avisa o agente e a sessão continua quando a conta troca', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { recebidos, estado } = agente(on)
   const enviados: string[] = []
   on('prompt.submit', ($, e) => {
@@ -967,7 +984,7 @@ test('sessões críticas: quem segura e quem segue', () => {
 })
 
 test('sessão comum na espera: o prompt não entra, a ação é recusada, e ela volta sozinha quando há folga', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado, avisos, status } = agente(on)
   const enviados: string[] = []
   on('prompt.submit', ($, e) => (enviados.push(e.text), { text: e.text }))
@@ -995,7 +1012,7 @@ test('sessão comum na espera: o prompt não entra, a ação é recusada, e ela 
 })
 
 test('/reveza critica marca a sessão no agente, e a crítica segue na espera', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado, recebidos, status } = agente(on)
   bash(on, { stdout: 'ok' })
   estado.criticas = { segurar: true, gatilho: 80 }
@@ -1013,7 +1030,7 @@ test('/reveza critica marca a sessão no agente, e a crítica segue na espera', 
 })
 
 test('sessão marcada antes (retomada) ou aberta com REVEZA_CRITICA=1 já nasce crítica', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado } = agente(on)
   bash(on, { stdout: 'ok' })
   estado.criticas = { segurar: true, gatilho: 75 }
@@ -1024,7 +1041,7 @@ test('sessão marcada antes (retomada) ou aberta com REVEZA_CRITICA=1 já nasce 
 })
 
 test('agente fora do ar: ninguém fica em espera (e a sessão parada continua)', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado } = agente(on)
   const enviados: string[] = []
   on('prompt.submit', ($, e) => (enviados.push(e.text), { text: e.text }))
@@ -1048,6 +1065,48 @@ test('/reveza mostra as sessões críticas quando o agente manda', () => {
   expect(texto).toContain('Sessões críticas: ligadas, gatilho em 75% (agora só as críticas seguem). Esta sessão: crítica')
 })
 
+test('/reveza mostra a espera pela prioridade: a dos projetos e a desta sessão (0.31.0)', () => {
+  const base = { auto: true, modo: 'limiar', limiares: { aviso: 90, troca: 95 }, contas: [] }
+  const espera = 'Projetos de prioridade baixa: em espera até uma conta ficar abaixo de 60%.'
+  // o agente manda a espera, e esta sessão não é de projeto baixa
+  const outros = resumo({ ...base, prioridade: { segurar: true, gatilho: 60 } }, 'pt-BR', false, null)
+  expect(outros).toContain(espera)
+  expect(outros).not.toContain('Esta sessão está em espera')
+  // esta sessão espera, mesmo com o agente antigo, que não manda o campo
+  expect(resumo(base, 'pt-BR', false, 60)).toContain(`${espera} Esta sessão está em espera`)
+  expect(resumo(base, 'en', false, 60)).toContain('This session is on hold')
+  // sem espera, nada aparece
+  expect(resumo({ ...base, prioridade: { segurar: false, gatilho: 60 } }, 'pt-BR', false, null)).not.toContain('prioridade baixa')
+  expect(resumo(base, 'pt-BR', false)).not.toContain('prioridade baixa')
+})
+
+test('/reveza na sessão em espera pela prioridade diz que ela espera; a crítica, não', async ($, on) => {
+  const relogio = relogioDe(on)
+  const { estado } = agente(on)
+  bash(on, { stdout: 'ok' })
+  estado.criticas = { segurar: true, gatilho: 60, motivo: 'prioridade' }
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await leAtiva($, relogio)
+  const chamar = (args: string) =>
+    $.command.run({ command: 'reveza', args, origin: { kind: 'composer' } as never, presentation: { isFullscreen: false, columns: 100 } })
+  expect((await chamar('')).text).toContain('abaixo de 60%. Esta sessão está em espera')
+  await chamar('critica')
+  expect((await chamar('')).text).not.toContain('Esta sessão está em espera')
+})
+
+test('/reveza na sessão em espera pelas críticas não fala em prioridade de projeto (0.31.0)', async ($, on) => {
+  const relogio = relogioDe(on)
+  const { estado } = agente(on)
+  bash(on, { stdout: 'ok' })
+  estado.criticas = { segurar: true, gatilho: 75, motivo: 'criticas' }
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await leAtiva($, relogio)
+  expect(((await $.prompt.submit({ text: 'oi' } as never)) as { drop?: string }).drop).toContain('75%')
+  const r = await $.command.run({ command: 'reveza', args: '', origin: { kind: 'composer' } as never, presentation: { isFullscreen: false, columns: 100 } })
+  expect(r.text).toContain('Reveza')
+  expect(r.text).not.toContain('prioridade baixa')
+})
+
 // Prioridade por projeto (0.22.4): o mod manda a sessão e a pasta na leitura da conta em uso, e o agente diz se esta
 // sessão espera e por quê (`motivo`). Agente antigo ignora a consulta e responde como antes.
 test('enderecoDaAtiva: consulta só com sessão e pasta, codificada, e sem ela quando ficaria longa demais', () => {
@@ -1068,7 +1127,7 @@ test('enderecoDaAtiva: consulta só com sessão e pasta, codificada, e sem ela q
 })
 
 test('a leitura da conta em uso manda a sessão e a pasta, e a prova assina só o caminho', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { recebidos } = agente(on)
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
   await leAtiva($, relogio, 2)
@@ -1081,7 +1140,7 @@ test('a leitura da conta em uso manda a sessão e a pasta, e a prova assina só 
 })
 
 test('sem a pasta da sessão, a leitura vai sem consulta e o agente não fica fora do ar', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { recebidos, estado, status } = agente(on)
   estado.cwd = null
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
@@ -1093,7 +1152,7 @@ test('sem a pasta da sessão, a leitura vai sem consulta e o agente não fica fo
 })
 
 test('espera pela prioridade do projeto: textos próprios, e a sessão volta sozinha quando há folga', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado, avisos, status } = agente(on)
   const enviados: string[] = []
   on('prompt.submit', ($, e) => (enviados.push(e.text), { text: e.text }))
@@ -1121,7 +1180,7 @@ test('espera pela prioridade do projeto: textos próprios, e a sessão volta soz
 })
 
 test('a espera pela prioridade acaba porque o projeto deixou de ser baixa: o aviso não diz que uma conta voltou', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado, avisos } = agente(on)
   bash(on, { stdout: 'ok' })
   estado.criticas = { segurar: true, gatilho: 60, motivo: 'prioridade' }
@@ -1135,7 +1194,7 @@ test('a espera pela prioridade acaba porque o projeto deixou de ser baixa: o avi
 })
 
 test('motivo desconhecido vale o das críticas, e a espera que muda de motivo troca o texto', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado, status } = agente(on)
   bash(on, { stdout: 'ok' })
   estado.criticas = { segurar: true, gatilho: 75, motivo: 'outro' }
@@ -1156,7 +1215,7 @@ test('motivo desconhecido vale o das críticas, e a espera que muda de motivo tr
 })
 
 test('sessão crítica (REVEZA_CRITICA=1) num projeto de prioridade baixa segue', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado } = agente(on)
   bash(on, { stdout: 'ok' })
   estado.criticas = { segurar: true, gatilho: 60, motivo: 'prioridade' }
@@ -1167,7 +1226,7 @@ test('sessão crítica (REVEZA_CRITICA=1) num projeto de prioridade baixa segue'
 })
 
 test('espera pela prioridade em inglês', async ($, on) => {
-  const relogio = mock.clock(on)
+  const relogio = relogioDe(on)
   const { estado, avisos, status } = agente(on, JSON.stringify({ idioma: 'en' }))
   bash(on, { stdout: 'ok' })
   estado.criticas = { segurar: true, gatilho: 60, motivo: 'prioridade' }
