@@ -60,9 +60,9 @@
     "typescript": "~6.0.2",
     "typescript-eslint": "^8",
     "vite": "^8",
-    "vitest": "5.0.2"
+    "vitest": "5.0.5"
   },
   "overrides": {
-    "minimatch": "^11.0.4"
+    "minimatch": "^11.0.15"
   }
 }
