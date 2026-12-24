@@ -961,8 +961,11 @@ export class Trilhas {
       this.limparSessoes();
       return;
     }
+    const pedidaEm = this.agora();
     const r = await nuvem.trilhas(pedidas.map((t) => t.empresa));
     if (!r.ok) return;
+    // a mesma chamada renova na nuvem a posse de uso das contas das trilhas
+    for (const x of r.trilhas) posse.usoRenovado(x.conta_id, pedidaEm);
     const daNuvem = new Map(r.trilhas.map((x) => [x.empresa, x]));
     let falha: { erro: unknown } | null = null;
     // primeiro as que a nuvem soltou: a conta delas pode ser a que outra trilha recebe agora
@@ -1006,11 +1009,12 @@ export class Trilhas {
       // login que as sessões da empresa renovam não subiria ao cofre, e a próxima máquina pegaria um login morto. Retoma a
       // posse de uso; o cofre que volta não é aplicado (o login vivo é o da trilha).
       if (this.d.sombra || (this.falhas.get(`posse#${destino}`) ?? 0) > this.agora()) return;
+      const pedidaEm = this.agora();
       const r = await nuvem.pegarPosse(x.conta_id, "uso", POSSE_S);
       if (r.ok) {
         // o vencimento do que está no cofre: o login da trilha não sobe por cima de um mais novo
         if (r.cofre) posse.anotarCofre(destino, r.cofre);
-        posse.naMao(destino, "uso");
+        posse.naMao(destino, "uso", pedidaEm);
         this.falhas.delete(`posse#${destino}`);
       } else {
         this.falhas.set(`posse#${destino}`, this.agora() + 60);
@@ -1029,6 +1033,7 @@ export class Trilhas {
     if ((this.falhas.get(chave) ?? 0) > this.agora()) return;
     // a principal (ou outra trilha daqui) ainda está nela: espera a troca de lá, na busca seguinte
     if (destino && (destino === est.ativa || this.d.trocador.trilhaDe(destino))) return;
+    const pedidaEm = this.agora();
     const r = await nuvem.pegarPosse(x.conta_id, "uso", POSSE_S);
     if (!r.ok) {
       this.d.log.info(`a conta da trilha de ${t.nome} (${x.email ?? x.conta_id}) não veio: ${r.erro ?? "sem motivo"}; espero a nuvem`);
@@ -1048,7 +1053,7 @@ export class Trilhas {
       await posse.sincronizar(id, r.cofre);
     }
     const ja = posse.motivoNaMao(id);
-    posse.naMao(id, "uso");
+    posse.naMao(id, "uso", pedidaEm);
     const res = await this.d.trocador.trocarTrilha(t, id, x.motivo || "decisão da nuvem").catch(async (erro) => {
       // parou num erro: a posse pega agora não fica só na memória (a mesma regra da principal, aplicarAtribuicaoDentro)
       this.falhas.set(chave, this.agora() + 60);

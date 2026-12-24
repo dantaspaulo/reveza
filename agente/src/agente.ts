@@ -217,6 +217,14 @@ export const TROCA_FALHOU_TENTATIVAS = 3;
 
 /** De quanto em quanto tempo o agente confere as contas removidas pelo painel (0.12.0). */
 export const REMOVIDAS_S = 300;
+/** A faxina da partida que caiu por rede tenta de novo depois disto. */
+export const FAXINA_DE_NOVO_S = 30;
+/** Depois disto a passada da faxina não começa outra conta: ela roda dentro da busca, e a nuvem lenta seguraria a conta em uso. */
+export const FAXINA_PASSADA_S = 10;
+/** Depois disto a faxina desiste: a posse de antes da partida já venceu na nuvem (o prazo máximo dela é este). */
+export const FAXINA_ATE_S = 600;
+/** A conta que saiu de uso volta ao cofre depois da conferência da troca (5 s, até 3 refeitas). */
+export const SAIR_DEPOIS_S = 20;
 
 export class Agente {
   estado: EstadoLocal;
@@ -298,6 +306,10 @@ export class Agente {
   private esperaMemoria: { conta: string; desde: number; esperando: boolean } | null = null;
   private emFundo = new Set<Promise<unknown>>();
   private possesLimpas = false;
+  /** Contas que a faxina da partida ainda não acertou (a nuvem não respondeu), e quando tentar de novo. */
+  private faxina = new Set<string>();
+  private faxinaEm = 0;
+  private faxinaAte = 0;
   private impressaoConferida = false;
   private chaveDaInstalacao: boolean | null = null;
   private chaveLidaEm = 0;
@@ -379,8 +391,11 @@ export class Agente {
     this.trocador = new Trocador(this.estado, this.cred, d.api, d.cli, this.cj, d.c, d.relogio, d.log, {
       // o login próprio (0.28.0) é só deste computador: renova sem posse; caído, não (a cópia pode ser de origem incerta,
       // e renovar uma cópia do login comum derrubaria o computador que o usa)
+      // o login guardado (0.32.0) confere sozinho se pode girar, e sem a nuvem a posse já venceu (`podeGirar`)
       podeRenovar: (id) => !d.sombra && (this.loginGuardado?.livre(id) ?? true) && (!d.nuvem || !!this.posse?.temPosse(id)
+        || this.loginGuardado?.girando === id
         || (this.estado.contas[id]?.proprio === true && !this.estado.contas[id]?.precisaLogin)),
+      aoMudarPorFora: (id) => this.saiuPorFora(this.posse, id),
       aoConectar: (id) => this.fundo(this.registrarNaNuvem(id)),
       aoEvento: (tipo, texto, dados) => {
         // A nuvem gera os próprios alertas; daqui vai o resto (alerta local chega lá como aviso).
@@ -414,6 +429,7 @@ export class Agente {
         podeRenovar: () => !d.sombra,
         aoConectar: (id) => this.fundo(this.registrarNaNuvem(id)),
         aoRenovar: (id) => void this.posseAgy?.renovadas.add(id),
+        aoMudarPorFora: (id) => this.saiuPorFora(this.posseAgy, id),
       },
     });
     this.trocadorAgy.sombra = d.sombra;
@@ -873,7 +889,8 @@ export class Agente {
     // Conta do agy: quem lê é o Trocador dela, nunca o do Claude (ver o comentário no ciclo()).
     if (provedorDe(c) === "agy") return this.trocadorAgy.lerUso(id, forcar);
     if (!this.posse || this.d.sombra || id === this.estado.ativa || !c.contaId) return this.trocador.lerUso(id, forcar);
-    if (this.posse.temPosse(id)) {
+    // a de um projeto (0.18.0) se lê também com a nuvem fora do ar: quem renova o login dela são as sessões, não o agente
+    if (this.posse.temPosse(id) || (this.posse.pegou(id) && this.trocador.trilhaDe(id))) {
       await this.trocador.lerUso(id, forcar);
       return this.relatarUso(true).catch(() => undefined);
     }
@@ -1395,7 +1412,7 @@ export class Agente {
    * conversa é de outro programa (ele a reabre sozinho; uma segunda cópia trabalharia junto com a dele e responderia
    * para o Reveza, não para quem conversa), `vivo` quando a conversa ainda tem processo neste computador (outra cópia
    * faria o mesmo trabalho duas vezes), `sozinha` quando ela esperou o processo sair (`adiada`) e ele seguiu na conta
-   * nova até o fim, sem parar no limite, ou null sem a transcrição.
+   * nova até o fim, sem parar no limite, ou null sem a transcrição ou sem a pasta em que ela rodava.
    */
   private retomar(
     sessao: string,
@@ -1405,8 +1422,14 @@ export class Agente {
     empresa?: string,
   ): { cwd: string } | { programa: string } | { vivo: number } | { sozinha: true } | { semConta: true; empresa?: string } | null {
     const lida = jaLida === undefined ? lerSessao(this.d.c.projetos, sessao, this.d.c.home) : jaLida;
-    if (!lida || !fs.existsSync(lida.cwd)) {
-      this.d.log.erro(`sessão ${sessao.slice(0, 8)}: não achei a transcrição dela; não retomo`);
+    if (!lida) {
+      // sem arquivo não há o que retomar (conversa aberta sem gravar, ou parada antes da primeira gravação): não é defeito
+      if (temTranscricao(this.d.c.projetos, sessao)) this.d.log.erro(`sessão ${sessao.slice(0, 8)}: a transcrição não diz em que pasta ela rodou; não retomo`);
+      else this.d.log.info(`sessão ${sessao.slice(0, 8)}: o Claude Code não gravou a conversa neste computador; não há o que retomar`);
+      return null;
+    }
+    if (!fs.existsSync(lida.cwd)) {
+      this.d.log.erro(`sessão ${sessao.slice(0, 8)}: a pasta em que ela rodava não existe mais; não retomo`);
       return null;
     }
     if (lida.programa) {
@@ -1520,6 +1543,7 @@ export class Agente {
       }
       const ativa = this.estado.ativa ? this.estado.contas[this.estado.ativa] : null;
       const inicio = Date.now();
+      const pedidaEm = this.d.relogio.agora();
       const r = await nuvem.ola(VERSAO, diagnostico, ativa?.email ?? null, ativa?.orgUuid ?? null, this.provedores());
       this.ultimaBuscaMs = Date.now() - inicio;
       // só sai da fila depois de a nuvem receber (sem rede, vai na busca seguinte)
@@ -1528,6 +1552,9 @@ export class Agente {
       if (this.online === false) this.d.log.info("nuvem de volta");
       this.online = true;
       this.ultimaFalhaNuvem = null;
+      // a busca renova na nuvem a posse de uso da conta atribuída, de cada provedor
+      this.posse.usoRenovado(r.atribuicao?.conta_id, pedidaEm);
+      this.posseAgy?.usoRenovado(r.atribuicao_agy?.conta_id, pedidaEm);
       this.configNuvem = r.config ?? {};
       await this.vigiarAtualizacao();
       this.fundo(this.conferirVersaoNova());
@@ -1549,7 +1576,7 @@ export class Agente {
         this.d.log.info("há uma frase de emergência aberta (6 palavras, válida por 10 minutos)");
       } else if (!r.ligacao_pendente) this.ligacaoAvisada = false;
       if (!this.d.sombra) {
-        if (!this.possesLimpas) await this.limparPossesAntigas();
+        await this.limparPossesAntigas();
         await this.registrarPendentes();
         await this.reconciliarContas();
         await this.informarLogins();
@@ -1882,32 +1909,32 @@ export class Agente {
    * mão) volta ao cofre com a cópia daqui e é solta; senão a nuvem renovaria essa posse para sempre a cada busca.
    */
   private async limparPossesAntigas(): Promise<void> {
-    this.possesLimpas = true;
-    // as que estavam saindo quando o agente parou voltam à lista de saída, que pede a posse de verdade (0.22.2)
-    const saindo = this.posse!.retomarSaidas();
-    for (const c of Object.values(this.estado.contas)) {
-      if (provedorDe(c) !== "claude") continue;
-      // a conta numa trilha (0.18.0) está em uso pelas sessões da empresa: a busca das trilhas retoma a posse dela
-      // o login próprio (0.28.0) não tem posse a limpar
-      if (!c.contaId || c.proprio || c.id === this.estado.ativa || this.trocador.trilhaDe(c.id) || this.posse!.temPosse(c.id) || saindo.has(c.id)) continue;
-      this.posse!.naMao(c.id, "renovacao");
-      await this.posse!.devolver(c.id, { silencioso: true }).catch(() => false);
-      // antes do soltar: a que este agente nem pegou não entra na lista de saída se a rede cair
-      this.posse!.posses.delete(c.id);
-      await this.posse!.soltar(c.id).catch(() => undefined);
+    const t = this.d.relogio.agora();
+    if (this.possesLimpas && (!this.faxina.size || t < this.faxinaEm)) return;
+    if (!this.possesLimpas) {
+      this.possesLimpas = true;
+      // as que estavam saindo quando o agente parou voltam à lista de saída, que pede a posse de verdade (0.22.2)
+      this.posse!.retomarSaidas();
+      this.posseAgy?.retomarSaidas();
+      // provedor: os dois (cada conta com a posse do provedor dela)
+      this.faxina = new Set(Object.values(this.estado.contas).filter((c) => c.contaId).map((c) => c.id));
+      this.faxinaAte = t + FAXINA_ATE_S;
     }
-    // O mesmo para as contas do agy, com a posse delas (v3).
-    if (this.posseAgy) {
-      const saindoAgy = this.posseAgy.retomarSaidas();
-      for (const c of Object.values(this.estado.contas)) {
-        if (provedorDe(c) !== "agy") continue;
-        if (!c.contaId || c.id === this.estado.ativaAgy || this.posseAgy.temPosse(c.id) || saindoAgy.has(c.id)) continue;
-        this.posseAgy.naMao(c.id, "renovacao");
-        await this.posseAgy.devolver(c.id, { silencioso: true }).catch(() => false);
-        this.posseAgy.posses.delete(c.id);
-        await this.posseAgy.soltar(c.id).catch(() => undefined);
-      }
+    // não há mais o que soltar, e o login que não subiu sobe pela leitura das contas paradas
+    if (t >= this.faxinaAte) return this.faxina.clear();
+    for (const id of [...this.faxina]) {
+      const c = this.estado.contas[id];
+      const posse = c && provedorDe(c) === "agy" ? this.posseAgy : this.posse;
+      // a conta em uso, a de uma trilha (0.18.0), que a busca das trilhas retoma, e o login próprio (0.28.0), sem posse
+      const fica = !c || !posse || c.proprio || id === this.estado.ativa || id === this.estado.ativaAgy || this.trocador.trilhaDe(id);
+      const certa = fica || (await posse.limparDeAntes(id));
+      this.faxina.delete(id);
+      // a que caiu por rede vai para o fim da fila, e as outras não esperam por ela
+      if (!certa) this.faxina.add(id);
+      if (this.d.relogio.agora() - t >= FAXINA_PASSADA_S) break;
     }
+    // contado do fim: a passada que demorou não emenda na seguinte
+    this.faxinaEm = this.d.relogio.agora() + FAXINA_DE_NOVO_S;
   }
 
   /** Conta com login aqui e ainda fora da nuvem (a nuvem estava fora quando ela apareceu): tenta de 5 em 5 min. */
@@ -2042,6 +2069,16 @@ export class Agente {
     this.parar();
   }
 
+  /**
+   * Alguém trocou a conta por fora do agente (ou a troca gravou o login e não conseguiu relê-lo): a que saiu volta ao cofre
+   * e é solta, como numa troca daqui (0.33.0). Antes ela ficava na mão só na memória, sem ninguém renovar a posse. Se a
+   * nuvem ainda a quer aqui, a busca a repõe, e ela sai da lista sozinha.
+   */
+  private saiuPorFora(posse: PosseCofre | null, id: string): void {
+    if (this.d.sombra || !posse || !this.estado.contas[id]?.contaId) return;
+    posse.marcarParaSair(id, this.d.relogio.agora() + SAIR_DEPOIS_S);
+  }
+
   /** A conta em uso precisa estar com a posse deste computador. */
   private async garantirPosseDaAtiva(): Promise<void> {
     const ativa = this.estado.ativa;
@@ -2055,7 +2092,6 @@ export class Agente {
     if (!this.estado.nuvem.atribuicaoConta && this.loginGuardado?.livre(ativa) === false) return;
     const r = await this.posse!.pegar(ativa, "uso");
     if (r.ok) {
-      this.posse!.naMao(ativa, "uso");
       await this.posse!.conferirCopiaDaAtiva(ativa);
     } else if (this.semLivre !== `posse:${ativa}`) {
       this.semLivre = `posse:${ativa}`;
@@ -2072,7 +2108,6 @@ export class Agente {
     if (this.estado.nuvem.atribuicaoContaAgy && this.estado.nuvem.atribuicaoContaAgy !== c.contaId) return;
     const r = await this.posseAgy.pegar(ativa, "uso");
     if (r.ok) {
-      this.posseAgy.naMao(ativa, "uso");
       await this.posseAgy.conferirCopiaDaAtiva(ativa);
     } else if (this.semLivreAgy !== `posse:${ativa}`) {
       this.semLivreAgy = `posse:${ativa}`;
@@ -2198,6 +2233,7 @@ export class Agente {
     if (!principalSemConta && (this.falhaAtribuicao.get(chave) ?? 0) > this.d.relogio.agora()) return { ok: false, erro: "tento de novo em 1 minuto" };
     if (destino && this.estado.contas[destino]?.proprio) return this.aplicarProprio(a, destino, chave, principalSemConta, repor);
     const nuvem = this.d.nuvem!;
+    const pedidaEm = this.d.relogio.agora();
     const r = await nuvem.pegarPosse(a.conta_id, "uso", POSSE_S);
     if (!r.ok) {
       // A nuvem tem um login próprio desta conta neste computador que o estado daqui não conhece (cópia do estado
@@ -2230,7 +2266,7 @@ export class Agente {
       await this.posse!.sincronizar(id, r.cofre, semLogin);
     }
     const ja = this.posse!.motivoNaMao(id);
-    this.posse!.naMao(id, "uso");
+    this.posse!.naMao(id, "uso", pedidaEm);
     const res = await this.trocador.trocar(id, repor ? "o assistente estava sem login" : a.motivo || "decisão da nuvem").catch(async (x) => {
       // Parou num erro (o chaveiro recusou gravar): a posse pega agora não fica só na memória, onde ninguém a renova e este
       // computador seguiria mexendo num login que já pode ser de outro (0.31.0). A que chegou a entrar segue com ele.
@@ -2254,8 +2290,7 @@ export class Agente {
     this.estado.nuvem.atribuicaoVersao = a.versao;
     this.estado.nuvem.atribuicaoConta = a.conta_id;
     if (res.de && res.de !== id && this.estado.contas[res.de]?.contaId) {
-      // A que saiu volta ao cofre depois da conferência da troca (5 s, até 3 refeitas).
-      this.posse!.marcarParaSair(res.de, this.d.relogio.agora() + 20);
+      this.posse!.marcarParaSair(res.de, this.d.relogio.agora() + SAIR_DEPOIS_S);
     }
     this.retomarHeadless();
     this.salvar();
@@ -2291,7 +2326,7 @@ export class Agente {
     this.estado.nuvem.atribuicaoConta = a.conta_id;
     if (res.de && res.de !== id && this.estado.contas[res.de]?.contaId) {
       // a que saiu (do login comum) volta ao cofre comum pelo caminho de sempre
-      this.posse!.marcarParaSair(res.de, this.d.relogio.agora() + 20);
+      this.posse!.marcarParaSair(res.de, this.d.relogio.agora() + SAIR_DEPOIS_S);
     }
     this.retomarHeadless();
     this.salvar();
@@ -2356,6 +2391,7 @@ export class Agente {
     const falhou = () => this.falhaAtribuicao.set(chave, this.d.relogio.agora() + 60);
     if ((this.falhaAtribuicao.get(chave) ?? 0) > this.d.relogio.agora()) return;
     const nuvem = this.d.nuvem!;
+    const pedidaEm = this.d.relogio.agora();
     const r = await nuvem.pegarPosse(a.conta_id, "uso", POSSE_S);
     if (!r.ok) {
       this.d.log.info(`a conta do agy atribuída (${a.email ?? a.conta_id}) não veio: ${r.erro ?? "sem motivo"}; espero a nuvem`);
@@ -2374,7 +2410,7 @@ export class Agente {
       await this.posseAgy.sincronizar(id, r.cofre);
     }
     const ja = this.posseAgy.motivoNaMao(id);
-    this.posseAgy.naMao(id, "uso");
+    this.posseAgy.naMao(id, "uso", pedidaEm);
     const res = await tr.trocar(id, a.motivo || "decisão da nuvem").catch(async (x) => {
       // parou num erro: a posse pega agora não fica só na memória (como na do Claude)
       falhou();
@@ -2389,8 +2425,7 @@ export class Agente {
     }
     this.falhaAtribuicao.delete(chave);
     if (res.de && res.de !== id && this.estado.contas[res.de]?.contaId) {
-      // A que saiu volta ao cofre depois da conferência da troca, como no Claude.
-      this.posseAgy.marcarParaSair(res.de, this.d.relogio.agora() + 20);
+      this.posseAgy.marcarParaSair(res.de, this.d.relogio.agora() + SAIR_DEPOIS_S);
     }
     this.salvar();
   }
@@ -3368,7 +3403,7 @@ export class Agente {
         // sessão com tela continua sozinha pelo mod; retomar no terminal por cima dela daria duas conversas ao mesmo tempo
         if (f.tipo !== "headless") return recusa(409, "sessão com tela: ela continua sozinha quando a conta troca");
         const r = this.retomar(f.sessao, false, undefined, f.rotina, f.trilha);
-        if (!r) return recusa(404, "a transcrição da sessão não está neste computador");
+        if (!r) return recusa(404, "a conversa ou a pasta em que ela rodava não está mais neste computador");
         if ("semConta" in r) {
           if (r.empresa && f.trilha !== r.empresa) {
             f.trilha = r.empresa;
@@ -3892,6 +3927,7 @@ export class Agente {
           }
         }
         const r = await this.trocador.trocar(id, "pedido pela linha de comando");
+        if (r.ok && r.de && r.de !== id) this.saiuPorFora(this.posse, r.de);
         return { status: r.ok ? 200 : 400, corpo: { ok: r.ok, erro: r.erro ?? null } };
       },
       atualizar: async (): Promise<Resposta> => {
@@ -4054,9 +4090,46 @@ function programaDaPasta(cwd: string, home: string | undefined): string | null {
   return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel) ? "openbot" : null;
 }
 
+/** A transcrição é lida de pedaço em pedaço, até este teto, à procura da pasta em que a sessão rodou. */
+const PEDACO_SESSAO = 256 * 1024;
+const TETO_SESSAO = 32 * 1024 * 1024;
+
+/** As linhas inteiras de cada pedaço do arquivo; a que passa de um pedaço para o outro sai inteira no pedaço em que acaba. */
+function* linhasPorPedaco(fd: number): Generator<Buffer[]> {
+  const buf = Buffer.alloc(PEDACO_SESSAO);
+  let cortada: Buffer[] = [];
+  for (let pos = 0; pos < TETO_SESSAO; ) {
+    const n = fs.readSync(fd, buf, 0, buf.length, pos);
+    if (n <= 0) break;
+    pos += n;
+    const linhas: Buffer[] = [];
+    let de = 0;
+    for (let fim = buf.indexOf(10, de); fim >= 0 && fim < n; fim = buf.indexOf(10, de)) {
+      linhas.push(Buffer.concat([...cortada, buf.subarray(de, fim)]));
+      cortada = [];
+      de = fim + 1;
+    }
+    if (de < n) cortada.push(Buffer.from(buf.subarray(de, n)));
+    yield linhas;
+  }
+  if (cortada.length) yield [Buffer.concat(cortada)];
+}
+
+/** O Claude Code gravou a transcrição desta sessão neste computador? */
+export function temTranscricao(projetos: string, sessao: string): boolean {
+  if (!SESSAO_VALIDA.test(sessao)) return false;
+  try {
+    return fs.readdirSync(projetos).some((p) => fs.existsSync(path.join(projetos, p, `${sessao}.jsonl`)));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A pasta em que a sessão rodou e quem a abriu, pelos campos `cwd` e `entrypoint` do começo da transcrição em
  * ~/.claude/projects/<pasta>/<sessão>.jsonl (as primeiras linhas são de quem criou a conversa; as da retomada vêm depois).
+ * Conversa que começa com muito texto (anexo, instruções compridas) só grava a pasta depois dos primeiros 256 KB: parar
+ * ali perdia a retomada dela, então a leitura segue até achar a pasta.
  */
 export function lerSessao(projetos: string, sessao: string, home?: string): SessaoLida | null {
   if (!SESSAO_VALIDA.test(sessao)) return null;
@@ -4073,19 +4146,22 @@ export function lerSessao(projetos: string, sessao: string, home?: string): Sess
     let cwd: string | null = null;
     let programa: string | null = null;
     try {
-      const buf = Buffer.alloc(256 * 1024);
-      const n = fs.readSync(fd, buf, 0, buf.length, 0);
-      for (const linha of buf.subarray(0, n).toString("utf8").split("\n")) {
-        try {
-          const j = JSON.parse(linha) as { cwd?: unknown; sessionId?: unknown; entrypoint?: unknown };
-          if (j.sessionId !== sessao) continue;
-          if (!cwd && typeof j.cwd === "string" && path.isAbsolute(j.cwd)) cwd = j.cwd;
-          if (!programa && typeof j.entrypoint === "string" && j.entrypoint && !ORIGENS_DO_ASSISTENTE.has(j.entrypoint)) {
-            programa = j.entrypoint.replace(/[^\w.-]/g, "").slice(0, 40) || "outro programa";
+      for (const linhas of linhasPorPedaco(fd)) {
+        for (const linha of linhas) {
+          // só interpreta a linha que pode responder (uma linha sozinha chega a vários MB)
+          if (!linha.includes('"cwd"') && !linha.includes('"entrypoint"')) continue;
+          try {
+            const j = JSON.parse(linha.toString("utf8")) as { cwd?: unknown; sessionId?: unknown; entrypoint?: unknown };
+            if (j.sessionId !== sessao) continue;
+            if (!cwd && typeof j.cwd === "string" && path.isAbsolute(j.cwd)) cwd = j.cwd;
+            if (!programa && typeof j.entrypoint === "string" && j.entrypoint && !ORIGENS_DO_ASSISTENTE.has(j.entrypoint)) {
+              programa = j.entrypoint.replace(/[^\w.-]/g, "").slice(0, 40) || "outro programa";
+            }
+          } catch {
+            /* linha pela metade (o assistente ainda a grava) ou que não é JSON */
           }
-        } catch {
-          /* linha cortada no fim do pedaço lido */
         }
+        if (cwd) break;
       }
     } finally {
       fs.closeSync(fd);

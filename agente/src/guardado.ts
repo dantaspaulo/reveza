@@ -208,6 +208,8 @@ export class GuardaDoLogin {
   private semNuvemDesde: number | null = null;
   private ultimaVolta = 0;
   private deOutro = false;
+  /** A conta que esta guarda está renovando agora, com o `podeGirar` já conferido. */
+  girando: string | null = null;
   private erroAvisado: string | null = null;
 
   constructor(private d: DepsGuarda) {
@@ -458,13 +460,14 @@ export class GuardaDoLogin {
   }
 
   /**
-   * Logo antes de girar. A posse que ele lembra não serve: é só memória, sem hora, e depois de dormir ainda diz que sim.
-   * Com a nuvem, pede a posse agora e confere o cofre. Sem ela, só se a nuvem não responde há um tempo com o computador
-   * acordado e nada diz que a conta é de outro: é o login das sessões que ficaria sem renovar.
+   * Logo antes de girar. Com a nuvem, pede a posse agora e confere o cofre. Sem ela, só se a posse ainda valia quando a
+   * nuvem parou de responder, com o computador acordado desde então: é o login das sessões que ficaria sem renovar. Quem
+   * dormiu e acordou sem a nuvem não gira: a conta pode ter sido dada a outro computador nesse tempo (0.33.0).
    */
   private async podeGirar(g: LoginGuardado, c: ContaLocal, online: boolean, t: number): Promise<boolean> {
     const daqui = this.d.estado().nuvem.atribuicaoConta === c.contaId;
-    if (!online) return daqui && this.posse.temPosse(c.id) && this.semNuvemDesde !== null && t - this.semNuvemDesde >= SEM_NUVEM_S;
+    const desde = this.semNuvemDesde;
+    if (!online) return daqui && desde !== null && this.posse.valiaEm(c.id, desde) && t - desde >= SEM_NUVEM_S;
     if ((await this.retomar(g, c, daqui)) === "ok") return true;
     this.renovarEm = t + PERGUNTAR_DE_NOVO_S;
     return false;
@@ -475,10 +478,11 @@ export class GuardaDoLogin {
     // sem conta nenhuma atribuída, este computador espera a nuvem mandar uma: segurar esta a tiraria de quem precisa
     if (daqui || this.d.estado().nuvem.atribuicaoConta) {
       const motivo = daqui ? "uso" : "renovacao";
+      const pedidaEm = this.agora();
       const p = await this.d.nuvem!.pegarPosse(c.contaId!, motivo, POSSE_S).catch(() => null);
       if (!p) return "sem_resposta";
       if (p.ok) {
-        this.posse.naMao(c.id, motivo);
+        this.posse.naMao(c.id, motivo, pedidaEm);
         const antes = hashR(await this.d.bruta.ler(c.pasta));
         await this.posse.sincronizar(c.id, p.cofre, true);
         if (!p.cofre || c.versaoCofre === p.cofre.versao || this.posse.renovadas.has(c.id)) {
@@ -585,7 +589,8 @@ export class GuardaDoLogin {
     // antes de girar: quem ainda tiver o de agora na memória já não o grava por cima do novo
     g.girados = lembrar(g.girados, h);
     this.d.salvar();
-    const r = await this.d.trocador.renovarGuardado(c.id);
+    this.girando = c.id;
+    const r = await this.d.trocador.renovarGuardado(c.id).finally(() => (this.girando = null));
     if (r === true) {
       Object.assign(g, { privada: true, renovadoEm: t });
       this.renovarEm = 0;

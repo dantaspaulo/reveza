@@ -531,6 +531,80 @@ describe("leitura de uso", () => {
     assert.equal(cwdDaSessao(m.c.projetos, "../../etc/passwd"), null);
   });
 
+  // 0.33.0: a pasta da conversa vinha só dos primeiros 256 KB da transcrição. Uma conversa que começa com muito texto
+  // (medido: até 6,7 MB antes da primeira linha com a pasta) não era retomada, e o aviso culpava a transcrição.
+  describe("a pasta gravada longe do começo da transcrição", () => {
+    const S5 = "55555555-0000-4000-8000-000000000005";
+    /** `antes`: as linhas gravadas antes da primeira com a pasta. */
+    function longe(antes: string[], linhas: object[], fim = "\n") {
+      const dir = path.join(m.c.projetos, "-longe");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, `${S5}.jsonl`), [...antes, ...linhas.map((l) => JSON.stringify(l))].join("\n") + fim);
+    }
+    const anexo = (kb: number, texto = "é") => JSON.stringify({ type: "attachment", sessionId: S5, corpo: texto.repeat(kb * 512) });
+
+    test("depois de 256 KB, numa linha só ou em muitas, a sessão é retomada na pasta dela", async () => {
+      for (const antes of [[anexo(300)], [anexo(3000)], Array.from({ length: 40 }, () => anexo(50))]) {
+        m = await montar();
+        await ativaEm(m, "A", 80);
+        contaEstacionada(m, "B", 3);
+        e().config.retomarHeadless = true;
+        longe(antes, [{ type: "user", sessionId: S5, cwd: m.c.base, entrypoint: "cli" }]);
+        await m.agente.alvoPonte().limite({ sessao: S5, cwd: "/tmp", tipo: "headless" });
+        await m.agente.esperar();
+        assert.deepEqual(m.cli.retomadas, [{ sessao: S5, cwd: m.c.base }]);
+        m.limpar();
+      }
+    });
+
+    test("a linha da pasta partida entre dois pedaços, ou sem a quebra de linha no fim, é lida inteira", async () => {
+      m = await montar();
+      const pasta = { type: "user", sessionId: S5, cwd: m.c.base, entrypoint: "sdk-ts" };
+      for (const falta of [1, 20, 60, 120]) {
+        // a linha da pasta começa `falta` bytes antes do fim do primeiro pedaço
+        const enche = JSON.stringify({ type: "x", c: "" });
+        longe([JSON.stringify({ type: "x", c: "a".repeat(256 * 1024 - falta - 1 - enche.length) })], [pasta], "");
+        assert.deepEqual(lerSessao(m.c.projetos, S5, m.c.home), { cwd: m.c.base, programa: "sdk-ts" }, `a ${falta} bytes do fim`);
+      }
+    });
+
+    test("a conversa de agente do OpenBot, com a pasta longe do começo, segue sendo do OpenBot", async () => {
+      m = await montar();
+      const pasta = path.join(m.c.home, "OpenBot", "Agents", "agent-2222");
+      longe([anexo(700)], [{ type: "user", sessionId: S5, cwd: pasta }]);
+      assert.deepEqual(lerSessao(m.c.projetos, S5, m.c.home), { cwd: pasta, programa: "openbot" });
+    });
+
+    test("a pasta citada no texto da conversa ou a de outra sessão não valem", async () => {
+      m = await montar();
+      longe([anexo(300), JSON.stringify({ type: "user", sessionId: S5, texto: '{"cwd":"/tmp"}' })], [{ type: "user", sessionId: "outra", cwd: "/tmp" }]);
+      assert.equal(lerSessao(m.c.projetos, S5, m.c.home), null);
+    });
+
+    test("cada motivo tem o seu aviso: sem transcrição não é erro; sem a pasta, ou com a pasta apagada, é", async () => {
+      const casos: [() => void, RegExp, "info" | "erro"][] = [
+        [() => undefined, /não gravou a conversa neste computador; não há o que retomar/, "info"],
+        [() => longe([], [{ type: "user", sessionId: S5 }]), /não diz em que pasta ela rodou/, "erro"],
+        [() => longe([], [{ type: "user", sessionId: S5, cwd: path.join(m.c.base, "apagada") }]), /a pasta em que ela rodava não existe mais/, "erro"],
+      ];
+      for (const [preparo, texto, nivel] of casos) {
+        m = await montar();
+        await ativaEm(m, "A", 80);
+        contaEstacionada(m, "B", 3);
+        e().config.retomarHeadless = true;
+        preparo();
+        await m.agente.alvoPonte().limite({ sessao: S5, cwd: m.c.base, tipo: "headless" });
+        await m.agente.esperar();
+        assert.deepEqual(m.cli.retomadas, []);
+        assert.equal(e().fila[0]!.estado, "descartada");
+        const linhas = m.log.linhas.filter((l) => l.includes(S5.slice(0, 8)) && texto.test(l));
+        assert.equal(linhas.length, 1, `${texto}`);
+        assert.equal(/erro/i.test(linhas[0]!.split("sessão")[0]!), nivel === "erro", linhas[0]);
+        m.limpar();
+      }
+    });
+  });
+
   // Conversa aberta por outro programa (o OpenBot, um app pelo SDK): ele a reabre sozinho na conta nova. Um
   // `claude --resume -p` do Reveza por cima dela punha duas cópias trabalhando juntas, na mesma conversa e na mesma
   // pasta, e a resposta da segunda ia para o Reveza, não para quem conversa (caso de 10/11/2026).

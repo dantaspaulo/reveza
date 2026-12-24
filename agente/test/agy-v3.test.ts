@@ -131,11 +131,12 @@ describe("a nuvem decide pelo agy: precedência sobre o ciclo local", () => {
   afterEach(() => m?.limpar());
 
   /** Duas contas do agy neste computador: A em uso a 98%, B livre a 5% — localmente, o ciclo trocaria para B. */
-  async function palco(temAgy = true) {
+  /** `uso`: o que o /usage responde; sem o e-mail (agy 1.5.x), a conta em uso se conhece pelo login. */
+  async function palco(temAgy = true, uso: unknown = USO_JSON) {
     banco = new BancoFalso();
     banco.config = { ...banco.config, auto: true }; // a nuvem desta instalação troca sozinha (a falsa nasce com auto desligado)
     const nuvem = new NuvemFalsa(banco, "pc-1");
-    m = await montar({ nuvem, exec: execUso(USO_JSON), temAgy: () => temAgy });
+    m = await montar({ nuvem, exec: execUso(uso), temAgy: () => temAgy });
     banco.agora = () => m.relogio.agora();
     const tr = m.agente.trocadorAgy;
     const cred = new CredenciaisAgyArquivo(m.c.principalAgyDir);
@@ -337,6 +338,45 @@ describe("a nuvem decide pelo agy: precedência sobre o ciclo local", () => {
     assert.equal(m.agente.estado.ativaAgy, b.id, "passado o minuto, ela entra");
   });
 
+  test("0.33.0: a posse da conta do agy tem hora: segue valendo com a busca, sem pedido novo, e depois de dormir não vale", async () => {
+    const { a } = await palco();
+    banco.atribuirAgy("pc-1", a.contaId, "decisão da nuvem");
+    await m.agente.busca();
+    const posse = m.agente.posseAgy!;
+    const pedidos = () => banco.chamadas.filter((c) => c.fn === "pegarPosse" && c.args[0] === a.contaId).length;
+    const antes = pedidos();
+    for (let i = 0; i < 20; i++) {
+      await m.relogio.avancar(15_000);
+      await m.agente.busca();
+    }
+    assert.equal(posse.temPosseDeUso(a.id), true);
+    assert.equal(pedidos(), antes);
+    m.relogio.t += 1800; // dormiu
+    assert.equal(posse.temPosse(a.id), false, "a nuvem pode já ter dado a conta a outro computador");
+    await m.agente.busca();
+    assert.equal(posse.temPosseDeUso(a.id), true, "acordou com a conta ainda daqui: pede a posse de novo");
+    assert.equal(pedidos(), antes + 1);
+  });
+
+  test("0.33.0: a conta do agy trocada por fora do agente: a de antes volta ao cofre e é solta", async () => {
+    const { a, b, cred } = await palco(true, { groups: USO_JSON.groups });
+    banco.atribuirAgy("pc-1", a.contaId, "decisão da nuvem");
+    await m.agente.busca();
+    const posse = m.agente.posseAgy!;
+    assert.equal(banco.donoDaPosse(a.contaId), "pc-1", "preparo: a conta em uso está com este computador");
+    banco.atribuirAgy("pc-1", b.contaId, "a outra tem mais folga");
+    await cred.gravar(PRINCIPAL, blobAgy("B1", 3600, m.relogio.agora()));
+    await m.agente.cicloAgy();
+    assert.equal(m.agente.estado.ativaAgy, b.id, "preparo: a mudança por fora foi vista");
+    for (let i = 0; i < 5; i++) {
+      await m.relogio.avancar(15_000);
+      await m.agente.busca();
+    }
+    assert.equal(banco.donoDaPosse(a.contaId), null);
+    assert.equal(posse.ocupada(a.id), false);
+    assert.equal(posse.temPosseDeUso(b.id), true);
+  });
+
   test("0.31.0: ao desligar, a parada do agy cujo login não subiu volta à lista na próxima partida; a faxina não a põe lá", async () => {
     const { b } = await palco();
     await m.agente.busca();
@@ -398,7 +438,7 @@ describe("a nuvem decide pelo agy: precedência sobre o ciclo local", () => {
   test("relatarUso inclui a conta do agy que está na mão deste computador", async () => {
     const { a } = await palco();
     banco.posse.set(a.contaId, { pc: "pc-1", motivo: "uso", expira: m.relogio.agora() + 120 });
-    m.agente.posseAgy!.posses.set(a.id, "uso");
+    m.agente.posseAgy!.naMao(a.id, "uso", m.relogio.agora());
     await m.agente.relatarUso(true);
     const janelas = banco.janelas.filter((j) => j.conta_id === a.contaId);
     assert.ok(janelas.some((j) => j.tipo === "five_hour" && j.pct === 98), "a janela do agy chegou à nuvem");

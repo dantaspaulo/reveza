@@ -69,6 +69,8 @@ export interface Ganchos {
   aoEvento?(tipo: TipoEvento, texto: string, dados: Record<string, unknown>): void;
   /** O login desta conta mudou aqui: as sessões renovaram o da principal, ou o agente renovou o guardado. */
   aoRenovar?(id: string): void;
+  /** Alguém trocou a conta em uso por fora do agente: esta é a que saiu, com o último login dela já na pasta. */
+  aoMudarPorFora?(anterior: string): void;
 }
 
 /**
@@ -551,11 +553,9 @@ export class Trocador {
     }
     if (this.ativaAtual !== id) {
       const anterior = this.ativaAtual;
-      if (anterior && this.ultimaPrincipal && this.ultimaPrincipal[0] === anterior && this.estado.contas[anterior]) {
-        // A principal tinha o token mais novo da conta que saiu; sem isto ele se perderia.
-        const pasta = this.estado.contas[anterior]!.pasta;
-        await this.cred.gravar(pasta, this.paraPasta(await this.cred.ler(pasta), this.ultimaPrincipal[1]));
-      }
+      // A principal tinha o token mais novo da conta que saiu; sem isto ele se perderia. A pasta que já tem um login mais
+      // novo que o último visto fica como está: a troca que não firmou copiou para lá o que a sessão renovou (0.33.0).
+      await this.guardarUltimaPrincipal(anterior);
       if (anterior) {
         this.evento("info", `A conta em uso mudou por fora do agente: agora é ${this.estado.contas[id]!.email}.`, {
           de: anterior,
@@ -566,6 +566,7 @@ export class Trocador {
       this.marcarLinha(id, this.agora());
       this.versaoAtual += 1;
       this.trocadaEmAtual = this.agora();
+      if (anterior) this.ganchos.aoMudarPorFora?.(anterior);
     }
     const antes = this.ultimaPrincipal;
     this.ultimaPrincipal = [id, blob];
@@ -787,7 +788,7 @@ export class Trocador {
     const pasta = this.estado.contas[id]!.pasta;
     const guardada = await this.cred.ler(pasta);
     const visto = this.ultimaPrincipal[1];
-    if (this.hashP(visto) === this.hashP(guardada) || this.expiraP(visto) <= this.expiraP(guardada)) return;
+    if (this.hashP(visto) === this.hashP(guardada) || this.expiraP(visto) < this.expiraP(guardada)) return;
     await this.cred.gravar(pasta, this.paraPasta(guardada, visto));
   }
 

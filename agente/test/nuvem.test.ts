@@ -1091,7 +1091,7 @@ describe("0.16.4: leitura velha, login cancelado e posse vencida", () => {
     e().contas[b]!.versaoCofre = 2;
     m.cred.d.set(pasta(b), blob("B-novo", true, 7200, m.relogio.agora()));
     const posse = m.agente.posse!;
-    posse.posses.set(b, "login"); // o agente acha que tem; a nuvem não tem posse nenhuma
+    posse.naMao(b, "login", m.relogio.agora()); // o agente acha que tem; a nuvem não tem posse nenhuma
     posse.soltarDepois.set(b, m.relogio.agora());
     await posse.processarSaidas();
     await posse.processarSaidas();

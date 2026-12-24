@@ -345,6 +345,37 @@ describe("trilhas no agente", () => {
     assert.equal(token(path.join(m.c.trilhas, E1)), "B1", "o login vivo da trilha fica como está");
   });
 
+  test("0.33.0: a posse da conta da trilha segue valendo com a busca, sem pedido novo; com a nuvem fora, a leitura dela continua", async () => {
+    await preparar();
+    await comPrincipal();
+    const { b, cwd } = await comEmpresa();
+    await pedir(cwd);
+    const idB = m.agente.estado.trilhas![E1]!.conta!;
+    const pedidos = () => fns("pegarPosse").filter((c) => c.args[0] === b).length;
+    const antes = pedidos();
+    const passar = async (voltas: number) => {
+      for (let i = 0; i < voltas; i++) {
+        m.relogio.t += 10;
+        await m.agente.busca();
+      }
+    };
+    await passar(60);
+    assert.equal(m.agente.posse!.temPosseDeUso(idB), true);
+    assert.equal(pedidos(), antes);
+    assert.equal(banco.donoDaPosse(b), "pc-1");
+    banco.foraDoAr = true;
+    await passar(15);
+    assert.equal(m.agente.posse!.temPosse(idB), false, "sem a nuvem, a posse venceu");
+    const lidas = () => m.api.usosPedidos.filter((x) => x.startsWith("B")).length;
+    const n = lidas();
+    await m.agente.lerUsoConta(idB, true);
+    assert.equal(lidas(), n + 1, "quem renova o login dela são as sessões: ler não derruba ninguém");
+    banco.foraDoAr = false;
+    await passar(2);
+    assert.equal(m.agente.posse!.temPosseDeUso(idB), true);
+    assert.equal(pedidos(), antes + 1, "na volta da nuvem a posse é pedida uma vez");
+  });
+
   test("0.31.0: a conta nova da trilha não entra; a que as sessões do projeto usam segue com este computador", async () => {
     await preparar();
     await comPrincipal();

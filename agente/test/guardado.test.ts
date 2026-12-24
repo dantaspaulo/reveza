@@ -442,19 +442,60 @@ describe("login guardado: a nuvem não responde (A4)", () => {
     assert.equal(m.cred.token("principal"), "A3");
   });
 
-  test("marca baixa e nuvem fora: o agente renova, e as sessões não ficam sem login", async () => {
+  /** O computador acordado, com as conversas em uso: uma volta por minuto. */
+  const acordado = async (minutos: number) => {
+    for (let i = 0; i < minutos; i++) {
+      usar();
+      await busca(60);
+    }
+  };
+
+  test("marca baixa, nuvem fora e o computador acordado: em 5 minutos o agente renova, e as sessões não ficam sem login", async () => {
     await preparar({ sessoes: "em uso" });
+    // o acesso renovado vale hora e meia, e o seguinte é pedido no último quarto. Menos que isto, ele venceria antes do
+    // primeiro login, o que o provedor não faz, e o cofre ficaria com o de antes como o mais novo
+    validade = 5400;
     await busca(ESPERA_SESSAO_S);
     assert.equal(g()!.marca, "baixa");
+    await acordado(65);
     banco.foraDoAr = true;
-    await busca(6 * 3600 + 60);
-    assert.equal(m.cred.token("principal"), "A2", "quem acorda sem rede ainda não gira: a posse que ele lembra é velha");
-    for (let i = 0; i < 5; i++) await busca(60);
-    assert.equal(m.cred.token("principal"), "A3", "5 minutos acordado e sem resposta da nuvem: gira");
+    await acordado(5);
+    assert.equal(m.cred.token("principal"), "A2", "ainda não faz 5 minutos que a nuvem não responde");
+    await acordado(1);
+    assert.equal(m.cred.token("principal"), "A3", "a posse valia quando a nuvem parou de responder: gira");
     assert.equal(renovacaoDe(principal()), null);
     banco.foraDoAr = false;
     await busca(5);
     assert.equal(renovacaoDe(await abrirCofre(contaA().contaId!)), "r-A3", "e o novo sobe quando a nuvem volta");
+  });
+
+  test("dormiu e acordou sem a nuvem: não gira, por mais que ela demore, e na volta dela confere a posse e renova", async () => {
+    await preparar({ sessoes: "em uso" });
+    await busca(ESPERA_SESSAO_S);
+    const renov = m.cli.renovacoes.length;
+    banco.foraDoAr = true;
+    await busca(6 * 3600 + 60); // o acesso está perto de vencer
+    await acordado(15);
+    assert.equal(m.cli.renovacoes.length, renov, "a posse venceu durante o sono: a conta pode ser de outro computador");
+    banco.foraDoAr = false;
+    await busca(5);
+    assert.equal(m.cli.renovacoes.length, renov + 1);
+    assert.equal(m.cred.token("principal"), "A3");
+  });
+
+  test("dormiu com a marca baixa, a conta foi dada à mão a outro computador, que a renovou, e este acorda sem a nuvem: nada queima", async () => {
+    await preparar({ sessoes: "em uso" });
+    await busca(ESPERA_SESSAO_S);
+    const a = contaA();
+    m.relogio.t += 7 * 3600;
+    await outroUsa(a.contaId!);
+    banco.foraDoAr = true;
+    for (let i = 0; i < 20; i++) await busca(60);
+    assert.deepEqual(queimas, [], "o login daqui já não renova, e o do outro computador segue vivo");
+    banco.foraDoAr = false;
+    await busca(5);
+    await busca(60);
+    assert.deepEqual(queimas, []);
   });
 
   test("a nuvem já não respondia antes de dormir: as horas de sono não contam como espera, e quem acorda não gira", async () => {
@@ -465,8 +506,8 @@ describe("login guardado: a nuvem não responde (A4)", () => {
     const renov = m.cli.renovacoes.length;
     await busca(6 * 3600 + 60); // dormiu e acordou sem rede, com o acesso perto de vencer
     assert.equal(m.cli.renovacoes.length, renov, "a conta pode ter ido para outro enquanto ele dormia");
-    for (let i = 0; i < 5; i++) await busca(60);
-    assert.equal(m.cli.renovacoes.length, renov + 1, "5 minutos acordado sem resposta: gira");
+    for (let i = 0; i < 10; i++) await busca(60);
+    assert.equal(m.cli.renovacoes.length, renov, "só com a nuvem confirmando que a conta ainda é daqui");
   });
 
   test("a nuvem tirou a conta e a devolveu entre duas buscas, sem ninguém girar o login: a marca, que caiu lá, sobe de novo", async () => {
@@ -602,7 +643,8 @@ describe("login guardado: /login, troca e login próprio (A6)", () => {
     await guardarTudo();
     const a = contaA();
     m.relogio.t += 8 * 3600; // o acesso venceu
-    assert.equal(m.agente.posse!.temPosse(a.id), true, "preparo: a posse que ele lembra diz que sim");
+    m.agente.posse!.naMao(a.id, "uso", m.relogio.agora());
+    assert.equal(m.agente.posse!.temPosse(a.id), true, "preparo: a posse é daqui");
     const n = m.cli.renovacoes.length;
     assert.equal(await m.agente.trocador.renovarDentro(a.id, true), "bloqueado");
     assert.equal(m.cli.renovacoes.length, n);

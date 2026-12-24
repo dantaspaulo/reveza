@@ -278,7 +278,7 @@ describe("Entrar só neste computador (G6)", () => {
     assert.match(JSON.stringify(c.resposta), /login comum/);
     const xId = await semearComum("X", "X9");
     const x = contaEstacionada(m, "X", 10, { contaId: xId });
-    m.agente.posse!.posses.set(x, "leitura");
+    m.agente.posse!.naMao(x, "leitura", m.relogio.agora());
     const c2 = await comando("entrar_proprio", { conta_id: xId, email: "x@exemplo.com" }, 2);
     assert.equal(c2.http, 409);
     assert.equal(m.cli.logins.length, 0);
@@ -290,7 +290,7 @@ describe("Entrar só neste computador (G6)", () => {
     const xId = await semearComum("X", "X9");
     const x = contaEstacionada(m, "X", 10, { contaId: xId });
     await comando("entrar_proprio", { conta_id: xId, email: "x@exemplo.com" }, 1);
-    m.agente.posse!.posses.set(x, "uso");
+    m.agente.posse!.naMao(x, "uso", m.relogio.agora());
     const l = await terminarLogin("X");
     assert.equal(l.estado, "erro");
     assert.equal(e().contas[x]!.proprio, undefined);
