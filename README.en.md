@@ -245,6 +245,16 @@ in it (again unmarks it); in routines started by a script, put `REVEZA_CRITICA=1
 `reveza criticas marcar <session id>`. Reserving an account would not do this: an account applies to the whole
 computer, and every open session would spend from it together.
 
+**Computer offline:** off by default. A laptop that goes to sleep keeps its account, even one with room left. Under
+**Automatic switching**, **More settings**, the switch **Lend the account of a computer that is offline** lets another
+computer, at its limit and with no free account, receive that account after 15 minutes without news from the owner and
+60 without use on it. When the owner comes back, it gets another account within a minute; if none is free, it waits, and
+the dashboard says so. For that, with the switch on, the sessions' login loses the part that renews itself, and the
+agent does the renewing: with Reveza stopped, or without an answer from the cloud when it is time to renew, sessions ask
+for a login once the access expires (about 8 hours), and `/login` solves it. A computer that goes away within about 3 minutes
+of its last reply does not lend the account that time. To give the sessions the full login back, turn the switch off or
+run `reveza login devolver`; the uninstall and `reveza servico remover` already do.
+
 **Connecting an account:** the computer opens the official sign-in in a **private window** of its browser (Chrome,
 Edge, Brave, Chromium or Firefox), without the account already open in it (people with several Chrome profiles ended up
 in the wrong account). Sign in and that's it: the sign-in finishes on its own. On another device, or the window did not

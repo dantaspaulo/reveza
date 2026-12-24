@@ -240,6 +240,16 @@ uma sessão, digite `/reveza critica` nela (de novo desmarca); em rotinas aberta
 antes do comando; no terminal, `reveza criticas marcar <id da sessão>`. Reservar uma conta não faria isso: a conta vale
 para o computador inteiro, e todas as sessões abertas gastariam dela juntas.
 
+**Computador fora do ar:** desligado de fábrica. Um notebook que dorme segura a conta dele, mesmo com folga. Em **Troca
+automática**, **Mais ajustes**, a chave **Emprestar a conta de um computador fora do ar** deixa outro computador, no
+limite e sem conta livre, receber essa conta depois de 15 minutos sem notícia do dono e 60 sem uso nele. Quando o dono
+volta, recebe outra conta em até um minuto; se não houver nenhuma livre, ele espera, e o painel avisa. Para isso, com a
+chave ligada, o login das sessões perde a parte que se renova, e quem renova é o agente: com o Reveza parado, ou sem
+resposta da nuvem na hora de renovar, as sessões pedem login quando o acesso vence (umas 8 horas), e o `/login` resolve. Um
+computador que sai do ar até uns 3 minutos depois da última resposta não empresta a conta daquela vez. Para devolver o
+login inteiro às sessões, desligue a chave ou rode `reveza login devolver`; a desinstalação e o `reveza servico remover` já
+fazem isso.
+
 **Conectar conta:** o computador abre o login oficial numa **janela anônima** do navegador (Chrome, Edge, Brave,
 Chromium ou Firefox), sem a conta que já estiver aberta nele (quem tem vários perfis do Chrome caía na conta errada).
 Entre na conta e pronto: o login termina sozinho. Está em outro aparelho, ou a janela não abriu? No painel ou no

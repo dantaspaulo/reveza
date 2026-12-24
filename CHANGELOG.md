@@ -7,6 +7,34 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.32.0 · 24/12/2026
+
+Um computador parado ou dormindo pode soltar a conta que tem folga para outro que bateu no limite. A opção nasce desligada,
+também para quem atualiza: sem ligar, a troca de contas segue igual à da 0.31.0.
+
+### O que muda
+
+- **Opção nova em Troca, Mais ajustes: "Emprestar a conta de um computador fora do ar".** Com ela ligada, quando um bate no
+  limite e não há nenhuma conta livre, ele recebe a de outro que está sem dar notícia há mais de 15 minutos e sem uso há
+  uma hora. Entre vários, sai a conta com mais folga na semana.
+- **Quem não cede.** O computador com login próprio, com projeto usando a conta, com conta escolhida à mão nas últimas 24
+  horas, ou que saiu do ar no meio do trabalho (até uns 3 minutos depois da última resposta). Neste último caso, o painel
+  diz por que a conta não saiu.
+- **O computador que volta não derruba o login de quem recebeu.** Com a opção ligada, quem renova o login da conta em uso é
+  o Reveza, e não as sessões do Claude Code. Ao acordar, ele pergunta à nuvem antes de renovar. Se a conta foi para outro,
+  recebe uma livre em até um minuto; sem nenhuma livre, o painel avisa. O preço de ligar: com o Reveza parado, ou sem a
+  nuvem na hora de renovar, as sessões pedem login quando o acesso vence, e o `/login` resolve.
+- **Comando novo: `reveza login devolver`.** Devolve o login inteiro às sessões na hora. Serve para quem vai voltar a uma
+  versão anterior com a opção ligada; a desinstalação e o `reveza servico remover` já fazem isso sozinhos.
+- **Pacotes de terceiros atualizados**, com as correções de segurança publicadas por quem os mantém.
+
+### Quem precisa fazer alguma coisa
+
+- Ninguém. A nuvem, o painel e os computadores se atualizam sozinhos. A migração 0076 só acrescenta: nenhuma conta, projeto
+  ou número de uso muda.
+- Para usar, ligue a opção depois que todos os computadores estiverem na 0.32.0. Computador com versão anterior não cede a
+  conta dele, mas pode receber.
+
 ## 0.31.0 · 23/12/2026
 
 Conserto do que prendia uma conta ou derrubava um login quando a internet falhava, uma troca não dava certo ou uma

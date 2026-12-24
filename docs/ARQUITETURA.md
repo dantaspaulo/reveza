@@ -50,7 +50,9 @@ Regras herdadas do roteador (provadas em 10 e 11/10, com teste):
 - nunca renovar pela cópia guardada da conta ativa (o token de renovação gira);
 - renovar e trocar a mesma conta nunca ao mesmo tempo (trava por conta); destino perto de vencer é renovado antes;
 - conferir a principal 5 s depois da troca e refazer se uma sessão regravou a conta antiga;
-- login novo só vale se a conta que voltou é a pedida.
+- login novo só vale se a conta que voltou é a pedida;
+- com `ceder_dormindo` ligada (0.32.0, seção 6l), a credencial ativa fica só com o token de acesso, e o de renovação mora
+  na pasta da conta: aí, e só aí, quem renova a conta em uso é o agente.
 
 ## 4. Cofre cifrado
 
@@ -595,7 +597,8 @@ enquanto outro computador, ligado e parado, segurava uma conta com folga. A 0047
   nem gera o aviso de 90%; pausar a conta, perder o login e a troca à mão seguem valendo. Quando volta a trabalhar e
   bate o limite nessa conta, troca pelo caminho normal, e esse limite vale por 5 h.
 - **Fora da regra:** computador fora do ar (o agente dele não está lá para soltar a posse, e voltar com o login antigo
-  giraria o token), conta escolhida à mão e a troca automática desligada.
+  giraria o token; desde a 0.32.0 há uma regra própria para ele, desligada de fábrica, seção 6l), conta escolhida à mão
+  e a troca automática desligada.
 - **Limites:** "parado" vem do que a nuvem vê: a última linha de cada sessão e as leituras de uso. Uma sessão que espera
   mais de 60 min sem escrever nada (uma tarefa de fundo longa) parece parada; ela segue na conta do meio e, se bater o
   limite, troca pelo caminho normal. Resolver de vez pede um sinal de sessão viva do agente. Se o agente do doador não
@@ -788,6 +791,71 @@ semana, saída de conta, uso estranho, relatório por empresa) muda de sentido.
 - **Painel:** `LinhaUso.provedor` (ausente é claude). O Uso tem o filtro e o quadro por assistente; sessões e agentes
   são só do Claude. O relatório por empresa e o uso por empresa leem `soClaude(linhas)`.
 
+## 6l. Computador fora do ar cede a conta (0.32.0, desligado de fábrica)
+
+Um notebook que dorme segura a conta dele, com folga, enquanto outro computador bate no limite sem conta livre. A 6f não
+serve: quem dorme não solta a posse. E o token de renovação gira a cada uso: uma sessão aberta renova o login menos de
+um segundo depois de o computador acordar, antes de qualquer conversa com a nuvem, e derrubaria o login de quem recebeu
+a conta. Regra central: **a nuvem só passa adiante um login que o agente do dono renovou sozinho, que nenhuma sessão
+viu, e só se ele avisou, antes de sumir, que estava assim.**
+
+- **A chave (`ceder_dormindo`, em Troca, Mais ajustes):** só o valor `true` liga. Desligada, nenhuma marca sobe, o
+  agente não guarda nada (o estado local nem ganha o campo) e a decisão é a de antes. Desligar apaga todas as marcas na
+  mesma transação, na ordem em que a decisão prende as linhas.
+- **O login guardado (agente, `guardado.ts`):** com a chave ligada e o agente de pé há 10 min (`COMECAR_APOS_S`: uma
+  atualização que não sobe já voltou sozinha à versão de antes, que pode não conhecer nada disto), o token de renovação
+  sai da credencial ativa e fica na pasta da conta, com o mesmo cuidado das paradas (seção 3). Passados 10 s, para a
+  renovação que uma sessão tinha começado terminar, o agente renova na pasta: o token que as sessões viram deixa de
+  valer. Daí em diante só ele renova, com 2 h de folga (ou um quarto da validade), põe na credencial ativa só o acesso
+  novo e sobe o login ao cofre. A sessão aberta usa o acesso que tem; quando ele é recusado, relê a credencial e segue.
+  Só a conta em uso do Claude, fora das trilhas e sem login próprio. O preço: as sessões passam a depender do agente
+  rodando e da nuvem respondendo na hora de renovar. Sem um dos dois, elas pedem login quando o acesso vence, e a saída
+  é o `/login`.
+- **`CredenciaisGuardadas`:** todo o resto do agente lê e grava por ela. Ler a credencial ativa devolve o login inteiro
+  (junta o da pasta); gravar nela o login da conta guardada grava só o acesso. Um login já girado, ou sem renovação,
+  nunca entra por cima do vivo na pasta, venha de onde vier; o Trocador (`paraPasta`) segue a mesma regra depois que a
+  conta deixa de ser a guardada.
+- **A marca (nuvem, `atribuicao.guardado_versao`):** com o login no cofre e o computador sem resposta de sessão há 2
+  min, e só assim, o agente pede a marca por `agente_login_guardado(conta, versão do cofre, guardado, ordem)`. Os 2 min
+  contam até a última leitura das conversas, que é de minuto em minuto, e não até agora (`Contador.semResposta`): a
+  resposta que ele ainda não leu pode existir. Marca de pé quer dizer: o login do cofre é o mais novo, e o dono não o gira sem baixá-la antes, com a nuvem confirmando. Um
+  gatilho a apaga quando a conta da linha muda; versão diferente da do cofre não vale; `ordem` cresce a cada pedido,
+  para um atrasado na rede não levantar o que já baixou.
+- **Baixar antes de tudo:** para renovar, trocar ou devolver o login às sessões, o agente primeiro baixa a marca. Sem
+  resposta, não gira nada: a posse que ele lembra é só memória e, depois de dormir, ainda diz que sim. A dúvida (a
+  resposta que se perdeu, o agente que acabou de ligar, a atribuição que mudou desde a marca) vale como marca de pé. Se
+  a versão do cofre andou, a conta passou por outro: o login de lá entra na pasta antes de qualquer giro. Uma exceção:
+  com a chave desligada confirmada pela nuvem e a atribuição igual à de quando a marca subiu, não houve nem haverá
+  cessão, e o login volta às sessões sem perguntar.
+- **Pedir a posse logo antes de girar:** mesmo com a marca baixa, o agente pede a posse e confere o cofre antes de cada
+  giro; recusada, não gira e pergunta de novo em 30 s. Sem a nuvem, só gira com a conta atribuída daqui e depois de 5
+  min seguidos sem resposta com o computador acordado: quem acabou de acordar ainda está sem rede.
+- **Quem cede (0076, `rvz_pode_ceder_dormindo`):** na 0.32.0 ou mais nova (quem voltou para uma de antes não baixa a
+  marca que deixou), sem notícia há mais de 15 min, com a marca de pé na versão do cofre, sem atividade nem limite em 60
+  min, sem login próprio, sem sessão de projeto na conta quando foi visto pela última vez e sem escolha à mão em 24 h.
+  Entre vários, a conta com mais folga na semana. O uso é o da última leitura dele (`rvz_pct_dormindo`), com zero na
+  janela que já renovou, porque ninguém mais lê uma conta atribuída; as 5 h e a semana precisam ser daquela hora, cada
+  uma.
+- **Quem recebe:** o mesmo da 6f, e só depois de nenhum computador ligado e parado poder ceder. A conta passa de um ao
+  outro na mesma transação, sem a conta do meio da 6f, e isso só é seguro aqui: o único que sabe girar o login do dono é
+  o agente dele, que pergunta antes. O dono fica com a linha sem conta. Quando volta, recebe uma livre na decisão
+  seguinte (até 1 min); sem nenhuma, e com alguém trabalhando nele, o painel avisa.
+- **Desligar é como dormir:** ao receber o sinal de sair, o agente não sobe de novo um login que o cofre já tem
+  (`jaSubiu`). A versão do cofre andaria, e a marca deixaria de valer justo com o computador desligado.
+- **Sem a marca, não cede:** o computador que saiu do ar sem ela (até uns 3 min depois da última resposta, agente
+  antigo, queda de energia antes de girar) segue com a conta, e o painel avisa uma vez por hora.
+- **Se o agente não consegue renovar** (o provedor falha a menos de 30 min do vencimento, ou diz que o login morreu), o
+  login volta inteiro às sessões e ele só tenta guardar o da mesma conta de novo 1 h depois.
+- **Desfazer:** desligar a chave devolve o login às sessões na busca seguinte. `reveza login devolver` faz na hora e não
+  guarda de novo por 10 min: a desinstalação e o `reveza servico remover` chamam antes de tirar o agente. Se mesmo assim
+  uma versão anterior encontrar o login guardado, ela o repõe da pasta quando o acesso vence. A volta automática de uma
+  atualização repõe a cópia do estado, e a marca que veio nela vira dúvida (`voltarAtualizacao`). O computador que saiu
+  da instalação com a marca de pé não devolve nem gira, porque a conta pode ser de outro; o Entrar de novo resolve, com
+  um login que ninguém mais tem.
+- **Limites:** provado com o Claude Code 2.1.357, no chaveiro e em arquivo; uma versão que guarde a renovação em outro
+  lugar pede nova prova. Entre tirar o token e girá-lo (10 s), quem copiou o login antes ainda o tem: por isso a marca
+  só sobe depois do giro.
+
 ## 7. Nuvem: tabelas (todas com RLS ligado)
 
 | Tabela | Quem lê | Quem escreve |
@@ -799,7 +867,7 @@ semana, saída de conta, uso estranho, relatório por empresa) muda de sentido.
 | `cofre(conta_id, cifrado, nonce, versao, gravado_por, gravado_em)` | só computador | só computador com posse |
 | `cofre_proprio(conta_id, computador_id, cifrado, nonce, versao, expira_em, precisa_login, gravado_em)` (0.28.0) o login próprio de uma conta num computador | ninguém direto; o painel lê sem o cifrado (`painel_logins_proprios`) | só o próprio computador, pela função |
 | `posse(conta_id, computador_id, expira_em)` | membro | só por função (`pegar_posse`, `soltar_posse`) |
-| `atribuicao(computador_id, conta_id, motivo, versao, login_proprio)` (`login_proprio` derivada por gatilho, 0.28.0) | membro | só a função `decidir` |
+| `atribuicao(computador_id, conta_id, motivo, versao, login_proprio, guardado_versao, guardado_em, guardado_ordem)` (`login_proprio` derivada por gatilho, 0.28.0; a marca do login guardado, 0.32.0) | membro | só a função `decidir`; a marca, o próprio computador por `agente_login_guardado` |
 | `uso_janelas(conta_id, tipo, pct, reset_em, lido_em, fonte)` | membro | computador |
 | `uso_tokens(dia, hora, conta_id, computador_id, projeto, pasta, modelo, entrada, saida, cache_escrita, cache_leitura, usd, respostas, agentes)` | membro | computador |
 | `sessoes(id, computador_id, projeto, pasta, inicio, fim, agentes, usd, contas)` | membro | computador |

@@ -85,6 +85,12 @@ The refresh token rotates on every use. Two computers with the same copy burn ea
 - While the account the cloud sent has not gone in (a failed switch), the computer keeps the ownership of the one its
   sessions are using, asking for it every 45 s (0.31.0). Letting an account go only counts once the cloud answers; until
   then it is not treated as held and is let go again on every poll. Every call to the cloud has a 30 s limit.
+- A computer that goes offline can lend its account (0.32.0, `ceder_dormindo`, off by default). With it on, the sessions'
+  login keeps only the access token; the refresh token stays in the account's folder and only the agent rotates it. Once
+  the computer has been idle for 2 minutes and the vault has the newest login, the agent raises a mark in the cloud, and it
+  always lowers that mark, with the cloud confirming, before rotating again or giving the login back. The cloud only passes on the
+  account of a computer offline for over 15 min with the mark up, to one at its limit with no other account.
+  Shutting down normally works like sleeping: a login already in the vault is not uploaded again, so the mark stays valid.
 
 ## 6. Decision (in the cloud)
 
