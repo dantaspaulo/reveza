@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { ARGS_DO_DIFF, FLUXOS, chamadoDireto, conferirAqui, ensaioVale, esperarFluxo, execucaoDoEnsaio, faltouMaquina, lerEnsaio, repositorioDoOrigin, soDocumentacao } from "./ensaio.mjs";
+import { ARGS_DO_DIFF, FLUXOS, chamadoDireto, conferirAqui, ensaioVale, esperarFluxo, execucaoDoEnsaio, faltouMaquina, juntosNaNuvem, lerEnsaio, repositorioDoOrigin, soDocumentacao, testesQueFalharam } from "./ensaio.mjs";
 
 test("documentação e imagens não pedem ensaio; código, testes, scripts e travas pedem", () => {
   assert.equal(soDocumentacao(["README.md", "README.en.md", "docs/ARQUITETURA.md", "docs/imagens/pt/visao.webp"]), true);
@@ -143,6 +143,58 @@ test("faltou máquina no GitHub: só quando nada do trabalho rodou e o GitHub di
   assert.equal(faltouMaquina(undefined, undefined), false);
 });
 
+test("o ensaio roda os mesmos testes da nuvem que o npm test dela, sem deixar nenhum de fora", () => {
+  const daNuvem = [];
+  conferirAqui((nome, cmd, args, pasta) => pasta === "nuvem" && daNuvem.push(...args.filter((a) => a.endsWith(".test.mjs"))));
+  const nuvem = new URL("../nuvem/", import.meta.url);
+  const naPasta = (p) => readdirSync(new URL(`${p}/`, nuvem)).filter((n) => n.endsWith(".test.mjs")).map((n) => `${p}/${n}`);
+  assert.deepEqual([...daNuvem].sort(), [...naPasta("testes"), ...naPasta("funcoes/testes")].sort());
+  assert.ok(daNuvem.length > 50, `${daNuvem.length}`);
+  const doNpm = JSON.parse(readFileSync(new URL("package.json", nuvem), "utf8")).scripts.test;
+  assert.equal(doNpm, "node --test --test-concurrency=1 testes/*.test.mjs && node --experimental-strip-types --no-warnings --test funcoes/testes/*.test.mjs", "mudou o npm test da nuvem: o ensaio (PASSOS_DAQUI) muda junto");
+});
+
+test("os testes da nuvem rodam até quatro ao mesmo tempo, e menos em computador pequeno", () => {
+  const G = 1024 ** 3;
+  assert.equal(juntosNaNuvem(10, 16 * G), 4);
+  assert.equal(juntosNaNuvem(32, 64 * G), 4);
+  assert.equal(juntosNaNuvem(4, 16 * G), 2);
+  assert.equal(juntosNaNuvem(8, 8 * G), 2);
+  assert.equal(juntosNaNuvem(2, 4 * G), 1);
+  assert.equal(juntosNaNuvem(1, 2 * G), 1);
+});
+
+test("a falha sai pelo nome do teste, esteja onde estiver na saída", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "reveza-falhas-"));
+  try {
+    writeFileSync(path.join(dir, "um.test.mjs"), `import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+test("passa", () => {});
+test("pulado", { skip: true }, () => assert.fail());
+test("por fazer", { todo: true }, () => assert.fail());
+describe("grupo", () => { test("quebra #1 no meio", () => assert.equal(1, 2)); test("passa também", () => {}); });
+`);
+    writeFileSync(path.join(dir, "dois.test.mjs"), "process.exit(3);\n");
+    writeFileSync(path.join(dir, "tres.test.mjs"), `import { test } from "node:test";\nfor (let i = 0; i < 300; i++) test("verde " + i, () => {});\n`);
+    for (const saida of ["tap", "spec"]) {
+      // sem a variável do node:test: com ela, mesmo vazia, o de dentro se acha dentro de outro teste e não roda nada
+      const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+      const r = spawnSync(process.execPath, ["--test", `--test-reporter=${saida}`, ...["um", "dois", "tres"].map((n) => path.join(dir, `${n}.test.mjs`))], { encoding: "utf8", env });
+      assert.equal(r.status, 1, `preparo: era para falhar: ${r.stderr}`);
+      const falhas = testesQueFalharam(r.stdout);
+      assert.ok(falhas.some((f) => f.startsWith("quebra #1 no meio")), `${saida}: ${falhas.join(" | ")}`);
+      assert.ok(falhas.some((f) => f.includes("dois.test.mjs")), `${saida}: ${falhas.join(" | ")}`);
+      assert.ok(!falhas.some((f) => /passa|pulado|verde|por fazer/.test(f)), `${saida}: ${falhas.join(" | ")}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.deepEqual(testesQueFalharam("src/a.ts(3,1): error TS2322: Type 'x' is not assignable\nok"), ["src/a.ts(3,1): error TS2322: Type 'x' is not assignable"]);
+  assert.deepEqual(testesQueFalharam("\u001b[31m FAIL \u001b[39m src/x.test.tsx > tela > mostra a conta\n   × mostra a conta 12ms"), ["src/x.test.tsx > tela > mostra a conta", "mostra a conta"]);
+  assert.deepEqual(testesQueFalharam("tudo certo\nnot ok sozinho"), []);
+  assert.deepEqual(testesQueFalharam(undefined), []);
+});
+
 test("sem máquina, só aquele fluxo é pedido de novo; o verde tem de vir, e teste que falhou não se repete", async () => {
   // `fim`: como cada execução termina, na ordem ("verde", "maquina" ou "teste")
   const rodar = async (fim, max) => {
@@ -162,11 +214,14 @@ test("sem máquina, só aquele fluxo é pedido de novo; o verde tem de vir, e te
   assert.deepEqual(await rodar(["maquina", "maquina", "maquina", "verde"], 2), { ok: false, run: 2, pedidos: ["instalar.yml", "instalar.yml"] }, "tem limite");
 });
 
-test("--so-aqui roda as cinco partes daqui, para na primeira que falha e não anota o ensaio", () => {
+test("--so-aqui roda as seis partes daqui, para na primeira que falha e não anota o ensaio", () => {
   const antes = lerEnsaio();
   const feitos = [];
-  conferirAqui((nome, cmd, args, pasta) => feitos.push(`${pasta}: ${cmd} ${args.join(" ")}`));
-  assert.deepEqual(feitos, [".: npm test", "agente: npm test", "nuvem: npm test", "painel: npx tsc -b --noEmit", "painel: npx vitest run"]);
+  conferirAqui((nome, cmd, args, pasta) => feitos.push(`${pasta}: ${cmd} ${args.filter((a) => !/\.test\.mjs$/.test(a)).join(" ")}`));
+  assert.deepEqual(feitos, [
+    ".: npm test", "agente: npm test", `nuvem: node --test --test-concurrency=${juntosNaNuvem()}`,
+    "nuvem: node --experimental-strip-types --no-warnings --test", "painel: npx tsc -b --noEmit", "painel: npx vitest run",
+  ]);
   assert.equal(lerEnsaio(), antes, "conferir aqui não libera a publicação");
   const ate = [];
   const falhaNoAgente = (nome) => {

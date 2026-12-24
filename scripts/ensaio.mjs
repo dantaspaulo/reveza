@@ -20,7 +20,7 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -121,6 +121,39 @@ export function lerEnsaio(raiz = RAIZ) {
   return existsSync(f) ? readFileSync(f, "utf8").trim() : null;
 }
 
+/**
+ * O nome de cada teste que falhou, tirado da saída do node:test (TAP ou a de tela), do vitest e do tsc. A falha costuma
+ * estar no meio de milhares de linhas, longe do fim. Fica de fora o grupo que só repete a falha de um teste de dentro; o
+ * arquivo inteiro só entra quando nenhum teste dele falhou pelo nome (ele nem terminou de rodar).
+ */
+export function testesQueFalharam(saida) {
+  const linhas = String(saida ?? "").replace(/\u001b\[[0-9;]*m/g, "").split(/\r?\n/);
+  const achados = [];
+  const arquivos = [];
+  const ehArquivo = (nome) => /\.test\.[cm]?[jt]sx?$/.test(nome);
+  linhas.forEach((linha, i) => {
+    if (/ # (SKIP|TODO)\b/i.test(linha)) return; // o pulado e o por fazer não contam como falha, nas duas saídas
+    const tap = /^\s*not ok \d+ - (.*)$/.exec(linha);
+    if (tap) {
+      const detalhe = [];
+      for (let j = i + 1; j < linhas.length && !/^\s*\.\.\.\s*$/.test(linhas[j]) && !/^\s*(not )?ok \d+ - /.test(linhas[j]); j++) detalhe.push(linhas[j]);
+      const nome = tap[1].replace(/\\(.)/g, "$1").trim();
+      if (ehArquivo(nome)) return void arquivos.push(nome);
+      if (detalhe.some((l) => /failureType: '?subtestsFailed/.test(l))) return;
+      const onde = /location: '(.*)'/.exec(detalhe.find((l) => /^\s*location:/.test(l)) ?? "")?.[1];
+      return void achados.push(onde ? `${nome} (${onde.replace(/\\\\/g, "\\")})` : nome);
+    }
+    const tela = /^\s*(?:✖|×|FAIL)\s+(.+?)(?:\s+\(?\d+(?:\.\d+)?\s?ms\)?)?$/.exec(linha);
+    if (tela && tela[1] !== "failing tests:") return void (ehArquivo(tela[1]) ? arquivos : achados).push(tela[1].trim());
+    if (/\berror TS\d+:/.test(linha)) achados.push(linha.trim());
+  });
+  for (const a of arquivos) {
+    const base = a.split(/[\\/]/).pop().replace(/\.[cm]?[jt]sx?$/, "");
+    if (!achados.some((x) => x.includes(base))) achados.push(`${a} (o arquivo parou antes do fim)`);
+  }
+  return [...new Set(achados)];
+}
+
 const git = (...a) => execFileSync("git", a, { cwd: RAIZ, encoding: "utf8" }).trim();
 const gh = (...a) => execFileSync("gh", a, { cwd: RAIZ, encoding: "utf8" }).trim();
 // o Node da pessoa; num Mac com o Node 22 do Homebrew ao lado de um mais novo, usa o 22 (o projeto é provado nele)
@@ -141,7 +174,12 @@ function rodarAqui(nome, cmd, args, cwd) {
     } catch {
       console.error("não deu para gravar a saída inteira; segue só o fim dela");
     }
-    console.error(tudo.slice(-3000));
+    const falhas = testesQueFalharam(tudo);
+    if (falhas.length) {
+      console.error(`falharam ${falhas.length}:`);
+      for (const f of falhas.slice(0, 40)) console.error(`  ✗ ${f.slice(0, 300)}`);
+      if (falhas.length > 40) console.error(`  e mais ${falhas.length - 40}, na saída inteira`);
+    } else console.error(tudo.slice(-3000));
     throw new Error(`${nome} falhou aqui: nada foi ao GitHub`);
   }
   console.log("ok");
@@ -149,11 +187,22 @@ function rodarAqui(nome, cmd, args, cwd) {
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Quantos arquivos de teste da nuvem rodam ao mesmo tempo. Cada um sobe um Postgres inteiro na memória (600 a 700 MB), então
+ * o `npm test` de lá é de um em um; em fila, eles sozinhos passavam de 15 minutos. Computador pequeno segue com menos.
+ */
+export function juntosNaNuvem(nucleos = os.cpus().length, memoria = os.totalmem()) {
+  return Math.max(1, Math.min(4, Math.floor(nucleos / 2), Math.floor(memoria / (4 * 1024 ** 3))));
+}
+
+const testesDe = (pasta) => readdirSync(path.join(RAIZ, "nuvem", pasta)).filter((n) => n.endsWith(".test.mjs")).sort().map((n) => `${pasta}/${n}`);
+
 /** Tudo o que dá para rodar neste computador, na ordem: a primeira falha para o resto. */
 const PASSOS_DAQUI = [
   ["testes da raiz", "npm", ["test"], "."],
   ["testes do agente", "npm", ["test"], "agente"],
-  ["testes da nuvem", "npm", ["test"], "nuvem"],
+  ["testes da nuvem", "node", ["--test", `--test-concurrency=${juntosNaNuvem()}`, ...testesDe("testes")], "nuvem"],
+  ["testes das funções da nuvem", "node", ["--experimental-strip-types", "--no-warnings", "--test", ...testesDe("funcoes/testes")], "nuvem"],
   ["painel: tipos", "npx", ["tsc", "-b", "--noEmit"], "painel"],
   ["painel: testes", "npx", ["vitest", "run"], "painel"],
 ];
