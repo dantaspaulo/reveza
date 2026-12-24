@@ -2,6 +2,7 @@
 // (por DNS sobre HTTPS).
 
 import { domainToASCII } from "node:url";
+import { buscar } from "./rede.mjs";
 import { t } from "./texto.mjs";
 
 /**
@@ -57,9 +58,9 @@ export function dominioPedido(opcao, env = {}) {
 export async function dnsPronto(dominio, registro, { fetch: f = globalThis.fetch } = {}) {
   const tipo = registro.tipo === "A" ? "A" : "CNAME";
   try {
-    const r = await f(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(dominio)}&type=${tipo}`, {
+    const r = await buscar(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(dominio)}&type=${tipo}`, {
       headers: { accept: "application/dns-json" },
-    });
+    }, { fetch: f });
     if (!r.ok) return false;
     const d = await r.json();
     const respostas = (d.Answer || []).map((a) => String(a.data).replace(/\.$/, "").toLowerCase());

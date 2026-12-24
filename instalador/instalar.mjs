@@ -59,6 +59,7 @@ import { etapasDoCaminho, manterNuvemPrevisto, numeroDaEtapa } from "./lib/etapa
 import { mostrarPaginaDoToken, PAGINA_TOKEN_SUPABASE, PAGINA_TOKEN_VERCEL } from "./lib/navegador.mjs";
 import { construir, prepararPasta } from "./lib/painel.mjs";
 import { esperarConta } from "./lib/prova.mjs";
+import { buscar } from "./lib/rede.mjs";
 import { esperarAgenteNovo, falavaComNuvem } from "./lib/subiu.mjs";
 import {
   acrescentarPath, ambienteLimpo, criarLancador, existe, gravarConfigLocal, gravarInstalacao, instalarMod, instalarPrograma, lerInstalacao,
@@ -780,11 +781,11 @@ async function doctor(ctx) {
   ctx.cli = path.join(ctx.inst.app, "agente", "dist", "src", "cli.js");
   reveza(ctx, ["doctor", ...(ctx.inst.sombra ? ["--sombra"] : [])], true);
   if (ctx.inst.nuvem?.url) {
-    const r = await fetch(`${ctx.inst.nuvem.url}/auth/v1/health`, { headers: { apikey: ctx.inst.nuvem.anon } }).catch(() => null);
+    const r = await buscar(`${ctx.inst.nuvem.url}/auth/v1/health`, { headers: { apikey: ctx.inst.nuvem.anon } }).catch(() => null);
     r && r.ok ? ok(t("nuvem responde", "cloud answers")) : nao(t("a nuvem não respondeu", "the cloud did not answer"));
   }
   if (ctx.inst.painel?.url) {
-    const r = await fetch(ctx.inst.painel.url, { redirect: "manual" }).catch(() => null);
+    const r = await buscar(ctx.inst.painel.url, { redirect: "manual" }).catch(() => null);
     if (!r) return nao(t("o painel não respondeu", "the panel did not answer"));
     const faltam = ["content-security-policy", "strict-transport-security", "permissions-policy"].filter((h) => !r.headers.get(h));
     r.status < 400 ? ok(t(`painel responde (${r.status})`, `panel answers (${r.status})`)) : nao(t(`painel respondeu ${r.status}`, `panel answered ${r.status}`));
