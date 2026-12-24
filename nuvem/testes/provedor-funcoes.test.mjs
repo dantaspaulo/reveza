@@ -50,6 +50,7 @@ const OS_DOIS = {
   rvz_escolher: "as candidatas e o socorro já vêm do p_provedor; a junção com contas só lê a reserva",
   rvz_fora_da_regra: "por id: o limite da semana e a agenda de uma conta, de qualquer provedor (0.26.0)",
   rvz_sem_login_para: "por id: o login comum de uma conta, de qualquer provedor (0.28.0)",
+  rvz_serve_dormindo: "por id: a conta vem da linha do Claude de quem está fora do ar (rvz_pode_ceder_dormindo, 0.32.0)",
 };
 
 function funcoesMaisNovas() {
