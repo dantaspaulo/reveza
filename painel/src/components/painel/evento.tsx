@@ -64,6 +64,9 @@ export function traduzirMotivo(motivo: string | null | undefined, { t }: Pick<T,
     "a conta está fora da agenda dela": "motivo.regraAgenda",
     "parado: cedeu a conta a um computador no limite": "motivo.cedeu",
     "recebeu a conta de um computador parado": "motivo.recebeu",
+    // 0.32.0: o computador fora do ar que cede a conta com folga
+    "fora do ar: cedeu a conta a um computador no limite": "motivo.cedeuFora",
+    "recebeu a conta de um computador fora do ar": "motivo.recebeuFora",
     limite: "motivo.limite",
     limiar: "motivo.limiar",
     rodizio: "motivo.rodizio",
@@ -164,6 +167,8 @@ export function textoEvento(e: Evento, estado: Pick<Instantaneo, "contas" | "com
       detalhe = traduzirMotivo(d.motivo as string | undefined, i)
       break
     case "aviso":
+      // 0.32.0: este aviso vem sem pct
+      if (d.motivo === "dormindo_sem_guarda") return { titulo: t("evento.dormindoSemGuarda", vars), detalhe: t("evento.dormindoSemGuardaDetalhe") }
       titulo = t("evento.aviso", {
         ...vars,
         pct: fmtPct(typeof d.pct === "number" ? d.pct : Number(d.pct ?? 0), idioma),

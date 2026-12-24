@@ -403,6 +403,38 @@ describe("Troca: usar primeiro a conta que vai renovar (0.22.3)", () => {
   })
 })
 
+describe("Troca: emprestar a conta de um computador fora do ar (0.32.0)", () => {
+  async function desenharTroca(config: Record<string, unknown>[] = []) {
+    const antes = linhas.tabelas.config
+    linhas.tabelas.config = [...antes.filter((c) => c.chave !== "ceder_dormindo"), ...config]
+    try {
+      const lido = await fonte.carregar()
+      const { default: Tela } = await TELAS.troca()
+      return { ...(await desenhar(Tela, fonte, { ...lido, contas: pintarPorWorkspace(lido.contas) })), lido }
+    } finally {
+      linhas.tabelas.config = antes
+    }
+  }
+  const interruptor = (html: string) => html.match(/<button[^>]*id="ceder-dormindo"[^>]*>/)?.[0] ?? ""
+
+  it("sem a opção gravada (nuvem de antes da 0076 ou de fábrica): desligada, com a regra e o que muda ao ligar explicados", async () => {
+    const { html, erros, lido } = await desenharTroca()
+    expect(erros).toEqual([])
+    expect(lido.config.cederDormindo).toBe(false)
+    expect(interruptor(html)).toMatch(/aria-checked="false"/)
+    expect(interruptor(html)).not.toMatch(/\sdisabled=""/)
+    expect(html).toContain("Emprestar a conta de um computador fora do ar")
+    expect(html).toContain("a primeira mensagem pode pedir login por alguns segundos")
+  })
+
+  it("ligada na nuvem: o interruptor marcado", async () => {
+    const { html, erros, lido } = await desenharTroca([{ chave: "ceder_dormindo", valor: true }])
+    expect(erros).toEqual([])
+    expect(lido.config.cederDormindo).toBe(true)
+    expect(interruptor(html)).toMatch(/aria-checked="true"/)
+  })
+})
+
 describe("Computadores: o cartão de atualizações (Verificar, a escolha de como atualizar sozinho e a trava)", () => {
   const vazioDeConfig = () => linhas.tabelas.config.filter((c) => c.chave !== "atualizar_sozinho" && c.chave !== "atualizacao_vez")
   async function desenharComputadores(config: Record<string, unknown>[] = [], computadores?: Record<string, unknown>[]) {

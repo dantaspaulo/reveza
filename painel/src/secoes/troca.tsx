@@ -520,6 +520,19 @@ export default function Troca() {
                     disabled={!pode}
                   />
                 </Field>
+                <Field orientation="horizontal">
+                  <FieldContent>
+                    <FieldLabel htmlFor="ceder-dormindo">{t("troca.ajustes.cederDormindo")}</FieldLabel>
+                    <FieldDescription>{t("troca.ajustes.cederDormindoDica")}</FieldDescription>
+                    <FieldDescription>{t("troca.ajustes.cederDormindoAviso")}</FieldDescription>
+                  </FieldContent>
+                  <Switch
+                    id="ceder-dormindo"
+                    checked={cfg.cederDormindo}
+                    onCheckedChange={(cederDormindo) => mudar({ cederDormindo })}
+                    disabled={!pode}
+                  />
+                </Field>
               </FieldGroup>
             </CardContent>
           </Card>

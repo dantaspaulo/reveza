@@ -718,6 +718,7 @@ export function gerarDemo(agora: Date, semente = 7, versao = versaoDemo()): Dado
     aproveitarHoras: 48,
     prioridadeGatilho: 75,
     atualizacaoObservarMin: 60,
+    cederDormindo: false,
     atualizacaoVez: null,
     atualizacaoEtapa: null,
     // a nuvem e o painel na versão da demonstração, com a atualização completa desligada (o padrão)

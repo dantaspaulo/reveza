@@ -122,6 +122,7 @@ describe("FonteSupabase (partes puras)", () => {
         "aviso",
         "aproveitar_horas",
         "aproveitar_vencer",
+        "ceder_dormindo",
         "criticas",
         "criticas_gatilho",
         "espera_entre_trocas_s",
@@ -149,6 +150,7 @@ describe("FonteSupabase (partes puras)", () => {
       aproveitarVencer: false,
       aproveitarHoras: 48,
       prioridadeGatilho: 75,
+      cederDormindo: false,
     })
   })
 

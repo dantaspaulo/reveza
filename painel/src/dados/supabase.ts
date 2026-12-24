@@ -98,6 +98,7 @@ export const CONFIG_PADRAO: ConfigTroca = {
   aproveitarHoras: 48,
   prioridadeGatilho: 75,
   atualizacaoObservarMin: 60,
+  cederDormindo: false,
   atualizacaoVez: null,
   atualizacaoEtapa: null,
   nuvem: null,
@@ -203,6 +204,7 @@ export const CHAVES_CONFIG: Record<CampoGravavel, string> = {
   aproveitarHoras: "aproveitar_horas",
   prioridadeGatilho: "prioridade_gatilho",
   atualizacaoObservarMin: "atualizacao_observar_min",
+  cederDormindo: "ceder_dormindo",
 }
 
 const CAMPOS_CONTA: Record<keyof CamposConta, string> = {

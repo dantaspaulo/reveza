@@ -244,6 +244,11 @@ export interface ConfigTroca {
    * (0 desliga; 15 a 1440; 60 de fábrica).
    */
   atualizacaoObservarMin: number
+  /**
+   * 0.32.0 (0076): o computador fora do ar cede a conta com folga a quem está no limite e sem outra livre. Ligada, o
+   * agente guarda o login da conta em uso fora do alcance das sessões. Desligada de fábrica.
+   */
+  cederDormindo: boolean
   /** Só leitura: de quem é a vez de atualizar sozinho agora (config `atualizacao_vez`, um computador por vez). */
   atualizacaoVez?: VezAtualizacao | null
   /** Só leitura: a etapa da versão nova (config `atualizacao_etapa`, 0.24.0): o primeiro computador e o tempo dele nela. */

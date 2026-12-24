@@ -33,6 +33,31 @@ describe("traduzirMotivo", () => {
       expect(traduzirMotivo(m, { t: tr(en) })).not.toBe(m)
     }
   })
+  it("os motivos do computador fora do ar que cede (0.32.0) têm texto nos dois idiomas", async () => {
+    const { en, pt } = await import("@/i18n/dicionario")
+    const { traduzir } = await import("@/i18n/traduzir")
+    const tr = (dic: unknown) => ((k: string, v?: Record<string, string | number>) => traduzir(dic, {}, k, v)) as never
+    for (const m of ["fora do ar: cedeu a conta a um computador no limite", "recebeu a conta de um computador fora do ar"]) {
+      expect(traduzirMotivo(m, { t: tr(pt) })).toBe(m)
+      expect(traduzirMotivo(m, { t: tr(en) })).not.toMatch(/^motivo\./)
+      expect(traduzirMotivo(m, { t: tr(en) })).not.toBe(m)
+    }
+  })
+  it("a conta que não foi cedida por o login não estar guardado (0.32.0): diz o computador, e não um uso de 0%", async () => {
+    const { en, pt } = await import("@/i18n/dicionario")
+    const { traduzir } = await import("@/i18n/traduzir")
+    const e = {
+      id: 1, tipo: "aviso", em: "2026-12-24T03:00:00.000Z", texto: "O computador AIR está fora do ar com uma conta que tem folga",
+      dados: { motivo: "dormindo_sem_guarda", computador: "pc-1", conta_parada: "c-1" },
+    }
+    const estado = { contas: [], computadores: [{ id: "pc-1", nome: "AIR" }] }
+    for (const [dic, idioma] of [[pt, "pt-BR"], [en, "en"]] as const) {
+      const t = ((k: string, v?: Record<string, string | number>) => traduzir(dic, {}, k, v)) as never
+      const r = textoEvento(e as never, estado as never, { t, tx: t, idioma } as never)
+      expect(r.titulo).toContain("AIR")
+      expect(`${r.titulo} ${r.detalhe}`).not.toMatch(/%|evento\.|\{/)
+    }
+  })
   it("os motivos da regra da conta em uso (0.26.0) têm texto nos dois idiomas, na decisão e na sombra", async () => {
     const { en, pt } = await import("@/i18n/dicionario")
     const { traduzir } = await import("@/i18n/traduzir")

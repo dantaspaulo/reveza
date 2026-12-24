@@ -101,6 +101,11 @@ export default secao({
         retomar: "Retomar sozinho sessões de terminal",
         retomarDica:
           "Quando uma sessão sem tela parar no limite, o computador a roda de novo na conta nova, em até 2 horas. Ela continua com a configuração padrão do assistente neste computador, não com as opções com que foi aberta.",
+        cederDormindo: "Emprestar a conta de um computador fora do ar",
+        cederDormindoDica:
+          "Quando um computador dorme, desliga ou fica sem rede por mais de 15 minutos, sem conversa na última hora, a conta com folga dele vai para um computador que chegou ao limite e não tem outra livre. Quando ele voltar, a nuvem manda outra conta para ele. Desligado, a conta espera por ele.",
+        cederDormindoAviso:
+          "Ligado, quem renova o login é o Reveza, e não as sessões. Ao acordar o computador, a primeira mensagem pode pedir login por alguns segundos: mande de novo. Se o Reveza parar num computador, ou a nuvem ficar horas sem responder, as sessões dele pedem login quando o acesso vencer: entre com /login.",
         segundos: "{n} s",
       },
       custo:
@@ -210,6 +215,11 @@ export default secao({
         retomar: "Resume terminal sessions on their own",
         retomarDica:
           "When a headless session stops at the limit, the computer runs it again on the new account, within 2 hours. It continues with the assistant's default settings on this computer, not with the options it was started with.",
+        cederDormindo: "Lend the account of a computer that is offline",
+        cederDormindoDica:
+          "When a computer sleeps, shuts down or loses its connection for more than 15 minutes, with no conversation in the last hour, its account with room goes to a computer that hit the limit and has no other free one. When it comes back, the cloud sends it another account. Off, the account waits for it.",
+        cederDormindoAviso:
+          "On, Reveza renews the login instead of the sessions. When the computer wakes up, the first message may ask you to sign in for a few seconds: send it again. If Reveza stops on a computer, or the cloud does not answer for hours, its sessions ask you to sign in once their access expires: use /login.",
         segundos: "{n} s",
       },
       custo:
