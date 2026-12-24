@@ -33,7 +33,7 @@ export default secao({
         troca_falhou: "O computador tentou trocar de conta e não conseguiu: segue na conta de antes. No máximo um aviso por computador por hora. Avisa também quando uma troca que você pediu não aconteceu.",
         folga_acabando: "Só uma conta (ou nenhuma) ainda tem folga: diz qual libera primeiro e quando. Chega antes de faltar conta, no máximo a cada 6 horas.",
         uso_estranho: "O uso de uma conta subiu 10 pontos ou mais numa hora sem nenhuma resposta pelo Reveza: pode ser uso fora dele (site, aplicativo, outro computador). No máximo um aviso por conta por dia.",
-        resumo_semana: "Às segundas: custo da semana comparado com a anterior, trocas, os projetos que mais custaram e os avisos da semana.",
+        resumo_semana: "Uma vez por semana, à meia-noite de domingo para segunda no horário universal (em Brasília, domingo às 21h): custo da semana comparado com a anterior, trocas, os projetos que mais custaram e os avisos da semana.",
       },
       vazio: {
         titulo: "Nenhum alerta ainda",
@@ -116,7 +116,7 @@ export default secao({
         troca_falhou: "The computer tried to switch accounts and couldn't: it stays on the previous one. At most one alert per computer per hour. Also tells you when a switch you asked for didn't happen.",
         folga_acabando: "Only one account (or none) still has room: says which one frees up first and when. Arrives before you run out, at most every 6 hours.",
         uso_estranho: "An account's usage went up 10 points or more in an hour with no reply through Reveza: it may be use outside it (website, app, another computer). At most one alert per account per day.",
-        resumo_semana: "On Mondays: the week's cost compared with the one before, switches, the projects that cost the most and the week's alerts.",
+        resumo_semana: "Once a week, at midnight UTC between Sunday and Monday: the week's cost compared with the one before, switches, the projects that cost the most and the week's alerts.",
       },
       vazio: {
         titulo: "No alerts yet",

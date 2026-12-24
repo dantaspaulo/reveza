@@ -13,7 +13,7 @@
 // NÃO roda "playwright install".
 
 /* global document, window, getComputedStyle */
-import { existsSync } from "node:fs"
+import { existsSync, readdirSync } from "node:fs"
 import { mkdir, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
@@ -367,16 +367,21 @@ const ALVOS = [
 ].filter((a) => !process.env.ALVO || process.env.ALVO.split(",").includes(a.nome))
 const TEMAS = ["claro", "escuro"].filter((t) => !process.env.TEMA || t === process.env.TEMA)
 
+/** O da variável CHROME ou o Chromium do Playwright mais novo que estiver instalado (o número da pasta muda a cada versão). */
 function executavel() {
   if (process.env.CHROME) return process.env.CHROME
-  const candidatos = [
-    join(
-      homedir(),
-      "Library/Caches/ms-playwright/chromium-1243/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
-    ),
-    join(homedir(), ".cache/ms-playwright/chromium-1243/chrome-linux/chrome"),
+  const deTeste = "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+  const lugares = [
+    [join(homedir(), "Library/Caches/ms-playwright"), [`chrome-mac-arm64/${deTeste}`, `chrome-mac-x64/${deTeste}`]],
+    [join(homedir(), ".cache/ms-playwright"), ["chrome-linux64/chrome", "chrome-linux/chrome"]],
   ]
-  return candidatos.find((c) => existsSync(c))
+  for (const [pasta, dentro] of lugares) {
+    const versoes = existsSync(pasta) ? readdirSync(pasta).filter((n) => /^chromium-\d+$/.test(n)) : []
+    versoes.sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))
+    const achado = versoes.flatMap((v) => dentro.map((d) => join(pasta, v, d))).find((c) => existsSync(c))
+    if (achado) return achado
+  }
+  return undefined
 }
 
 async function subirServidor() {
