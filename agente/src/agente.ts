@@ -21,6 +21,7 @@ import { CICLO_S, COMANDO_VALIDO_S, FATOR_LEITURA_SOMBRA, FILA_VALIDA_OPENBOT_S,
 import { expiraEm, hashToken, temRenovacao } from "./credenciais/blob.js";
 import { PRINCIPAL } from "./credenciais/tipos.js";
 import { CredenciaisSombra } from "./credenciais/sombra.js";
+import { CredenciaisGuardadas, GuardaDoLogin } from "./guardado.js";
 import type { Credenciais } from "./credenciais/tipos.js";
 import { agendarRodizio, aplicarVistaDoProvedor, candidata, decidir, esgotada, gatilhoDeTroca, horasDoAproveitar, pctEfetivo, sorteioReal, vistaDoProvedor } from "./decisao.js";
 import { folgaAbaixo, GATILHO_CRITICAS_PADRAO, gatilhoValido, lembrarCritica, marcarCritica, sessaoCritica, sessaoValida, situacaoCriticas } from "./criticas.js";
@@ -231,6 +232,8 @@ export class Agente {
   /** Os logins do agy pelo painel (v4, logins-agy.ts): um por vez, com a foto/restauração do token ativo. */
   loginsAgy: LoginsAgy;
   posse: PosseCofre | null = null;
+  /** O login guardado com o agente (0.32.0, guardado.ts); null só no modo sombra. */
+  loginGuardado: GuardaDoLogin | null = null;
   /** A posse das contas do agy (v3): a mesma PosseCofre, sobre o Trocador e as credenciais dele. */
   posseAgy: PosseCofre | null = null;
   cred: Credenciais;
@@ -368,12 +371,15 @@ export class Agente {
     // provedor: os dois (a cópia do estado guarda todas as contas)
     this.contasDaCopia = Object.keys(this.estado.contas).sort().join(",");
     this.copiaEm = d.relogio.agora();
-    this.cred = d.sombra ? new CredenciaisSombra(d.cred, d.log) : d.cred;
+    // com o login guardado (0.32.0), quem lê a principal daqui recebe o login inteiro; sem ele, tudo passa direto
+    this.cred = d.sombra ? new CredenciaisSombra(d.cred, d.log) : new CredenciaisGuardadas(d.cred, () => this.estado);
+    // o estado pode ter voltado de uma cópia: não se sabe se a marca que ele lembra ainda é a da nuvem, e ela confirma
+    if (this.estado.guardado && (this.recuperacao || d.nuvem)) this.estado.guardado.marca = "talvez";
     this.cj = new ClaudeJson(d.relogio, d.sombra, d.log);
     this.trocador = new Trocador(this.estado, this.cred, d.api, d.cli, this.cj, d.c, d.relogio, d.log, {
       // o login próprio (0.28.0) é só deste computador: renova sem posse; caído, não (a cópia pode ser de origem incerta,
       // e renovar uma cópia do login comum derrubaria o computador que o usa)
-      podeRenovar: (id) => !d.sombra && (!d.nuvem || !!this.posse?.temPosse(id)
+      podeRenovar: (id) => !d.sombra && (this.loginGuardado?.livre(id) ?? true) && (!d.nuvem || !!this.posse?.temPosse(id)
         || (this.estado.contas[id]?.proprio === true && !this.estado.contas[id]?.precisaLogin)),
       aoConectar: (id) => this.fundo(this.registrarNaNuvem(id)),
       aoEvento: (tipo, texto, dados) => {
@@ -494,6 +500,19 @@ export class Agente {
         this.usoDaNuvem = uso;
         this.trocador.deFora = (contaId) => uso.de(contaId);
       }
+    }
+    if (!d.sombra) {
+      this.loginGuardado = new GuardaDoLogin({
+        estado: () => this.estado,
+        bruta: d.cred,
+        trocador: this.trocador,
+        posse: this.posse,
+        nuvem: d.nuvem ?? null,
+        relogio: d.relogio,
+        log: d.log,
+        salvar: () => this.salvar(),
+        semResposta: () => this.contador.semResposta(),
+      });
     }
   }
 
@@ -803,6 +822,8 @@ export class Agente {
       });
       for (const id of pendentes) await this.lerUsoConta(id);
       if (!this.comNuvem || this.d.sombra) await this.agir();
+      // este computador saiu da instalação com um login guardado: as sessões voltam a ter o login inteiro
+      if (!this.d.nuvem && this.estado.guardado) await this.loginGuardado?.passo(false);
       // o ciclo do agy roda sempre (a decisão dele é da nuvem quando ela atribui, local no resto — agirAgy):
       // um erro nele nunca derruba o ciclo do Claude
       await this.cicloAgy().catch((e) => this.d.log.erro(`ciclo do agy: ${(e as Error).message}`));
@@ -1549,6 +1570,8 @@ export class Agente {
       let falha: { erro: unknown } | null = null;
       const noFim = (erro: unknown) => void (falha ??= { erro });
       if (r.atribuicao) await this.aplicarAtribuicao(r.atribuicao).catch(noFim);
+      // o login guardado (0.32.0), com a conta em uso já certa; desligado e sem nada guardado, não faz nada
+      await this.loginGuardado?.passo(true);
       if (r.atribuicao_agy && !this.loginsAgy.emAndamento()) await this.aplicarAtribuicaoAgy(r.atribuicao_agy).catch(noFim);
       if (this.trilhas) {
         // a principal já está certa: a falha de uma trilha não segura o resto da busca
@@ -1571,6 +1594,8 @@ export class Agente {
       if (this.online !== false || this.ultimaFalhaNuvem !== msg) this.d.log.erro(`nuvem: ${msg}; mantenho a conta atual e tento de novo`);
       this.online = e instanceof ErroNuvem && !e.semRede ? true : false;
       this.ultimaFalhaNuvem = msg;
+      // sem a nuvem, o login guardado ainda se renova, se a marca dele estiver baixa
+      await this.loginGuardado?.passo(false);
     } finally {
       this.emBusca = false;
     }
@@ -1757,6 +1782,9 @@ export class Agente {
     else k.aproveitarHoras = horasDoAproveitar(cfg.aproveitar_horas) ?? k.aproveitarHoras;
     // prioridade por projeto (0.22.4): ausente (nuvem antes da 0052) ou gravado por fora: o de fábrica
     k.prioridadeGatilho = gatilhoPrioridade(cfg.prioridade_gatilho);
+    // ceder a conta com o computador fora do ar (0.32.0): só o verdadeiro liga
+    if (cfg.ceder_dormindo === true) k.cederDormindo = true;
+    else delete k.cederDormindo;
   }
 
   /** A espera dos projetos de prioridade baixa agora; null sem nenhum projeto baixa neste computador. */
@@ -1985,6 +2013,7 @@ export class Agente {
     const trabalho = (async () => {
       if (!this.posse || this.d.sombra || this.online === false) return;
       for (const [id] of [...this.posse.posses]) {
+        if (id === this.estado.ativa && this.loginGuardado?.jaSubiu(id)) continue;
         // a conta de uma trilha (0.18.0) segue com as sessões da empresa: a posse fica e vence sozinha, como a da principal
         if (id === this.estado.ativa || this.trocador.trilhaDe(id)) await this.posse.devolver(id).catch(() => false);
         else await this.posse.largar(id);
@@ -2022,6 +2051,8 @@ export class Agente {
     if (c.proprio) return;
     // A nuvem só dá posse de uso da conta que ela atribuiu a este computador; se atribuiu outra, a troca vem já.
     if (this.estado.nuvem.atribuicaoConta && this.estado.nuvem.atribuicaoConta !== c.contaId) return;
+    // cedida enquanto este computador estava fora do ar (0.32.0): a posse não vem, e a nuvem manda outra conta
+    if (!this.estado.nuvem.atribuicaoConta && this.loginGuardado?.livre(ativa) === false) return;
     const r = await this.posse!.pegar(ativa, "uso");
     if (r.ok) {
       this.posse!.naMao(ativa, "uso");
@@ -3418,6 +3449,7 @@ export class Agente {
     }
     if (!id) return;
     this.salvar();
+    await this.loginGuardado?.entrou(id).catch((e) => this.d.log.erro(`login guardado: ${(e as Error).message}`));
     await this.registrarNaNuvem(id);
     await this.lerUsoConta(id, true);
     this.salvar();
@@ -3755,6 +3787,14 @@ export class Agente {
           this.salvar();
         }
         return { status: 200, corpo: { ok: true, ligada: k.aproveitarVencer === true, horas: horasDoAproveitar(k.aproveitarHoras) ?? 48 } };
+      },
+      devolverLogin: async (corpo: Record<string, unknown>): Promise<Resposta> => {
+        const s = typeof corpo.segundos === "number" && Number.isFinite(corpo.segundos) ? Math.min(3600, Math.max(60, Math.round(corpo.segundos))) : 600;
+        const como = (await this.loginGuardado?.devolver(s)) ?? "nada";
+        if (como === "segue") {
+          return { status: 409, corpo: { ok: false, erro: "o login da conta em uso segue guardado: a nuvem não confirmou que a conta ainda é deste computador" } };
+        }
+        return { status: 200, corpo: { ok: true, como } };
       },
       estado: () => this.publico(),
       trilha: async (corpo: Record<string, unknown>): Promise<Resposta> => {

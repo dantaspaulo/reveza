@@ -6,6 +6,7 @@ import { gravarJson, lerJson, clonar } from "./util/arquivos.js";
 import type { Janela, Perfil } from "./anthropic.js";
 import { PROVEDOR_PADRAO, type Provedor } from "./credenciais/blob.js";
 import type { EmpresaSeparada, RegraEmpresa } from "./nuvem/tipos.js";
+import type { LoginGuardado } from "./guardado.js";
 
 export type Fonte = "sessao" | "api" | null;
 
@@ -123,6 +124,11 @@ export interface ConfigLocal {
    * de projeto baixa esperam. Os projetos e a prioridade deles vêm da nuvem; sem nuvem, não há projetos.
    */
   prioridadeGatilho: number;
+  /**
+   * O computador fora do ar cede a conta com folga (0.32.0, guardado.ts): o token de renovação da conta em uso fica com o
+   * agente, fora do alcance das sessões. Só com a nuvem mandando ligado; ausente, desligada (a de fábrica).
+   */
+  cederDormindo?: boolean;
 }
 
 export interface PontoHistorico {
@@ -207,6 +213,8 @@ export interface EstadoLocal {
   sessoesTrilha?: Record<string, { empresa: string; em: number }>;
   /** As últimas regras lidas da nuvem: depois de religar valem até ela responder, para a sessão não abrir em outra conta. */
   regrasEmpresas?: { empresas: EmpresaSeparada[]; regras: RegraEmpresa[] };
+  /** O login da conta em uso cujo token de renovação está só com o agente (0.32.0, guardado.ts). Ausente: nenhum. */
+  guardado?: LoginGuardado;
 }
 
 export interface TrilhaLocal {

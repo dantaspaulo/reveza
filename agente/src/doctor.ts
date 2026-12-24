@@ -393,19 +393,23 @@ export async function doctor(d: DepsDoctor): Promise<Conferencia[]> {
       const recusado = falta > 0 && (perfil.status === 401 || perfil.status === 403);
       // vencido e sem renovação: o assistente não consegue usá-lo de jeito nenhum
       const morto = falta <= 0 && !o.refreshToken;
+      // com o login guardado (0.32.0), quem renova é o agente, e não as sessões
+      const guardado = !!estado.guardado && estado.guardado.conta === estado.ativa;
       add(
         "credenciais",
         t("Credencial em uso", "Credential in use"),
         morto ? "falha" : falta > 0 && !recusado ? "ok" : "aviso",
         t(
-          `${quem}; token ${falta > 0 ? `vence em ${Math.round(falta / 60)} min` : morto ? "vencido e sem conserto pelas sessões" : "vencido (as sessões renovam na próxima chamada)"}`,
-          `${quem}; token ${falta > 0 ? `expires in ${Math.round(falta / 60)} min` : morto ? "expired and the sessions cannot fix it" : "expired (the sessions renew it on the next call)"}`,
+          `${quem}; token ${falta > 0 ? `vence em ${Math.round(falta / 60)} min` : morto ? "vencido e sem conserto pelas sessões" : guardado ? "vencido (o agente guarda este login e o renova quando a nuvem confirmar a conta)" : "vencido (as sessões renovam na próxima chamada)"}`,
+          `${quem}; token ${falta > 0 ? `expires in ${Math.round(falta / 60)} min` : morto ? "expired and the sessions cannot fix it" : guardado ? "expired (the agent holds this login and renews it once the cloud confirms the account)" : "expired (the sessions renew it on the next call)"}`,
         ),
         morto
           ? credencialConserto
           : recusado
             ? { fazer: t("o login em uso foi recusado: entre de novo nessa conta pelo painel (Contas, Entrar de novo)", "the login in use was refused: sign in again to that account from the panel (Accounts, Sign in again)") }
-            : { fazer: t("nada a fazer agora: a próxima chamada das sessões renova o login", "nothing to do right now: the sessions' next call renews the login") },
+            : guardado
+              ? { fazer: t("confira se este computador está falando com a nuvem: o agente renova o login na busca seguinte", "check that this computer is talking to the cloud: the agent renews the login on its next poll") }
+              : { fazer: t("nada a fazer agora: a próxima chamada das sessões renova o login", "nothing to do right now: the sessions' next call renews the login") },
       );
     }
   } catch (e) {

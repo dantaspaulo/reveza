@@ -144,6 +144,7 @@ describe("uso da nuvem na visão pública", () => {
     await preparar();
     const { b } = await contas();
     m.agente.publico(); // a primeira visão pública cria a lista vazia das trilhas no estado (já era assim)
+    await m.agente.esperar(); // o registro da conta na nuvem roda em segundo plano e também muda o estado
     const antes = JSON.stringify(m.agente.estado);
     const decisaoAntes = JSON.stringify(m.agente.trocador.publico().proxima);
     banco.usoContas = [daNuvem(CB, 5)];

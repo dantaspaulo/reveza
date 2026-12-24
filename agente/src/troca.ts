@@ -219,6 +219,14 @@ export class Trocador {
   private temRenovP(blob: Blob | null | undefined): boolean {
     return temRenovacaoDe(blob, this.provedor);
   }
+  /**
+   * O login que estava na principal, para a pasta da conta dele. Um só com o acesso (o que as sessões têm com o login
+   * guardado, 0.32.0) não apaga o token de renovação de lá.
+   */
+  private paraPasta(guardada: Blob | null, vinda: Blob | null): Blob {
+    const soAcesso = this.provedor === "claude" && !this.temRenovP(vinda) && this.temRenovP(guardada);
+    return this.comLoginP(guardada, this.soLoginP(soAcesso ? guardada : vinda));
+  }
 
   /** A pasta-mãe das contas deste provedor: as do Claude em `contas`, as do agy em `contas-agy` (separadas). */
   private pastaBase(): string {
@@ -546,7 +554,7 @@ export class Trocador {
       if (anterior && this.ultimaPrincipal && this.ultimaPrincipal[0] === anterior && this.estado.contas[anterior]) {
         // A principal tinha o token mais novo da conta que saiu; sem isto ele se perderia.
         const pasta = this.estado.contas[anterior]!.pasta;
-        await this.cred.gravar(pasta, this.comLoginP(await this.cred.ler(pasta), this.soLoginP(this.ultimaPrincipal[1])));
+        await this.cred.gravar(pasta, this.paraPasta(await this.cred.ler(pasta), this.ultimaPrincipal[1]));
       }
       if (anterior) {
         this.evento("info", `A conta em uso mudou por fora do agente: agora é ${this.estado.contas[id]!.email}.`, {
@@ -638,7 +646,7 @@ export class Trocador {
       }
       if (atual && de && contas[de]) {
         const guardada = await this.cred.ler(contas[de]!.pasta);
-        await this.cred.gravar(contas[de]!.pasta, this.comLoginP(guardada, this.soLoginP(atual)));
+        await this.cred.gravar(contas[de]!.pasta, this.paraPasta(guardada, atual));
         await this.copiarParaConta(contas[de]!);
       }
       const nova = this.comLoginP(atual, this.soLoginP(blobAlvo));
@@ -780,7 +788,7 @@ export class Trocador {
     const guardada = await this.cred.ler(pasta);
     const visto = this.ultimaPrincipal[1];
     if (this.hashP(visto) === this.hashP(guardada) || this.expiraP(visto) <= this.expiraP(guardada)) return;
-    await this.cred.gravar(pasta, this.comLoginP(guardada, this.soLoginP(visto)));
+    await this.cred.gravar(pasta, this.paraPasta(guardada, visto));
   }
 
   /** Cópia do login que sai daqui sem ter dono no Reveza: nada se perde, mesmo login morto. */
@@ -806,7 +814,7 @@ export class Trocador {
         if (id === destino || this.ativaAtual !== destino) return;
         if (id && id === de && tentativa <= 3) {
           const pastaDe = this.estado.contas[de]!.pasta;
-          await this.cred.gravar(pastaDe, this.comLoginP(await this.cred.ler(pastaDe), this.soLoginP(blob)));
+          await this.cred.gravar(pastaDe, this.paraPasta(await this.cred.ler(pastaDe), blob));
           const alvo = await this.cred.ler(this.estado.contas[destino]!.pasta);
           await this.cred.gravar(PRINCIPAL, this.comLoginP(blob, this.soLoginP(alvo)));
           this.ultimaPrincipal = [destino, this.comLoginP(blob, this.soLoginP(alvo))];
@@ -972,6 +980,31 @@ export class Trocador {
 
   renovarSeguro(id: string): Promise<ResultadoRenovar> {
     return this.travaConta(id).com(() => this.renovarDentro(id));
+  }
+
+  /**
+   * O login guardado da conta em uso (0.32.0, guardado.ts): o token de renovação está só na pasta dela, e quem o gira é o
+   * agente. O assistente só renova o que venceu, então a validade da pasta vai para o passado antes; sem renovar, volta.
+   */
+  renovarGuardado(id: string): Promise<ResultadoRenovar> {
+    return this.travaConta(id).com(async () => {
+      const c = this.estado.contas[id];
+      const antes = c ? await this.cred.ler(c.pasta) : null;
+      if (!c || !antes || !this.temRenovP(antes)) return false;
+      const comValidade = (b: Blob, ms: number | undefined): Blob => ({ ...b, claudeAiOauth: { ...this.oauthP(b), expiresAt: ms } });
+      await this.cred.gravar(c.pasta, comValidade(antes, this.relogio.agoraMs() - 1000));
+      const r = await this.renovarDentro(id, true);
+      if (r !== true) {
+        const ficou = await this.cred.ler(c.pasta);
+        if (ficou && this.hashP(ficou) === this.hashP(antes)) await this.cred.gravar(c.pasta, comValidade(ficou, this.oauthP(antes).expiresAt));
+      }
+      return r;
+    });
+  }
+
+  /** A API recusou o login desta conta na última leitura (401: não vale mais, mesmo dentro da validade). */
+  acessoRecusado(id: string): boolean {
+    return this.leituraAnotada[id] === 401;
   }
 
   /**

@@ -377,6 +377,11 @@ export class NuvemRpc implements Nuvem {
     return { ok: r.ok === true, erro: texto(r.erro) };
   }
 
+  async loginGuardado(contaId: string, versao: number, guardado: boolean, ordem: number) {
+    const r = await this.chamar("agente_login_guardado", { p_conta: contaId, p_versao: versao, p_guardado: guardado, p_ordem: ordem });
+    return { ok: r.ok === true, versao: numero(r.versao), ordem: numero(r.ordem), erro: texto(r.erro) };
+  }
+
   async ligacaoPublicar(embrulho: Buffer, sal: Buffer) {
     const r = await this.chamar("agente_ligacao_publicar", { p_embrulho: paraB64(embrulho), p_sal: paraB64(sal) });
     return { ok: r.ok === true, expira_em: texto(r.expira_em) };

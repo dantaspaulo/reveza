@@ -20,6 +20,7 @@ import { doctor, textoDoctor, type Conferencia, type DepsDoctor } from "./doctor
 import { treinar } from "./treino.js";
 import { avisoDaVersaoDaBarra, desligarBarra, estadoDaBarra, FONTE_DA_BARRA, ligarBarra, type OpcoesBarra } from "./barra.js";
 import { CredenciaisSombra } from "./credenciais/sombra.js";
+import { CredenciaisGuardadas } from "./guardado.js";
 import { ambienteDoUsuario, consertar, instalarMod, pastaDoPrograma, resumoConserto } from "./conserto.js";
 import { GithubOficial } from "./atualizar.js";
 import { abrirTokens, avisoCompleta, cifrarTokens, conferirTokens, refDaNuvem, tokenValido, type Tokens } from "./completa.js";
@@ -191,6 +192,8 @@ Uso: reveza <comando> [opções]
                                   e abre de novo só se ainda não começou a trabalhar; desligado de fábrica)
   assistente liberar              devolve ao assistente de código a atualização automática que o agente desligou
                                   (escolha "só pelo painel"); a desinstalação usa, com o agente parado
+  login devolver                  devolve às sessões o login que o agente guarda (só com "ceder a conta com o computador
+                                  fora do ar" ligado); a desinstalação usa, com o agente rodando
   importar --de <pasta>           copia contas, credenciais e histórico de outro gestor (nada é apagado)
   agy importar --de <pasta>       cada arquivo da pasta é o token salvo de uma conta do agy: ela entra no rodízio dele
   cofre iniciar                   cria a chave do cofre no primeiro computador
@@ -237,6 +240,8 @@ Usage: reveza <command> [options]
                                   closes and reopens only if it has not started working yet; off by default)
   assistente liberar              gives the coding assistant back the auto-update the agent turned off
                                   ("only from the panel" choice); the uninstall uses it, with the agent stopped
+  login devolver                  gives the sessions back the login the agent is holding (only with "lend the account
+                                  while the computer is offline" on); the uninstall uses it, with the agent running
   importar --de <pasta>           copies accounts, credentials and history from another manager (nothing is erased)
   agy importar --from <folder>    each file in the folder is one agy account's saved token: it joins the agy rotation
   cofre iniciar                   creates the vault key on the first computer
@@ -919,7 +924,8 @@ async function cmdDoctor(amb: Ambiente, a: Args): Promise<number> {
   };
   const deps: DepsDoctor = {
     c: amb.c,
-    cred: p.cred,
+    // com o login guardado pelo agente (0.32.0), a principal não tem o token de renovação: a conferência vê o login inteiro
+    cred: new CredenciaisGuardadas(p.cred, () => carregarEstado(amb.c.estado)),
     guarda: p.guarda,
     cli: p.cli,
     api: p.api,
@@ -1113,6 +1119,41 @@ function opcoesServico(amb: Ambiente, a: Args): servico.OpcoesServico {
 }
 
 /**
+ * reveza login devolver: as sessões voltam a ter o login inteiro, e o agente não o guarda de novo por 10 minutos (0.32.0).
+ * Quem usa: a desinstalação e a volta para uma versão que não conhece o login guardado.
+ */
+async function cmdLogin(amb: Ambiente, a: Args): Promise<number> {
+  if (a.pos[1] !== "devolver") {
+    amb.erro(t("uso: reveza login devolver", "usage: reveza login devolver"));
+    return 2;
+  }
+  return devolverLogin(amb, a);
+}
+
+async function devolverLogin(amb: Ambiente, a: Args): Promise<number> {
+  const r = await pedirPonte(portaDe(amb, a), "POST", "/api/login/devolver", { segundos: 600 }, chaveDaPonte(amb.c.ponteChave, false), 60_000);
+  const c = (r?.corpo ?? {}) as { ok?: boolean; como?: string; erro?: string };
+  if (!c.ok && carregarEstado(amb.c.estado).guardado) {
+    amb.erro(
+      r
+        ? (c.erro ?? t("o agente recusou", "the agent refused"))
+        : t("o agente não está rodando, e o login da conta em uso está guardado com ele: ligue-o (reveza servico instalar) e tente de novo",
+            "the agent is not running, and it is holding the login of the account in use: start it (reveza servico instalar) and try again"),
+    );
+    return 1;
+  }
+  amb.saida(
+    c.como === "inteiro"
+      ? t("o login da conta em uso voltou inteiro às sessões", "the sessions have the full login of the account in use again")
+      : c.como === "outro"
+      ? t("o assistente de código está sem o login que o agente pôs nele, e ficou como estava: se ele pedir login, entre com /login",
+          "the coding assistant does not have the login the agent put there, and was left as is: if it asks you to sign in, use /login")
+      : t("nada a devolver: o login da conta em uso já está inteiro com as sessões", "nothing to give back: the sessions already have the full login of the account in use"),
+  );
+  return 0;
+}
+
+/**
  * reveza assistente liberar: tira o DISABLE_AUTOUPDATER que o agente escreveu no settings.json (escolha "só pelo
  * painel"), para o assistente voltar a se atualizar sozinho depois que o Reveza sai. Valor que a pessoa escreveu fica.
  * Com o agente rodando, ele escreveria de novo na busca seguinte: a desinstalação chama depois de parar o serviço.
@@ -1141,6 +1182,11 @@ async function cmdServico(amb: Ambiente, a: Args): Promise<number> {
   const o = opcoesServico(amb, a);
   if (acao === "instalar") amb.saida(await servico.instalar(o));
   else if (acao === "remover") {
+    // o login que o agente guarda (0.32.0) volta às sessões antes: sem ele, ninguém mais o renovaria. Não conseguir não
+    // impede de tirar o serviço (o motivo e o que fazer já saíram na tela)
+    if (carregarEstado(amb.c.estado).guardado && (await devolverLogin(amb, a)) !== 0) {
+      amb.erro(t("quando o login da conta em uso vencer, entre de novo com /login", "when the login of the account in use expires, sign in again with /login"));
+    }
     amb.saida(await servico.remover(o));
     // a barra do Mac (0.24.0) sai junto: sem o agente, ela só mostraria "agente parado"
     if (amb.sistema === "macos" && estadoDaBarra(opcoesBarra(amb)).ligada) amb.saida((await desligarBarra(opcoesBarra(amb))).texto);
@@ -1614,6 +1660,8 @@ export async function executarCli(argv: string[], amb: Ambiente = ambienteReal()
         return await cmdOpenbot(amb, a);
       case "assistente":
         return cmdAssistente(amb, a);
+      case "login":
+        return await cmdLogin(amb, a);
       case "importar":
         return await cmdImportar(amb, a);
       case "agy":

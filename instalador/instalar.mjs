@@ -792,11 +792,23 @@ async function doctor(ctx) {
   }
 }
 
+/**
+ * O login que o agente guarda (0.32.0, "ceder a conta com o computador fora do ar") volta às sessões antes de ele sair:
+ * sem ele, ninguém mais o renovaria. O agente de antes não tem o comando (sai com 2) e nunca guardou nada.
+ */
+function devolverLogin(ctx) {
+  const r = reveza(ctx, ["login", "devolver"]);
+  if (r.ok || r.codigo === 2) return;
+  nao(t(`o login da conta em uso ficou guardado (${r.erro.trim().slice(-200)}): quando ele vencer, entre de novo com /login`,
+    `the login of the account in use stayed with the agent (${r.erro.trim().slice(-200)}): when it expires, sign in again with /login`));
+}
+
 async function desinstalar(ctx) {
   titulo(t("Desinstalar", "Uninstall"));
   if (ctx.inst) {
     ctx.cli = path.join(ctx.inst.app, "agente", "dist", "src", "cli.js");
     if (existsSync(ctx.cli)) {
+      devolverLogin(ctx);
       const r = reveza(ctx, ["servico", "remover"]);
       r.ok ? ok(r.saida.trim()) : nao(r.erro.trim());
       // com a escolha "só pelo painel", o agente desligou a atualização automática do assistente: ela volta (o agente de

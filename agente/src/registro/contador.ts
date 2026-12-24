@@ -109,6 +109,10 @@ export class Contador {
   private pendS = new Set<string>();
   /** A última gravação do arquivo (em segundos); null antes da primeira desde que o agente ligou. */
   private gravadoEm: number | null = null;
+  /** A hora da resposta mais nova que ele conhece, as de antes de religar inclusive (epoch em segundos; 0: nenhuma). */
+  private respostaEm = 0;
+  /** Quando começou a última leitura que chegou ao fim: o que veio depois dela ainda não foi visto. */
+  private varridoEm = 0;
 
   constructor(
     private dir: string,
@@ -126,6 +130,7 @@ export class Contador {
     for (const id of this.e.vistosRecentes) this.vistos.add(id);
     this.pendH = new Set(this.e.pendentesHoras);
     this.pendS = new Set(this.e.pendentesSessoes);
+    for (const s of Object.values(this.e.sessoes ?? {})) if (Number.isFinite(s?.fim)) this.respostaEm = Math.max(this.respostaEm, Math.min(s.fim, this.agora()));
     // registro de antes do formato 2: os agentes que ele já viu vão para as linhas por hora (fica gravado na próxima
     // gravação do agente; a linha de comando só lê)
     if (this.e.formato !== 2) this.contarAgentesPorHora();
@@ -155,6 +160,14 @@ export class Contador {
   }
 
   // ------------------------------------------------------------------------------------------------ persistência
+
+  /**
+   * Há quanto tempo (em segundos) nenhuma sessão daqui responde, contado até a última leitura das conversas, e não até
+   * agora: elas são lidas de minuto em minuto, e a resposta que chegou depois disso ainda não apareceu. null até ler todas.
+   */
+  semResposta(): number | null {
+    return this.completo ? this.varridoEm - this.respostaEm : null;
+  }
 
   /** Grava na hora (importação e desligamento). As voltas normais usam `salvarNoRitmo`. */
   salvar(): void {
@@ -212,6 +225,7 @@ export class Contador {
    */
   async varrer(orcamentoMs?: number): Promise<boolean> {
     const inicio = Date.now();
+    const desde = this.agora();
     this.fatiaDesde = Date.now();
     const fila: [number, string, number][] = [];
     for (const c of this.arquivos()) {
@@ -237,6 +251,7 @@ export class Contador {
     }
     if (mudou) this.salvarNoRitmo();
     this.completo = true;
+    this.varridoEm = desde;
     return true;
   }
 
@@ -311,6 +326,7 @@ export class Contador {
     const modelo = familia(modeloBruto) ?? modeloBruto ?? "desconhecido";
     if (modelo === "<synthetic>") return;
     const ts = isoParaEpoch(d.timestamp) ?? this.agora();
+    this.respostaEm = Math.max(this.respostaEm, Math.min(ts, this.agora()));
     const { usd } = custo(u, modeloBruto);
     // a sessão de uma empresa separada (0.18.0) conta na conta da trilha dela, não na da principal
     const conta = this.contaEm(ts, typeof d.sessionId === "string" ? d.sessionId : undefined) ?? "";

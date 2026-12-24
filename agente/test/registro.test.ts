@@ -119,6 +119,37 @@ describe("contador", () => {
   }
   const total = (x = c) => x.totais(0, T + 999999);
 
+  test("o tempo sem resposta vai até a última leitura que chegou ao fim, e não até agora (0.32.0)", async () => {
+    let hora = T + 100;
+    let leva = 0; // quanto o relógio anda enquanto ele lê
+    c = new Contador(path.join(tmp, "registro"), path.join(tmp, "projects"), () => ((hora += leva), "conta-a"), () => hora);
+    assert.equal(c.semResposta(), null, "antes de ler tudo, não sabe");
+    escrever("s1.jsonl", [resposta("m1", T)]);
+    assert.equal(await c.varrer(), true);
+    assert.equal(c.semResposta(), 100);
+    escrever("s1.jsonl", [resposta("m2", T + 150)]);
+    hora = T + 300;
+    assert.equal(c.semResposta(), 100, "a resposta que ele ainda não leu pode existir");
+    assert.equal(await c.varrer(-1), false, "a leitura parou no meio");
+    assert.equal(c.semResposta(), 100, "leitura pela metade não prova nada");
+    assert.equal(await c.varrer(), true);
+    assert.equal(c.semResposta(), 150);
+    hora = T + 400;
+    assert.equal(await c.varrer(), true, "nada novo também é leitura");
+    assert.equal(c.semResposta(), 250);
+    escrever("s1.jsonl", [resposta("m3", T + 390)]);
+    leva = 30;
+    assert.equal(await c.varrer(), true);
+    assert.equal(c.semResposta(), 10, "conta do começo da leitura: o que chegou durante ela pode não ter sido visto");
+    leva = 0;
+    hora = T + 450;
+    c.salvar();
+    c = new Contador(path.join(tmp, "registro"), path.join(tmp, "projects"), () => "conta-a", () => hora);
+    assert.equal(c.semResposta(), null);
+    assert.equal(await c.varrer(), true);
+    assert.equal(c.semResposta(), 60, "o agente religou: a resposta que ele já tinha contado antes não se perde");
+  });
+
   test("resposta repetida conta uma vez; linha de usuário é ignorada", async () => {
     const cheia = resposta("m1", T, { sai: 100 });
     const vazia = resposta("m1", T, { ent: 0, sai: 0 });

@@ -19,6 +19,8 @@ describe("quando a troca pode esperar", () => {
     for (const m of ["chegou a 100%", "a sessão bateu o limite", "pedido pelo painel", "pedido pela API", "", "decisão da nuvem"]) {
       assert.equal(trocaPodeEsperar(m), false, m);
     }
+    // 0.32.0: quem recebe a conta de um computador fora do ar está no limite
+    assert.equal(trocaPodeEsperar("recebeu a conta de um computador fora do ar"), false);
   });
   test("0.26.0: a saída da conta em uso pelo limite da semana dela ou pela agenda dela também espera", () => {
     for (const m of ["a conta em uso passou do limite da semana dela", "a conta em uso está fora da agenda dela"]) {

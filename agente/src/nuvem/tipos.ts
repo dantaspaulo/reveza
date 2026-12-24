@@ -313,6 +313,11 @@ export interface Nuvem {
   ): Promise<{ ok: boolean; versao: number | null; erro: string | null }>;
   /** 0.28.0: o login próprio deste computador caiu (ou voltou); nunca marca a conta para os outros computadores. */
   marcarLoginProprio?(contaId: string, precisa: boolean): Promise<{ ok: boolean; erro: string | null }>;
+  /**
+   * 0.32.0: levanta ou baixa a marca de que o login da conta em uso está guardado com o agente (0076). `ok` ao baixar: a
+   * conta ainda é deste computador. `ordem` cresce a cada pedido: um atrasado na rede não vale mais que o seguinte.
+   */
+  loginGuardado?(contaId: string, versao: number, guardado: boolean, ordem: number): Promise<{ ok: boolean; versao: number | null; ordem: number | null; erro: string | null }>;
   /** Frase de emergência (computador já ativo que perdeu a chave): quem tem a chave publica, o outro busca. */
   ligacaoPublicar(embrulho: Buffer, sal: Buffer): Promise<{ ok: boolean; expira_em: string | null }>;
   ligacaoBuscar(): Promise<{ embrulho: Buffer; sal: Buffer } | null>;

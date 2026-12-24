@@ -113,6 +113,11 @@ export interface AlvoPonte {
    */
   aproveitar?(corpo: Record<string, unknown>): Resposta | Promise<Resposta>;
   /**
+   * Devolve às sessões o login que o agente guarda (0.32.0, `{ segundos? }`: por quanto tempo não guardar de novo): antes
+   * de desinstalar ou de voltar a uma versão que não conhece o login guardado (`reveza login devolver`).
+   */
+  devolverLogin?(corpo: Record<string, unknown>): Resposta | Promise<Resposta>;
+  /**
    * Trilhas (0.18.0): `{ cwd, pid }` do lançador ~/.reveza/lancador/claude, que pergunta em qual pasta de login a sessão
    * abre (a da empresa separada, ou nenhuma: a principal).
    */
@@ -220,6 +225,7 @@ export function criarPonte(alvo: AlvoPonte, porta: number, chave: string | null 
         if (caminho === "/api/consertar") return alvo.consertar(c);
         if (caminho === "/api/critica") return alvo.critica(c);
         if (caminho === "/api/aproveitar" && alvo.aproveitar) return alvo.aproveitar(c);
+        if (caminho === "/api/login/devolver" && alvo.devolverLogin) return alvo.devolverLogin(c);
         if (caminho === "/api/trilha" && alvo.trilha) return alvo.trilha(c);
         if (caminho === "/api/trilha/ativa" && alvo.trilhaAtiva) return alvo.trilhaAtiva(c);
         const m = /^\/api\/fila\/([^/]+)\/(retomada|descartar)$/.exec(caminho);

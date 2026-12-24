@@ -27,7 +27,7 @@ export function rodar(cmd, args = [], { cwd, mostrar = false, env, entrada } = {
   const stdio = entrada !== undefined ? ["pipe", mostrar ? "inherit" : "pipe", mostrar ? "inherit" : "pipe"] : mostrar ? "inherit" : "pipe";
   const op = { cwd, stdio, env: env ?? ambienteLimpo(), encoding: "utf8", ...(entrada !== undefined ? { input: entrada } : {}) };
   const r = precisaShell ? spawnSync([cmd, ...args].map(aspas).join(" "), { ...op, shell: true }) : spawnSync(cmd, args, op);
-  return { ok: r.status === 0, saida: `${r.stdout ?? ""}`, erro: `${r.stderr ?? ""}${r.error ? r.error.message : ""}` };
+  return { ok: r.status === 0, codigo: r.status, saida: `${r.stdout ?? ""}`, erro: `${r.stderr ?? ""}${r.error ? r.error.message : ""}` };
 }
 
 export const existe = (cmd, env) => (WIN ? rodar("where", [cmd], { env }) : rodar("sh", ["-c", `command -v "$0"`, cmd], { env })).ok;
@@ -158,7 +158,8 @@ export function copiarEstado(base, rotulo, { agora = new Date(), manter = MANTER
 /**
  * Atualização que não subiu: o programa anterior volta para o lugar (o novo fica em `<app>.falhou`) e a configuração
  * volta da cópia. As contas e os logins NÃO voltam da cópia: o login pode ter sido renovado depois dela, e o token
- * antigo já não valeria (eles ficam como estão, que é o mais novo).
+ * antigo já não valeria (eles ficam como estão, que é o mais novo). Pelo mesmo motivo, a marca do login guardado (0.32.0,
+ * agente/src/guardado.ts) que veio na cópia não vale: o agente confirma com a nuvem antes de renovar.
  */
 export function voltarAtualizacao(app, base, copia) {
   if (!existsSync(`${app}.anterior`)) return false;
@@ -169,7 +170,21 @@ export function voltarAtualizacao(app, base, copia) {
     const de = copia && path.join(copia, item);
     if (de && existsSync(de)) cpSync(de, path.join(base, item));
   }
+  duvidarDaMarca(path.join(base, "estado.json"));
   return true;
+}
+
+function duvidarDaMarca(arq) {
+  let e;
+  try {
+    e = JSON.parse(readFileSync(arq, "utf8"));
+  } catch {
+    return; // sem estado, ou ilegível: o agente sabe o que fazer
+  }
+  if (!e?.guardado || e.guardado.marca === "talvez") return;
+  e.guardado.marca = "talvez";
+  writeFileSync(`${arq}.tmp`, JSON.stringify(e, null, 2), { mode: 0o600 });
+  renameSync(`${arq}.tmp`, arq);
 }
 
 export function instalarPrograma(raiz, app, { log = () => {} } = {}) {

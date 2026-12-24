@@ -363,8 +363,16 @@ export class BancoFalso {
     return c;
   }
 
+  /** A marca do login guardado de cada computador (0076) e o número do último pedido dele. */
+  guardados = new Map<string, { versao: number | null; ordem: number }>();
+  /** Nuvem de antes da 0076: sem a função agente_login_guardado. */
+  semLoginGuardado = false;
+
   atribuir(pc: string, conta: string | null, motivo = "teste") {
     const a = this.atribuicao.get(pc);
+    // como o gatilho da 0076: a marca é da conta de agora, e o número do pedido fica
+    const g = this.guardados.get(pc);
+    if (g) g.versao = null;
     this.atribuicao.set(pc, { conta, versao: (a?.versao ?? 0) + 1, motivo });
   }
 
@@ -772,6 +780,33 @@ export class NuvemFalsa implements Nuvem {
     const a = this.banco.atribuicao.get(this.pc);
     if (precisa && a?.conta === contaId) this.banco.atribuicao.set(this.pc, { conta: null, versao: a.versao + 1, motivo: "o login próprio desta conta caiu" });
     return { ok: true, erro: null };
+  }
+
+  /** A resposta do próximo pedido se perde na rede: a nuvem fez, e o agente não fica sabendo. */
+  perderResposta = false;
+
+  async loginGuardado(contaId: string, versao: number, guardado: boolean, ordem: number) {
+    this.registrarChamada("loginGuardado", contaId, versao, guardado, ordem);
+    const b = this.banco;
+    if (b.semLoginGuardado) throw new ErroNuvem("Could not find the function public.agente_login_guardado", false, "PGRST202");
+    // como a agente_login_guardado (0076)
+    if (b.atribuicao.get(this.pc)?.conta !== contaId) return { ok: false, versao: null, ordem: null, erro: "a conta não é mais deste computador" };
+    const g = b.guardados.get(this.pc);
+    if (g && ordem <= g.ordem) return { ok: false, versao: null, ordem: g.ordem, erro: "pedido antigo" };
+    const doCofre = b.contas.get(contaId)?.cofre?.versao ?? null;
+    let erro: string | null = null;
+    if (guardado) {
+      if (b.config.ceder_dormindo !== true) erro = "desligado";
+      else if (b.proprios.has(`${contaId}|${this.pc}`)) erro = "este computador usa o login próprio desta conta";
+      else if (doCofre === null || versao !== doCofre) erro = "versão do cofre mudou";
+      else if (b.donoDaPosse(contaId) !== this.pc) erro = "sem posse";
+    }
+    b.guardados.set(this.pc, { versao: guardado && !erro ? doCofre : null, ordem });
+    if (this.perderResposta) {
+      this.perderResposta = false;
+      throw new ErroNuvem("fetch failed", true);
+    }
+    return { ok: !erro, versao: doCofre, ordem, erro };
   }
 
   async ligacaoPublicar(embrulho: Buffer, sal: Buffer) {

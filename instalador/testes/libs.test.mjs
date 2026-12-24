@@ -916,6 +916,26 @@ test("atualização que não subiu: o programa anterior volta, a configuração 
   }
 });
 
+test("atualização que não subiu: a marca do login guardado que veio na cópia vira dúvida, e o resto do estado fica igual (0.32.0)", () => {
+  const base = mkdtempSync(path.join(os.tmpdir(), "reveza-volta-"));
+  try {
+    const app = path.join(base, "app");
+    const estado = (marca) => ({ contas: { a1: { email: "a@exemplo.com" } }, guardado: { conta: "a1", marca, girados: ["x"], ordem: 7 }, ativa: "a1" });
+    for (const [marca, texto] of [["baixa"], ["de_pe"], ["talvez"], [null, "{lixo"]]) {
+      mkdirSync(`${app}.anterior`, { recursive: true });
+      writeFileSync(path.join(base, "estado.json"), texto ?? JSON.stringify(estado(marca)));
+      const copia = copiarEstado(base, `antes-${marca}`);
+      assert.equal(voltarAtualizacao(app, base, copia), true);
+      const ficou = readFileSync(path.join(base, "estado.json"), "utf8");
+      if (texto) assert.equal(ficou, texto, "ilegível fica como está: o agente sabe o que fazer");
+      else assert.deepEqual(JSON.parse(ficou), estado("talvez"), marca);
+      assert.equal(existsSync(path.join(base, "estado.json.tmp")), false);
+    }
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test("--dominio: subdomínio conferido, 'vercel' volta ao endereço da Vercel, e REVEZA_DOMINIO segue valendo", () => {
   assert.equal(dominioPedido(undefined, {}), undefined, "sem pedir: fica o que já está");
   assert.equal(dominioPedido("Contas.Exemplo.com", {}), "contas.exemplo.com");
