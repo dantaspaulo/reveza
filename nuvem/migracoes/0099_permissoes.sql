@@ -52,7 +52,8 @@ grant execute on function
   public.agente_uso_contas(),
   public.agente_gravar_login_proprio(uuid, text, text, bigint, timestamptz, text),
   public.agente_marcar_login_proprio(uuid, boolean), public.painel_logins_proprios(),
-  public.agente_relatar_uso_provedores(jsonb), public.painel_uso(timestamptz, timestamptz)
+  public.agente_relatar_uso_provedores(jsonb), public.painel_uso(timestamptz, timestamptz),
+  public.agente_login_guardado(uuid, bigint, boolean, bigint)
 to authenticated;
 
 -- As servico_nuvem_* (0021) não são liberadas para ninguém: só o papel dono do banco as chama, pela conexão que a

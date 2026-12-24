@@ -154,7 +154,7 @@ test("registro vazio num banco com tudo: refeito pelos corpos, sem voltar às li
   await b.config("impressoes", {});
   const antes = await corposDo(b);
   const feitas = registroPelosCorpos(migracoes(), antes);
-  assert.equal([...feitas.keys()].at(-1), "0075_ordem_e_apagar_projeto.sql", "a última com função");
+  assert.equal([...feitas.keys()].at(-1), "0076_ceder_dormindo.sql", "a última com função");
   assert.equal(feitas.size, migracoes().length - 1, "todas, menos a 0099");
   const plano = planoMigracoes(migracoes(), feitas, true).map((m) => m.nome);
   assert.deepEqual(plano, ["0099_permissoes.sql"]);
@@ -177,7 +177,7 @@ test("registro sem a primeira migração (parte dele se perdeu): completado pelo
   for (const m of sobrou.slice(1)) registro.set(m.nome, PENDENTE);
   const nuvem = falso({ jaTem: true, corpos, registro });
   await rodar(nuvem);
-  assert.deepEqual(numeros(nuvem), ["0075", "0099"], "só as que esperavam");
+  assert.deepEqual(numeros(nuvem), ["0076", "0099"], "só as que esperavam");
   assert.equal(registro.size, todas.length);
   assert.ok(![...registro.values()].includes(PENDENTE));
   // sem prova pelos corpos, nada é anotado e a criação das tabelas não roda por cima das que existem
