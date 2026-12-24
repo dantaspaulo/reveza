@@ -91,6 +91,11 @@ The refresh token rotates on every use. Two computers with the same copy burn ea
   always lowers that mark, with the cloud confirming, before rotating again or giving the login back. The cloud only passes on the
   account of a computer offline for over 15 min with the mark up, to one at its limit with no other account.
   Shutting down normally works like sleeping: a login already in the vault is not uploaded again, so the mark stays valid.
+- The ownership an agent remembers has an end time (0.33.0): two minutes from when it asked, extended only by the poll. Once
+  it lapses (after sleeping, or when someone switches the account outside the agent), nothing renews that login before the
+  cloud gives the ownership back. The account replaced outside the agent goes back to the vault and is let go, and the
+  cleanup at startup only lets an account go once the cloud has answered about its login. It retries for 10 minutes, when
+  that ownership has lapsed anyway.
 
 ## 6. Decision (in the cloud)
 

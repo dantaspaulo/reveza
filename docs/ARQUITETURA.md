@@ -137,6 +137,20 @@ O token de renovação gira a cada uso. Dois computadores com a mesma cópia que
   de contar como na mão: ninguém mais renova a posse dela, que vence na nuvem. Vale no computador, nas trilhas, no agy e ao
   desligar. A troca que não firmou espera 1 minuto para tentar de novo, também no agy. E o erro de uma conta não pula as
   outras da mesma busca.
+- A posse que o agente lembra tem hora (0.33.0, `PosseCofre.valeAte`): vale até o prazo que a nuvem deu, contado de antes
+  do pedido, e só a busca (`agente_ola` e `agente_trilhas`) estende a de uso. Vencida, `temPosse` diz que não, e quem
+  precisa dela pede de novo e confere o cofre. Antes ela valia na memória para sempre: depois de dormir, ou de a conta
+  ser trocada por fora do agente, ele ainda renovava o login de uma conta que já podia ser de outro computador. Para saber
+  se a conta está na lista deste computador, com ou sem prazo, há `pegou` e `ocupada`.
+- A conta trocada por fora do agente (um `/login` à mão, ou a gravação que entrou e não se conseguiu reler) sai como numa
+  troca daqui (0.33.0, `aoMudarPorFora`): a de antes entra na lista de saída, o login dela sobe e a posse é solta. Se a
+  nuvem ainda a quer neste computador, a busca a repõe e ela sai da lista.
+- A faxina da partida (`limparPossesAntigas`) só solta a conta que ficou na mão de antes quando a nuvem respondeu à
+  devolução do login (0.33.0, `limparDeAntes`). Com a rede caindo ela a soltava mesmo assim, e quem a pegasse recebia do
+  cofre o login de antes, que já não renova. O login que não se leu, ou o cofre que não se pode gravar agora, também não
+  soltam. A que falhou vai para o fim da fila; a passada não começa outra conta depois de 10 s (ela roda
+  dentro da busca, e não pode segurar a conta em uso) e a seguinte vem 30 s depois do fim. Aos 10 min desiste: a posse de antes já venceu na nuvem, e o login
+  sobe pela leitura das contas paradas. Conta pausada só sobe quando volta ao rodízio.
 - Toda chamada à nuvem tem prazo de 30 s, do pedido ao fim da resposta (0.31.0, `buscarComPrazo`). Sem ele, a conexão
   aceita e sem resposta segurava a busca pelos 5 min do Node a cada chamada: as posses (2 min) venciam no meio.
 
@@ -822,14 +836,17 @@ viu, e só se ele avisou, antes de sumir, que estava assim.**
   gatilho a apaga quando a conta da linha muda; versão diferente da do cofre não vale; `ordem` cresce a cada pedido,
   para um atrasado na rede não levantar o que já baixou.
 - **Baixar antes de tudo:** para renovar, trocar ou devolver o login às sessões, o agente primeiro baixa a marca. Sem
-  resposta, não gira nada: a posse que ele lembra é só memória e, depois de dormir, ainda diz que sim. A dúvida (a
+  resposta, não gira nada: com a marca de pé, a conta pode ter sido cedida mesmo com a posse na memória. A dúvida (a
   resposta que se perdeu, o agente que acabou de ligar, a atribuição que mudou desde a marca) vale como marca de pé. Se
   a versão do cofre andou, a conta passou por outro: o login de lá entra na pasta antes de qualquer giro. Uma exceção:
   com a chave desligada confirmada pela nuvem e a atribuição igual à de quando a marca subiu, não houve nem haverá
   cessão, e o login volta às sessões sem perguntar.
 - **Pedir a posse logo antes de girar:** mesmo com a marca baixa, o agente pede a posse e confere o cofre antes de cada
-  giro; recusada, não gira e pergunta de novo em 30 s. Sem a nuvem, só gira com a conta atribuída daqui e depois de 5
-  min seguidos sem resposta com o computador acordado: quem acabou de acordar ainda está sem rede.
+  giro; recusada, não gira e pergunta de novo em 30 s. Sem a nuvem, só gira com a conta atribuída daqui, a posse ainda
+  valendo quando a nuvem parou de responder e 5 min seguidos sem resposta com o computador acordado. Quem dormiu e acordou
+  sem a nuvem não gira até ela responder (0.33.0): a conta pode ter sido dada a outro nesse tempo. Um giro que demora
+  muito a responder sem a nuvem conta como sono, e ele também não tenta de novo até ela voltar: é de propósito, porque
+  descontar essa demora deixaria passar um computador que dormiu no meio do giro.
 - **Quem cede (0076, `rvz_pode_ceder_dormindo`):** na 0.32.0 ou mais nova (quem voltou para uma de antes não baixa a
   marca que deixou), sem notícia há mais de 15 min, com a marca de pé na versão do cofre, sem atividade nem limite em 60
   min, sem login próprio, sem sessão de projeto na conta quando foi visto pela última vez e sem escolha à mão em 24 h.
@@ -913,7 +930,8 @@ preflight, e a ponte não responde preflight) e a prova da chave local que mora 
 arquivo 600): `X-Reveza-Prova` = HMAC-SHA256(chave, "MÉTODO\ncaminho\ntempo\nnonce"), com `X-Reveza-Tempo` (60 s) e
 `X-Reveza-Nonce` (uso único). A chave nunca viaja: se outro programa estiver na porta no lugar do agente, ele não a
 aprende. Outro usuário do mesmo computador, que alcança 127.0.0.1, não lê e-mails nem força troca. A
-retomada de sessão só acontece na pasta registrada na transcrição da própria sessão (nunca na que chega pela ponte),
+retomada de sessão só acontece na pasta registrada na transcrição da própria sessão (nunca na que chega pela ponte; o
+agente lê a transcrição até achá-la, porque um anexo grande no começo a deixa longe dos primeiros 256 KB, 0.33.0),
 e o texto que o mod põe no prompt é fixo.
 
 **Conversa de outro programa não se retoma.** O `claude --resume <sessão> -p` da retomada sem tela vale só para

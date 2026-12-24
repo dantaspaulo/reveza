@@ -7,6 +7,37 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.33.0 · 24/12/2026
+
+Conserto de defeitos anotados nas versões anteriores. Mudam o programa dos computadores, o instalador e um texto do painel.
+A regra de quem fica com cada conta e o banco da nuvem são os mesmos.
+
+### O que muda
+
+- **Computador que acorda não renova mais o login de uma conta que já foi para outro.** O Reveza lembrava que a conta era
+  dele sem lembrar até quando. Depois de dormir, ou de alguém trocar a conta por fora dele, podia renovar um login que
+  outro computador já usava, e os dois ficavam sem login. Agora ele pergunta à nuvem antes.
+- **Conta trocada por fora do Reveza volta a ficar livre.** Quem entrava em outra conta pelo `/login` deixava a de antes
+  presa àquele computador até o próximo reinício. Agora o login dela sobe ao cofre e ela é solta em menos de um minuto.
+- **Reinício com a internet caindo não solta mais uma conta com login velho no cofre.** O Reveza tenta por até 10 minutos
+  mandar o login mais novo, e só solta a conta com ele guardado.
+- **Conversa que começa com muito texto volta sozinha depois da troca.** O Reveza procurava a pasta da conversa só no
+  começo do arquivo dela; quando havia um anexo grande antes, desistia. O registro do agente também diz agora o motivo
+  certo quando não há conversa a retomar.
+- **`npx reveza --doctor` e a configuração dos alertas não ficam mais parados** diante de um endereço que não responde:
+  desistem em 15 segundos e dizem que não houve resposta.
+- **O dia do resumo semanal no painel está certo:** ele sai à meia-noite de domingo para segunda no horário universal, que
+  em Brasília é domingo às 21h. O texto dizia "às segundas". O horário do envio é o mesmo.
+
+### Para quem contribui
+
+- O ensaio (`node scripts/ensaio.mjs`) mostra o nome de cada teste que falhou e roda os testes da nuvem até quatro ao mesmo
+  tempo, conforme o computador.
+
+### Quem precisa fazer alguma coisa
+
+- Ninguém. Os computadores e o painel se atualizam sozinhos.
+
 ## 0.32.0 · 24/12/2026
 
 Um computador parado ou dormindo pode soltar a conta que tem folga para outro que bateu no limite. A opção nasce desligada,
