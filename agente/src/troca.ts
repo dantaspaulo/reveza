@@ -475,28 +475,30 @@ export class Trocador {
     const visto = this.estado.principalAgy;
     const marca = this.marcaP(blob)!;
     if (visto && visto.login === marca && contas[visto.conta]) return { id: visto.conta, email: contas[visto.conta]!.email, velho: visto.velho };
-    const era = (this.estado.loginsAgy ??= await this.loginsGuardados())[marca];
-    if (era) {
-      if (!contas[era]) return null; // uma conta que saiu daqui: ela não volta por uma sessão que ficou aberta
+    const era = (await this.loginsVistos())[marca];
+    if (era && contas[era]) {
       const la = this.marcaP(await lerPasta(this.cred, contas[era]!.pasta).catch(() => null));
       return { id: era, email: contas[era]!.email, velho: !!la && la !== marca };
     }
     const id = await this.contaDoToken(blob);
     if (id) return { id, email: contas[id]!.email };
+    if (era) return null; // uma conta que saiu daqui: ela não volta por uma sessão que ficou aberta
     const declarado = emailDoTokenDe(blob, "agy");
     const vale = declarado === contas[this.ativaAtual ?? ""]?.email || (!!visto && visto.email !== declarado);
     const email = this.estado.identidades[this.hashP(blob) ?? ""]?.email?.toLowerCase() ?? (vale ? declarado : null);
     return email ? { id: this.contaPorEmail(email), email } : null;
   }
 
-  /** O começo de `loginsAgy`: qualquer um dos logins guardados pode ter estado em uso antes da 0.33.6. */
-  private async loginsGuardados(): Promise<Record<string, string>> {
+  /** `loginsAgy`. No começo, os logins guardados: qualquer um pode ter estado em uso antes da 0.33.6. */
+  private async loginsVistos(): Promise<Record<string, string>> {
+    const vistos = this.estado.loginsAgy;
+    if (vistos) return vistos;
     const r: Record<string, string> = {};
     for (const [id, c] of Object.entries(this.estado.contas)) {
       const marca = provedorDe(c) === "agy" ? this.marcaP(await lerPasta(this.cred, c.pasta).catch(() => null)) : null;
       if (marca) r[marca] = id;
     }
-    return r;
+    return (this.estado.loginsAgy = { ...r, ...this.estado.loginsAgy }); // um login pode ter sido anotado enquanto se lia
   }
 
   /** Anota de quem é o login que está no arquivo ativo do agy. */

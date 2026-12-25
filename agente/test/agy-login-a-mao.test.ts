@@ -541,6 +541,32 @@ describe("uma sessão do agy que ficou aberta regravou o login dela no arquivo a
       assert.deepEqual({ ativo: tokenEm(ativo()), copias: copias() }, { ativo: "A5", copias: ["B2"] });
     });
 
+  test("de uma conta removida que voltou à lista com o mesmo login: é dela", async () => {
+    await preparar();
+    await trocarPara(B);
+    remover(B);
+    await trocarPara(A);
+    m.relogio.t += REMOVIDAS_S;
+    await minutos(1);
+    assert.equal(contaDe(B), undefined, "preparo");
+    await conta(B);
+    regravou(A);
+    await minutos(5);
+    assert.deepEqual({ a: naConta(A), cofreA: noCofre(A), b: naConta(B), emUso: emUso() }, { a: "A1", cofreA: "A1", b: "B2", emUso: A });
+    assert.equal(eventos(/não sabe de que conta/).length, 0);
+  });
+
+  test("um login anotado enquanto a lista dos vistos se monta não some dela", async () => {
+    await preparar();
+    const { loginsAgy, contas } = e();
+    e().loginsAgy = undefined;
+    const lendo = tr()["loginsVistos"]();
+    e().loginsAgy = { outro: contaDe(B)!.id };
+    assert.deepEqual(await lendo, { ...loginsAgy, outro: contaDe(B)!.id });
+    assert.equal(e().loginsAgy, await lendo);
+    assert.equal(Object.keys(contas).length, 2);
+  });
+
   for (const email of [A, B])
     test(`de uma conta parada que ganhou outro login (o arquivo diz ${email}): o novo dela fica, e a conta que a nuvem manda volta`, async () => {
       await preparar();
