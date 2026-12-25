@@ -123,6 +123,10 @@ export class CredenciaisGuardadas implements Credenciais {
     return this.bruta.apagar(entrada);
   }
 
+  async recolher(entrada: string): Promise<void> {
+    await this.bruta.recolher?.(entrada);
+  }
+
   private pasta(): string | null {
     const g = this.estado().guardado;
     return g ? (this.estado().contas[g.conta]?.pasta ?? null) : null;

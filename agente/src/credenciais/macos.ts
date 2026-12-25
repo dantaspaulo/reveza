@@ -3,10 +3,17 @@
 // O segredo vai por stdin (`security -i`) quando a linha cabe (~4 KB; medido: o `security -i` corta em 4034
 // caracteres). A principal, com o mcpOAuth dentro, não cabe, e aí vai por argv, como o próprio assistente faz no
 // mesmo caso: fica visível na lista de processos durante a gravação, só para processos do mesmo usuário.
+//
+// Com o chaveiro trancado, o login termina com "Login successful" e o assistente o guarda no `.credentials.json` da pasta. Ele
+// lê o chaveiro e, se lá não há nada, esse arquivo; na renovação, grava no chaveiro e apaga o arquivo (medido no 2.1.358).
+// A pasta de uma conta é lida aqui do mesmo jeito (0.33.3): só pelo chaveiro, o login recém-feito parecia não existir.
+// A principal fica de fora: um arquivo antigo em ~/.claude não é do Reveza.
 
+import * as fs from "node:fs";
 import * as os from "node:os";
+import * as path from "node:path";
 import type { Executor } from "../util/executor.js";
-import { igualJson } from "../util/arquivos.js";
+import { apagarSemErro, igualJson } from "../util/arquivos.js";
 import { blobDoTexto, SERVICO_PRINCIPAL, servicoDaPasta, type Blob } from "./blob.js";
 import { PRINCIPAL, type Credenciais } from "./tipos.js";
 
@@ -46,18 +53,34 @@ export class ChaveiroMac implements Credenciais {
     return entrada === PRINCIPAL ? SERVICO_PRINCIPAL : servicoDaPasta(entrada);
   }
 
-  async lerTexto(servico: string): Promise<string | null> {
-    const r = await this.exec.rodar(["security", "find-generic-password", "-s", servico, "-w"], { timeoutMs: 20_000 });
-    if (r.codigo !== 0) return null;
-    return decodificarSaida(r.saida);
+  /** O arquivo em que o assistente guarda o login da pasta quando o chaveiro recusa a gravação. */
+  private reserva(entrada: string): string | null {
+    return entrada === PRINCIPAL ? null : path.join(entrada, ".credentials.json");
   }
 
-  async lerEstrito(entrada: string): Promise<Blob | null> {
+  private async lerChaveiro(entrada: string): Promise<Blob | null> {
     const servico = this.nome(entrada);
     const r = await this.exec.rodar(["security", "find-generic-password", "-s", servico, "-w"], { timeoutMs: 20_000 });
     if (r.codigo === 44) return null; // errSecItemNotFound: não existe mesmo
     if (r.codigo !== 0) throw new Error(`o chaveiro não respondeu (${servico})`);
     return blobDoTexto(decodificarSaida(r.saida), servico);
+  }
+
+  async lerEstrito(entrada: string): Promise<Blob | null> {
+    return (await this.lerChaveiro(entrada)) ?? this.lerReserva(entrada);
+  }
+
+  private lerReserva(entrada: string): Blob | null {
+    const arquivo = this.reserva(entrada);
+    if (!arquivo) return null;
+    let texto: string;
+    try {
+      texto = fs.readFileSync(arquivo, "utf8");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw e;
+    }
+    return blobDoTexto(texto, arquivo);
   }
 
   async gravarTexto(servico: string, valor: string): Promise<void> {
@@ -67,23 +90,30 @@ export class ChaveiroMac implements Credenciais {
   }
 
   async ler(entrada: string): Promise<Blob | null> {
-    const texto = await this.lerTexto(this.nome(entrada));
-    if (!texto) return null;
-    try {
-      const v = JSON.parse(texto);
-      return v && typeof v === "object" ? (v as Blob) : null;
-    } catch {
-      return null;
-    }
+    return this.lerEstrito(entrada).catch(() => null);
   }
 
   async gravar(entrada: string, blob: Blob): Promise<void> {
     const servico = this.nome(entrada);
     await this.gravarTexto(servico, JSON.stringify(blob));
-    if (!igualJson(await this.ler(entrada), blob)) throw new Error(`não consegui gravar no chaveiro (${servico})`);
+    // conferido no chaveiro, e não no arquivo, que sai agora: o assistente também o tira quando o chaveiro volta a gravar
+    if (!igualJson(await this.lerChaveiro(entrada).catch(() => null), blob)) throw new Error(`não consegui gravar no chaveiro (${servico})`);
+    this.apagarReserva(entrada);
   }
 
   async apagar(entrada: string): Promise<void> {
     await this.exec.rodar(["security", "delete-generic-password", "-s", this.nome(entrada)], { timeoutMs: 20_000 });
+    this.apagarReserva(entrada);
+  }
+
+  async recolher(entrada: string): Promise<void> {
+    if (await this.lerChaveiro(entrada)) return;
+    const blob = this.lerReserva(entrada);
+    if (blob) await this.gravar(entrada, blob);
+  }
+
+  private apagarReserva(entrada: string): void {
+    const arquivo = this.reserva(entrada);
+    if (arquivo) apagarSemErro(arquivo);
   }
 }

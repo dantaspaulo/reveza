@@ -115,6 +115,81 @@ describe("chaveiro do macOS", () => {
     }
   });
 
+  test("com o chaveiro trancado, o assistente guarda o login num arquivo da pasta: ele é lido, e sai quando o chaveiro volta (0.33.3)", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reveza-cred-"));
+    try {
+      const { exec, itens } = securityFalso();
+      const original = exec.responder;
+      const ch = new ChaveiroMac(exec, "eu");
+      const arquivo = path.join(dir, ".credentials.json");
+      const por = (tok: string) => fs.writeFileSync(arquivo, JSON.stringify(blob(tok)));
+      assert.equal(await ch.lerEstrito(dir), null, "nem num lugar, nem no outro");
+      por("A1");
+      exec.responder = () => ({ codigo: 36, saida: "", erro: "User interaction is not allowed." });
+      await assert.rejects(ch.lerEstrito(dir), /não respondeu/, "trancado, ainda não se sabe o que há no chaveiro");
+      assert.equal(await ch.ler(dir), null);
+      await assert.rejects(ch.gravar(dir, blob("A2")));
+      assert.ok(fs.existsSync(arquivo), "sem gravar no chaveiro, o arquivo fica");
+      exec.responder = original;
+      assert.deepEqual(await ch.lerEstrito(dir), blob("A1"));
+      assert.deepEqual(await ch.ler(dir), blob("A1"));
+      // o que está no chaveiro vale, como no assistente
+      itens.set(servicoDaPasta(dir), JSON.stringify(blob("A3")));
+      assert.deepEqual(await ch.ler(dir), blob("A3"));
+      itens.clear();
+      // gravar confere no chaveiro, e não no arquivo, que pode ter o mesmo login
+      exec.responder = (argv, entrada) => (argv[1] === "-i" ? { codigo: 0, saida: "", erro: "" } : original(argv, entrada));
+      await assert.rejects(ch.gravar(dir, blob("A1")), /não consegui gravar/);
+      assert.ok(fs.existsSync(arquivo));
+      exec.responder = original;
+      await ch.gravar(dir, blob("A1"));
+      assert.equal(fs.existsSync(arquivo), false);
+      assert.deepEqual(await ch.ler(dir), blob("A1"));
+      // recolher: do arquivo para o chaveiro, nunca por cima do que já está lá
+      por("A0");
+      await ch.recolher(dir);
+      assert.deepEqual(await ch.ler(dir), blob("A1"));
+      itens.clear();
+      exec.responder = (argv, entrada) => (argv[1] === "-i" ? { codigo: 36, saida: "", erro: "" } : original(argv, entrada));
+      await assert.rejects(ch.recolher(dir));
+      assert.deepEqual(await ch.ler(dir), blob("A0"), "sem conseguir, ele segue no arquivo");
+      exec.responder = original;
+      await ch.recolher(dir);
+      assert.equal(fs.existsSync(arquivo), false);
+      assert.deepEqual(JSON.parse(itens.get(servicoDaPasta(dir))!), blob("A0"));
+      por("A1");
+      await ch.apagar(dir);
+      assert.equal(await ch.lerEstrito(dir), null, "apagar tira dos dois lugares");
+      // um arquivo pela metade não é um login; um que não abre não é "não há"
+      fs.writeFileSync(arquivo, "{");
+      await assert.rejects(ch.lerEstrito(dir), EntradaIlegivel);
+      fs.rmSync(arquivo);
+      fs.mkdirSync(arquivo);
+      await assert.rejects(ch.lerEstrito(dir), (e: Error) => !(e instanceof EntradaIlegivel));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a principal só vale pelo chaveiro: um arquivo antigo em ~/.claude não é lido nem apagado", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reveza-cred-"));
+    const casa = process.cwd();
+    try {
+      process.chdir(dir);
+      for (const p of ["", PRINCIPAL]) fs.mkdirSync(path.join(dir, p), { recursive: true });
+      const arquivos = [path.join(dir, ".credentials.json"), path.join(dir, PRINCIPAL, ".credentials.json")];
+      for (const a of arquivos) fs.writeFileSync(a, JSON.stringify(blob("VELHO")));
+      const ch = new ChaveiroMac(securityFalso().exec, "eu");
+      assert.equal(await ch.lerEstrito(PRINCIPAL), null);
+      await ch.gravar(PRINCIPAL, blob("A1"));
+      await ch.apagar(PRINCIPAL);
+      for (const a of arquivos) assert.ok(fs.existsSync(a));
+    } finally {
+      process.chdir(casa);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("gravação que não volta igual é erro", async () => {
     const { exec } = securityFalso();
     const original = exec.responder;

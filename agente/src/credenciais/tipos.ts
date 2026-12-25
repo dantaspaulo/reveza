@@ -16,6 +16,8 @@ export interface Credenciais {
   /** Grava e confere lendo de volta; erro quando não ficou igual. */
   gravar(entrada: string, blob: Blob): Promise<void>;
   apagar(entrada: string): Promise<void>;
+  /** Passa ao chaveiro o login que o assistente deixou num arquivo da pasta (macOS, 0.33.3). Falhou: ele segue no arquivo, e vale. */
+  recolher?(entrada: string): Promise<void>;
   /** Nome legível da entrada (serviço do chaveiro ou caminho do arquivo), para log e diagnóstico. */
   nome(entrada: string): string;
 }
