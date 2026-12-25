@@ -6,8 +6,8 @@
 //   pega a conta nova. Por isso `retomar` e `sessaoViva` não têm equivalente aqui;
 // - o login NÃO é por pasta (v4): sem token válido no arquivo ativo, rodar o `agy` abre o login do Google —
 //   com navegador no computador, ele abre o navegador; sem (servidor/SSH), imprime o endereço e espera o
-//   código colado na entrada. Quem orquestra isso é o LoginsAgy (logins-agy.ts), que apaga o token ativo
-//   antes (guardado na memória) e o restaura depois: o login novo nunca vira a conta ativa por este caminho.
+//   código colado na entrada. Quem orquestra isso é o LoginsAgy (logins-agy.ts), que tira o token ativo
+//   do lugar antes (para a pasta do login) e o devolve depois: o login novo nunca vira a conta ativa por este caminho.
 // - atualização pelo Reveza não há: devolve erro claro, nunca um sucesso de mentira.
 
 import * as fs from "node:fs";
@@ -91,7 +91,7 @@ export class AgyCli implements Cli {
 
   /**
    * O login do Google (v4): roda o `agy` puro, sem subcomando — é ele que, não achando token válido no arquivo
-   * ativo, abre o login (a documentação dele: "rode o agy e siga o pedido"). O LoginsAgy apaga o token ativo
+   * ativo, abre o login (a documentação dele: "rode o agy e siga o pedido"). O LoginsAgy tira o token ativo do lugar
    * antes de chamar isto, então o processo nasce no login mesmo havendo conta ativa; o endereço sai pelas
    * linhas da saída e o código entra pela entrada do processo, como no login do Claude. O `email` não vai ao
    * programa (a conta se escolhe no navegador); quem confere se entrou a conta pedida é o LoginsAgy, pelo

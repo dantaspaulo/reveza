@@ -819,12 +819,18 @@ do agy. O guia de uso e o que foi provado estão em `docs/AGY.md`.
   login), `antes` (o arquivo ativo de antes; vazio, não havia nenhum) e, se o novo precisar esperar, ele também. Os arquivos
   mudam de pasta (`mover`), sem precisar abrir, e enquanto `antes` está lá o arquivo ativo não é de conta nenhuma
   (`emAndamento`): o ciclo do agy, a posse da ativa dele e outro login esperam. O login que não abriu, ou que não se cadastrou,
-  sai do lugar, o de antes volta na hora, e `conferirDeNovo` repete o fim do login a cada minuto e depois de religar.
-  Ele sai quando: entrou; o arquivo abriu e não é um login; é de outra conta; a conta ganhou aqui um que vence depois; a pessoa
-  cancelou, ou o dono removeu a conta no painel. O resto espera. O que esperou só vai à nuvem com a posse curta da conta, como
-  o do Claude (`registrarLogin`). O limite: o programa do agy que sobrevive à morte do agente e termina depois grava no arquivo
-  ativo, que já é o da conta de antes. Voltar a uma versão anterior deixa a pasta parada, sem efeito: o login guardado nela só
-  entra com a 0.33.5 ou mais nova.
+  sai do lugar, o de antes volta na hora, e `conferirDeNovo` repete o fim do login a cada minuto e depois de religar. A lista
+  de quem espera é o disco, relido a cada vez: um pedido, ou a lista, que não abre só naquela hora não vira "não há nenhum".
+  O que esperou só se confere com `antes` já no lugar, dele e de qualquer outro login, porque se compara com o login da conta,
+  que pode ser o do arquivo ativo. O cadastro espera a vez do ciclo do agy (`geral`), e o que decide se ele entra se confere
+  depois dela. Ele sai quando: entrou; o arquivo abriu e não é um login; é de outra conta (o que esperou deixa uma cópia em
+  `copias/`: com o agente parado, a pessoa pode ter entrado à mão); a conta ganhou aqui um que vence depois, com as duas
+  validades conhecidas; a pessoa cancelou, ou o dono removeu a conta no painel. O resto espera. O que esperou, numa conta que já
+  está neste computador, só vai à nuvem com a posse curta dela, como o do Claude (`registrarLogin`). Os limites: o programa do
+  agy que sobrevive à morte do agente e termina depois grava no arquivo ativo, que já é o da conta de antes; e o arquivo que não
+  declara o e-mail, depois de esperar, entra sem nome, porque o `/usage` só responde pela conta em uso. Voltar a uma versão
+  anterior deixa a pasta parada, e o login guardado nela só entra com a 0.33.5 ou mais nova; se o agente parou bem no meio de um
+  login, é ali que está o arquivo de antes (`antes`), que uma versão anterior não devolve sozinha.
 - **Painel:** Conectar escolhe o assistente; o aviso de conta livre fora dos projetos e a lista de contas que um projeto
   marca ignoram as do agy (a já marcada fica, para desmarcar).
 - **Guardas estruturais:** `agente/test/provedor-lacos.test.ts` (todo laço sobre `estado.contas` filtra o provedor ou

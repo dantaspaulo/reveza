@@ -17,7 +17,8 @@
 // O login novo que não abriu, ou que não se cadastrou, não se perde (0.33.5; antes, o de antes voltava por cima dele).
 // Cada login tem uma pasta (`login-agy-guardado/<id>`), do começo até ele entrar ou sair: o pedido, o arquivo de antes e,
 // se precisar esperar, o novo, que sai do lugar mudando de pasta, sem precisar abrir. `conferirDeNovo` repete o fim do
-// login a cada minuto e depois de religar.
+// login a cada minuto e depois de religar: a lista de quem espera é o disco. O que esperou só se confere com o arquivo de
+// antes já no lugar, porque é com o login da conta que ele se compara.
 //
 // Enquanto o arquivo de antes não volta, o arquivo ativo não é de nenhuma conta do rodízio: o Agente segura o
 // ciclo do agy, a posse da ativa dele e a atribuição da nuvem até lá (agente.ts). E um login só começa
@@ -32,7 +33,7 @@ import { emailDoTokenDe, expiraEmDe, oauthDe, type Blob } from "./credenciais/bl
 import type { CredenciaisAgyArquivo } from "./credenciais/agy.js";
 import { lerPasta, PRINCIPAL } from "./credenciais/tipos.js";
 import { t } from "./i18n.js";
-import { EMAIL_VALIDO, ID_VALIDO, PROCESSO_ACABADO } from "./logins.js";
+import { EMAIL_VALIDO, ID_VALIDO, ILEGIVEL_AVISO_S, PROCESSO_ACABADO } from "./logins.js";
 import type { Trocador } from "./troca.js";
 import { gravarAtomico, gravarJson, lerJson } from "./util/arquivos.js";
 import type { Processo } from "./util/executor.js";
@@ -42,7 +43,7 @@ export type EstadoLoginAgy = "aguardando" | "ok" | "erro";
 
 export interface LoginAgy {
   id: string;
-  /** Vazio: o pedido que estava no disco não abre, e não se sabe que conta era. */
+  /** Vazio: o pedido que estava no disco ainda não abriu, e não se sabe que conta era. */
   email: string;
   /** A conta da nuvem que se pediu (Entrar de novo), quando o pedido a disse. */
   contaId: string | null;
@@ -80,13 +81,12 @@ function pedidoAnotado(v: unknown): Pick<LoginAgy, "email" | "contaId" | "inicia
 
 /** Muda um arquivo de pasta, sem precisar abrir. `para` nunca fica pela metade, nem com as pastas em discos diferentes. */
 function mover(de: string, para: string): void {
+  fs.mkdirSync(path.dirname(para), { recursive: true, mode: 0o700 }); // a do agy pode ter sumido no meio do login
   try {
     fs.renameSync(de, para);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
-    const tmp = `${para}.tmp`;
-    fs.copyFileSync(de, tmp);
-    fs.renameSync(tmp, para);
+    gravarAtomico(para, fs.readFileSync(de)); // vai ao disco antes de a origem sair
     fs.rmSync(de);
   }
 }
@@ -116,8 +116,6 @@ export class LoginsAgy {
   /** Os que acabaram e ainda têm pasta: o que esperar, devolver ou apagar. */
   private aConferir = new Map<string, LoginAgy>();
   private fins = new Map<string, Promise<void>>();
-  /** Os que o disco guarda de antes de o agente religar já foram lidos? */
-  private lidos = false;
 
   constructor(
     private trocador: Trocador,
@@ -133,8 +131,11 @@ export class LoginsAgy {
 
   /** Há login aberto, ou o arquivo de antes de algum ainda não voltou: o arquivo ativo não é de conta nenhuma. */
   emAndamento(): boolean {
-    this.lerAnotados();
-    return [...this.mapa.values()].some((l) => l.estado === "aguardando" || fs.existsSync(this.antes(l)));
+    return !this.lerAnotados() || [...this.mapa.values()].some((l) => l.estado === "aguardando" || this.temAntes(l));
+  }
+
+  private temAntes(l: LoginAgy): boolean {
+    return fs.existsSync(this.antes(l));
   }
 
   // As pastas dos logins ficam fora da pasta de trabalho do agy, que ele trata como um projeto dele.
@@ -155,35 +156,45 @@ export class LoginsAgy {
     gravarJson(path.join(this.pasta(l), PEDIDO), { email, contaId, iniciadaEm, encerrado });
   }
 
-  /** Os logins que ficaram no disco quando o agente parou. */
-  private lerAnotados(): void {
-    if (this.lidos) return;
-    this.lidos = true;
-    let ids: string[];
+  /** Os logins que ficaram no disco quando o agente parou. Falso: a lista não abriu, e não se sabe se há algum. */
+  private lerAnotados(): boolean {
+    let ids: string[] = [];
     try {
       ids = fs.readdirSync(this.base);
-    } catch {
-      return; // nunca houve um
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") return false;
     }
     for (const id of ids) {
       if (!ID_VALIDO.test(id) || this.mapa.has(id)) continue;
-      const pedido = pedidoAnotado(lerJson(path.join(this.base, id, PEDIDO))) ?? { email: "", contaId: null, iniciadaEm: this.relogio.agora(), encerrado: false };
-      const login: LoginAgy = { id, ...pedido, estado: "erro", url: null, mensagem: "", conta: null, saida: [], proc: PROCESSO_ACABADO, concluido: Promise.resolve() };
+      const iniciadaEm = this.relogio.agora();
+      const login: LoginAgy = { id, email: "", contaId: null, iniciadaEm, encerrado: false, estado: "erro", url: null, mensagem: "", conta: null, saida: [], proc: PROCESSO_ACABADO, concluido: Promise.resolve() };
+      this.lerPedido(login);
       this.mapa.set(id, login);
       this.aConferir.set(id, login);
     }
+    return true;
   }
 
-  /** Há login à espera de se conferir? */
+  /** O pedido que está na pasta, no login que veio do disco. Falso: não abriu. */
+  private lerPedido(l: LoginAgy): boolean {
+    const pedido = pedidoAnotado(lerJson(path.join(this.pasta(l), PEDIDO)));
+    if (pedido) Object.assign(l, pedido);
+    return !!pedido;
+  }
+
+  /** Há login à espera de se conferir? (O que ficou sem pedido não conta: não se sabe de que conta ele é.) */
   esperando(): boolean {
     this.lerAnotados();
-    return this.aConferir.size > 0;
+    return [...this.aConferir.values()].some((l) => l.email);
   }
 
   /** Repete o fim dos logins que ficaram à espera. O ciclo chama a cada minuto, sem esperar por isto. */
   async conferirDeNovo(): Promise<void> {
     this.lerAnotados();
-    for (const l of [...this.aConferir.values()]) await this.finalizarUmaVez(l);
+    for (const l of [...this.aConferir.values()]) {
+      // com o arquivo de antes de outro fora do lugar, o arquivo ativo não é o da conta com que este se compara
+      if (![...this.mapa.values()].some((x) => x !== l && this.temAntes(x))) await this.finalizarUmaVez(l);
+    }
   }
 
   /** Os logins que esperam por esta conta da nuvem (`email`: o da conta do agy daqui, se há): quem a remove cancela todos. */
@@ -366,11 +377,15 @@ export class LoginsAgy {
   private async finalizar(login: LoginAgy): Promise<void> {
     if (login.encerrado) return this.sair(login);
     login.esperou = this.aConferir.has(login.id);
-    if (!login.email) return this.semPedido(login);
-    // o login novo está no arquivo ativo até o de antes voltar, e na pasta dele se já teve de sair do lugar
-    const guardado = fs.existsSync(this.cred.nome(this.pasta(login))) || !fs.existsSync(this.antes(login));
+    // o que esperou se compara com o login da conta, que pode ser o arquivo de antes: ele volta primeiro
+    if (login.esperou && !this.devolver(login, true)) return;
+    if (!login.email && !this.lerPedido(login)) return this.semPedido(login);
+    if (login.encerrado) return this.sair(login);
+    // o login novo está no arquivo ativo até o de antes voltar, e na pasta dele depois
+    const onde = this.temAntes(login) ? PRINCIPAL : this.pasta(login);
     // undefined: o arquivo está lá e não abriu
-    const blob = await lerPasta(this.cred, guardado ? this.pasta(login) : PRINCIPAL).catch(() => undefined);
+    const blob = await lerPasta(this.cred, onde).catch(() => undefined);
+    if (login.encerrado) return this.sair(login);
     if (blob === undefined) return this.adiar(login, textoDoArquivoMudo(login.email));
     if (!blob || !oauthDe(blob, "agy").accessToken) {
       login.estado = "erro";
@@ -391,23 +406,20 @@ export class LoginsAgy {
         `The sign-in came in as ${declarado}, not as ${login.email}. Try again and, on the sign-in page, sign in with ${login.email}.`,
       );
       this.trocador.evento("erro", `Login do agy pedido para ${login.email} entrou como ${declarado}; descartado.`, { login: login.id });
+      // com o agente parado, a pessoa pode ter entrado à mão nessa conta
+      if (login.esperou) this.trocador.guardarCopiaDaPrincipal(blob);
       this.sair(login);
       return this.aoTerminar(login, null);
     }
-    if (login.esperou) {
-      const maisNovo = await this.contaTemMaisNovo(login.email, blob).catch(() => undefined);
-      if (maisNovo === undefined) return this.adiar(login, textoDoArquivoMudo(login.email));
-      if (maisNovo) {
-        login.estado = "ok";
-        login.mensagem = t(`${login.email} já entrou de novo no agy depois deste login: ele não faz falta.`, `${login.email} already signed in to agy again after this sign-in: it is not needed.`);
-        this.trocador.evento("info", login.mensagem, { login: login.id });
-        return this.sair(login);
-      }
+    const imp = await this.cadastrar(login, blob);
+    if (typeof imp === "string") {
+      if (login.encerrado) return this.sair(login);
+      if (imp !== "tem mais novo") return this.adiar(login, imp);
+      login.estado = "ok";
+      login.mensagem = t(`${login.email} já entrou de novo no agy depois deste login: ele não faz falta.`, `${login.email} already signed in to agy again after this sign-in: it is not needed.`);
+      this.trocador.evento("info", login.mensagem, { login: login.id });
+      return this.sair(login);
     }
-    // o que esperou pode encontrar o ciclo do agy trabalhando nas mesmas pastas
-    const cadastro = login.esperou ? this.trocador.geral.com(() => this.importar(blob)) : this.importar(blob);
-    const imp = await cadastro.catch(() => null);
-    if (!imp) return this.adiar(login, textoDoCadastro(login.email));
     login.estado = "ok";
     login.conta = imp.id;
     login.mensagem = t(`${imp.email ?? login.email} (conta do agy) conectada.`, `${imp.email ?? login.email} (agy account) connected.`);
@@ -416,6 +428,21 @@ export class LoginsAgy {
     // os que esperavam pela mesma conta, de antes deste, não fazem mais falta
     for (const l of this.aConferir.values()) if (l !== login && l.email === login.email && l.iniciadaEm <= login.iniciadaEm) this.sair(l);
     await this.aoTerminar(login, imp.id);
+  }
+
+  /**
+   * Põe o login na conta. Um texto: não entrou, e por quê. O ciclo do agy pode segurar a vez por minutos: o que decide se ele
+   * entra se confere depois dela, porque nesse meio a pessoa cancela, a conta sai no painel ou ganha outro login.
+   */
+  private cadastrar(login: LoginAgy, blob: Blob): Promise<{ id: string; email: string | null } | "tem mais novo" | string> {
+    return this.trocador.geral.com(async () => {
+      if (login.esperou) {
+        const maisNovo = await this.contaTemMaisNovo(login.email, blob).catch(() => undefined);
+        if (maisNovo === undefined) return textoDoArquivoMudo(login.email);
+        if (maisNovo) return "tem mais novo";
+      }
+      return (!login.encerrado && (await this.importar(blob).catch(() => null))) || textoDoCadastro(login.email);
+    });
   }
 
   /** O login acabou e ainda não entrou. Nada dele se perde, e quem estava usando o agy volta à conta de antes já. */
@@ -428,10 +455,13 @@ export class LoginsAgy {
     await this.aoTerminar(login, null);
   }
 
-  /** O pedido que estava no disco não abre: sem saber que conta era, o login novo não entra, e também não se apaga. */
+  /**
+   * O pedido que estava no disco não abre. Pode ser só agora (no Windows, outro programa com ele aberto): espera alguns minutos.
+   * Depois, sem saber que conta era, o login novo não entra, e também não se apaga; sem login nenhum, a pasta sai.
+   */
   private async semPedido(login: LoginAgy): Promise<void> {
-    this.devolver(login, true);
-    if (login.mensagem) return;
+    if (login.mensagem || this.relogio.agora() - login.iniciadaEm < ILEGIVEL_AVISO_S) return;
+    if (!fs.existsSync(this.cred.nome(this.pasta(login)))) return this.sair(login);
     login.mensagem = t(
       "Um login do agy feito neste computador ficou guardado, mas o pedido dele não abre: entre de novo nessa conta.",
       "An agy sign-in made on this computer was kept, but its request does not open: sign in to that account again.",
@@ -440,12 +470,13 @@ export class LoginsAgy {
     await this.aoTerminar(login, null);
   }
 
-  /** Enquanto este login esperava, a conta ganhou aqui outro emitido depois? Erro: o dela não abriu. */
+  /** Enquanto este login esperava, a conta ganhou aqui outro emitido depois? Sem as duas validades, não. Erro: o dela não abriu. */
   private async contaTemMaisNovo(email: string, blob: Blob): Promise<boolean> {
     const id = this.trocador.contaPorEmail(email);
     if (!id || this.trocador.estado.contas[id]!.precisaLogin) return false;
     const atual = await lerPasta(this.cred, this.trocador.entradaDe(id));
-    return !!oauthDe(atual, "agy").refreshToken && expiraEmDe(atual, "agy") >= expiraEmDe(blob, "agy");
+    const vence = expiraEmDe(blob, "agy");
+    return !!oauthDe(atual, "agy").refreshToken && vence > 0 && expiraEmDe(atual, "agy") > vence;
   }
 
   /** Nada mais a aproveitar deste login: o de antes volta e a pasta sai. O que não der fica anotado, e se repete. */
@@ -475,7 +506,7 @@ export class LoginsAgy {
     const antes = this.antes(login);
     const ativo = this.cred.nome(PRINCIPAL);
     const novo = this.cred.nome(this.pasta(login));
-    if (!fs.existsSync(antes)) return true;
+    if (!this.temAntes(login)) return true;
     try {
       if (guardar && !fs.existsSync(novo) && fs.existsSync(ativo)) mover(ativo, novo);
       if (fs.statSync(antes).size) mover(antes, ativo);

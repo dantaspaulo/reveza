@@ -51,7 +51,7 @@ const base = () => path.join(m.c.base, "login-agy-guardado");
 const esperam = () => (fs.existsSync(base()) ? fs.readdirSync(base()).map((x) => path.join(base(), x)) : []);
 
 /** Uma chamada do sistema que falha quando o teste manda, como um arquivo preso por outro programa ou sem permissão. */
-function falhar(fn: "readFileSync" | "renameSync" | "rmSync" | "openSync" | "mkdirSync" | "copyFileSync", quando: (...a: string[]) => boolean, code = "EACCES") {
+function falhar(fn: "readFileSync" | "readdirSync" | "renameSync" | "rmSync" | "openSync" | "mkdirSync" | "copyFileSync", quando: (...a: string[]) => boolean, code = "EACCES") {
   const alvo = fsMutavel as unknown as Record<string, (...a: unknown[]) => unknown>;
   const original = alvo[fn]!;
   let vezes = 0;
@@ -407,6 +407,77 @@ describe("enquanto um login do agy espera", () => {
     assert.equal(contaDe(NOVA), undefined);
   });
 
+  for (const como of ["cancelado", "a conta foi removida no painel"])
+    test(`${como} enquanto o cadastro esperava a vez: ele não entra`, async () => {
+      await preparar();
+      const contaId = banco.conta(NOVA, null, "agy").id;
+      const l = await entrar(login("N1", NOVA), { contaId, antes: () => calar(ativo(), 1) });
+      let soltar!: () => void;
+      const ciclo = m.agente.trocadorAgy.geral.com(() => new Promise<void>((r) => (soltar = r))); // o ciclo do agy, lendo o uso
+      const conferencia = m.agente.loginsAgy.conferirDeNovo();
+      await new Promise((r) => setTimeout(r, 20));
+      if (como === "cancelado") assert.equal(m.agente.loginsAgy.cancelar(l.id).ok, true);
+      else {
+        banco.contas.delete(contaId);
+        banco.removidas.push({ conta_id: contaId, email: NOVA });
+        await m.agente.esquecerRemovidas(true);
+      }
+      soltar();
+      await Promise.all([ciclo, conferencia]);
+      await m.agente.esperar();
+      assert.equal(contaDe(NOVA), undefined);
+      assert.equal(l.mensagem, "Cancelado.");
+      assert.deepEqual(esperam(), []);
+      assert.equal(banco.chamadas.filter((c) => c.fn === "registrarConta" && c.args[0] === NOVA).length, 0);
+    });
+
+  test("o agy não diz até quando o login vale: o recém-feito entra, e não o de antes", async () => {
+    await preparar();
+    const semValidade = (tok: string) => {
+      const b = login(tok, NOVA) as { token: Record<string, unknown> };
+      delete b.token.expiry;
+      return b as Blob;
+    };
+    const id = await conta(NOVA, "V1");
+    await cred.gravar(e().contas[id]!.pasta, semValidade("V1"));
+    await entrar(semValidade("N1"), { antes: () => calar(ativo(), 1) });
+    await minutos(1);
+    assert.equal(naConta(NOVA), "N1");
+  });
+
+  test("a conta que saiu no painel, e a pessoa a conectou de novo: esse login entra", async () => {
+    await preparar();
+    const contaId = banco.conta(NOVA, null, "agy").id;
+    e().contas[await conta(NOVA, "V1", -5)]!.contaId = contaId;
+    banco.contas.delete(contaId);
+    banco.removidas.push({ conta_id: contaId, email: NOVA });
+    const r = await m.agente.executar({ id: 1, acao: "conectar_agy", corpo: { email: NOVA } });
+    await m.agente.esperar();
+    const l = m.agente.loginsAgy.mapa.get((r.corpo as { login_id: string }).login_id)!;
+    gravou(login("N1", NOVA));
+    calar(ativo(), 1);
+    proc.fim(0);
+    await l.concluido;
+    await minutos(1);
+    assert.equal(naConta(NOVA), "N1");
+    assert.equal(l.estado, "ok");
+  });
+
+  test("com outro login no meio, o que espera não se compara com ele", async () => {
+    await preparar();
+    const l = await entrar(login("A2", "a@exemplo.com"), { email: "a@exemplo.com", antes: () => calar(ativo(), 1) });
+    const outro = await m.agente.loginsAgy.iniciar(NOVA);
+    gravou(login("N1", NOVA, 9));
+    await m.agente.loginsAgy.conferirDeNovo();
+    assert.equal(tokenEm(path.join(base(), l.id, ARQUIVO_TOKEN_AGY)), "A2", "espera o outro acabar");
+    proc.fim(0);
+    await outro.concluido;
+    await minutos(1);
+    assert.equal(naConta("a@exemplo.com"), "A2");
+    assert.equal(naConta(NOVA), "N1");
+    assert.equal(tokenEm(ativo()), "A1");
+  });
+
   test("o painel diz qual é a conta, e o pedido guarda", async () => {
     await preparar();
     const contaId = banco.conta(NOVA, null, "agy").id;
@@ -480,9 +551,9 @@ describe("o arquivo novo do agy não sai do lugar (no Windows, outro programa co
 
 describe("o agente para no meio de um login do agy", () => {
   /** O login aberto, e o agente que morre antes de ver o fim dele. */
-  async function morrer(b: Blob | null, semAtiva = false) {
+  async function morrer(b: Blob | null, semAtiva = false, email = NOVA) {
     await preparar({ semAtiva });
-    await m.agente.loginsAgy.iniciar(NOVA);
+    await m.agente.loginsAgy.iniciar(email);
     if (b) gravou(b);
     religar();
   }
@@ -508,6 +579,23 @@ describe("o agente para no meio de um login do agy", () => {
     assert.deepEqual(esperam(), []);
   });
 
+  test("no Entrar de novo da conta em uso: o novo fica na conta dela, e não se compara com ele mesmo", async () => {
+    await morrer(login("A2", "a@exemplo.com"), false, "a@exemplo.com");
+    await minutos(1);
+    assert.equal(naConta("a@exemplo.com"), "A2");
+    assert.equal(tokenEm(ativo()), "A1");
+    assert.equal(eventos(/não faz falta/).length, 0);
+    assert.deepEqual(esperam(), []);
+  });
+
+  test("e a pessoa entrou à mão enquanto ele estava parado: uma cópia desse login fica guardada", async () => {
+    await morrer(login("M1", "mao@exemplo.com"));
+    await minutos(1);
+    assert.equal(tokenEm(ativo()), "A1");
+    const copias = path.join(m.c.base, "copias");
+    assert.ok(fs.readdirSync(copias).some((x) => fs.readFileSync(path.join(copias, x), "utf8").includes("M1")));
+  });
+
   test("depois de entrar na conta errada: ela não entra, e a de antes volta", async () => {
     await morrer(login("X1", "outra@exemplo.com"));
     await minutos(1);
@@ -531,12 +619,50 @@ describe("o agente para no meio de um login do agy", () => {
     await morrer(login("N1", NOVA));
     const [pasta] = esperam();
     fs.writeFileSync(path.join(pasta!, "pedido.json"), "{");
-    await minutos(3);
+    await minutos(1);
+    assert.equal(tokenEm(ativo()), "A1", "a de antes não espera");
+    assert.equal(eventos(/o pedido dele não abre/).length, 0);
+    await minutos(8);
     assert.equal(tokenEm(ativo()), "A1");
     assert.equal(tokenEm(path.join(pasta!, ARQUIVO_TOKEN_AGY)), "N1");
     assert.equal(Object.values(e().contas).length, 1);
     assert.equal(eventos(/o pedido dele não abre/).length, 1);
     assert.equal(m.agente.loginsAgy.emAndamento(), false);
+    assert.equal(m.agente.loginsAgy.esperando(), false, "não há o que perguntar à nuvem a cada minuto por ele");
+  });
+
+  test("o pedido não abre só naquela hora: a de antes volta já, e o login entra no minuto seguinte, sem aviso", async () => {
+    await morrer(login("N1", NOVA));
+    const [pasta] = esperam();
+    const preso = calar(path.join(pasta!, "pedido.json"));
+    await minutos(2);
+    assert.equal(tokenEm(ativo()), "A1");
+    preso.soltar();
+    await minutos(1);
+    assert.equal(naConta(NOVA), "N1");
+    assert.equal(eventos(/o pedido dele não abre/).length, 0);
+    assert.deepEqual(esperam(), []);
+  });
+
+  test("a lista dos que esperam não abre naquela hora: o agy espera, e tudo se acerta quando ela abre", async () => {
+    await morrer(login("N1", NOVA));
+    const presa = falhar("readdirSync", (p) => p === base(), "EBUSY");
+    await minutos(2);
+    assert.equal(m.agente.loginsAgy.emAndamento(), true);
+    assert.equal(e().ativaAgy, contaDe("a@exemplo.com")!.id, "o login que está no lugar do dela não vira a conta em uso");
+    presa.soltar();
+    await minutos(1);
+    assert.equal(naConta(NOVA), "N1");
+    assert.equal(tokenEm(ativo()), "A1");
+  });
+
+  test("antes de anotar o pedido: a pasta vazia sai, sem aviso", async () => {
+    await preparar();
+    fs.mkdirSync(path.join(base(), "0".repeat(32)), { recursive: true });
+    await minutos(9);
+    assert.deepEqual(esperam(), []);
+    assert.equal(eventos(/pedido dele não abre|não terminou/).length, 0);
+    assert.equal(tokenEm(ativo()), "A1");
   });
 });
 
@@ -555,7 +681,17 @@ describe("o começo do login do agy", () => {
 
   test("a pasta do agy em outro disco: copia inteiro e tira, na ida e na volta", async () => {
     await preparar();
-    const outroDisco = falhar("renameSync", (de, para) => de.startsWith(m.c.base) !== para.startsWith(m.c.base), "EXDEV");
+    // a cópia vai ao disco antes de a origem sair: sem isto, uma queda de energia deixaria a conta em uso sem login
+    let gravadas = 0;
+    const outroDisco = falhar("renameSync", (de, para) => de.startsWith(m.c.base) !== para.startsWith(m.c.base) && ((gravadas = 0), true), "EXDEV");
+    const rm = falhar("rmSync", (p) => p.endsWith(ARQUIVO_TOKEN_AGY) && gravadas === 0, "EIO");
+    const fsync = fsMutavel.fsyncSync;
+    fsMutavel.fsyncSync = (fd) => (gravadas++, fsync(fd));
+    syncBuiltinESMExports();
+    desfazer.push(() => {
+      fsMutavel.fsyncSync = fsync;
+      syncBuiltinESMExports();
+    });
     const l = await m.agente.loginsAgy.iniciar(NOVA);
     assert.equal(fs.existsSync(ativo()), false);
     gravou(login("N1", NOVA));
@@ -566,6 +702,20 @@ describe("o começo do login do agy", () => {
     await minutos(1);
     assert.equal(naConta(NOVA), "N1");
     assert.ok(outroDisco.vezes() >= 3);
+    assert.equal(rm.vezes(), 0);
     assert.deepEqual(fs.readdirSync(m.c.principalAgyDir), [ARQUIVO_TOKEN_AGY], "nenhum pedaço fica para trás");
   });
+
+  for (const fim of ["cancelado", "o programa acabou"])
+    test(`a pasta do agy some no meio (${fim}): ela volta, com o login de antes`, async () => {
+      await preparar();
+      const l = await m.agente.loginsAgy.iniciar(NOVA);
+      fs.rmSync(m.c.principalAgyDir, { recursive: true, force: true });
+      if (fim === "cancelado") m.agente.loginsAgy.cancelar(l.id);
+      else proc.fim(0);
+      await l.concluido;
+      await minutos(1);
+      assert.equal(tokenEm(ativo()), "A1");
+      assert.equal(m.agente.loginsAgy.emAndamento(), false);
+    });
 });

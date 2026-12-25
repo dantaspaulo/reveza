@@ -3437,6 +3437,7 @@ export class Agente {
         if (lista && !lista.has(email)) return recusa(403, "este computador só conecta as contas da lista dele (contas-permitidas.txt)");
         const obstaculo = await this.loginsAgy.obstaculo();
         if (obstaculo) return recusa(409, obstaculo);
+        this.fundo(this.esquecerRemovidas(true)); // como no do Claude, acima
         const l = await this.loginsAgy.iniciar(email, UUID_VALIDO.test(String(corpo.conta_id)) ? String(corpo.conta_id) : null);
         await this.loginsAgy.aguardarEndereco(l);
         return { status: 200, corpo: { ok: true, login_id: l.id, url: l.url, janela: null, estado: l.estado, mensagem: l.mensagem } };

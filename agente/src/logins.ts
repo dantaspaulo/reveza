@@ -74,7 +74,7 @@ const LOGIN_ATE_S = 15 * 60;
 /** Um login à espera não se confere em mais tempo (acordado) que isto: os outros seguem, e este só volta quando ele acabar. */
 export const CONFERIR_PRESO_S = 600;
 /** Uma anotação que não abre por este tempo vira um aviso, uma vez. */
-const ILEGIVEL_AVISO_S = 300;
+export const ILEGIVEL_AVISO_S = 300;
 
 /**
  * O pedido de um login (0.33.3), anotado na pasta dele (`LOGIN_A_CONFERIR`) do começo até ele entrar ou sair: o agente pode parar no meio, ou religar

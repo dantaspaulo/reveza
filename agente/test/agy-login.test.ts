@@ -1,6 +1,6 @@
-// Conectar conta do agy pelo painel (v4): o LoginsAgy abre o login do Google apagando o token ativo (com a
-// foto dele na memória), importa o token novo pelo caminho do `reveza agy importar` e restaura a ativa em
-// todo desfecho — sucesso, conta errada, processo que morre, cancelamento. E o comando novo no Agente:
+// Conectar conta do agy pelo painel (v4): o LoginsAgy abre o login do Google tirando o token ativo do lugar,
+// importa o token novo pelo caminho do `reveza agy importar` e devolve a ativa em
+// todo desfecho: sucesso, conta errada, processo que morre, cancelamento. E o comando novo no Agente:
 // recusa clara com sessão do agy aberta, e o ciclo do agy parado enquanto o login está aberto.
 // Tudo com falsos e pastas temporárias: nenhum agy de verdade roda aqui.
 

@@ -21,8 +21,9 @@ regra de quem fica com cada conta, o lançador e o banco da nuvem são os mesmos
   Reveza religue no meio.
 - **A conta que estava em uso no Antigravity volta sempre.** Antes, se o Reveza parasse no meio de um login, ela não voltava.
 - **A conferência que ficou para depois segue as mesmas regras.** Outro e-mail não entra. Um login cancelado, ou de uma conta
-  removida no painel, não volta sozinho. E ele não toma o lugar de um login mais novo, feito neste computador ou em outro. A
-  exceção é a mesma do Claude: a conta que só existia na nuvem e foi pedida pelo Conectar, com o e-mail digitado.
+  removida no painel, não volta sozinho. A exceção é a mesma do Claude: a conta que só existia na nuvem e foi pedida pelo
+  Conectar, com o e-mail digitado. E, numa conta que já está neste computador, ele não toma o lugar de um login mais novo feito
+  em outro.
 - **O registro ficou mais curto e mais claro.** A conta de um projeto que não entra porque o cofre de senhas não respondeu
   aparece uma vez, com o nome do projeto, e não uma vez por minuto. E, no Mac, o registro diz quando o chaveiro não apagou um
   login que devia sair.
