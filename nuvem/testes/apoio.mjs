@@ -16,9 +16,20 @@ const migracoes = path.join(aqui, "..", "migracoes");
 const arquivosDeMigracao = () =>
   readdirSync(migracoes).filter((a) => a.endsWith(".sql") && !a.endsWith(".supabase.sql")).sort();
 
+// Cada teste abre o seu banco, e ele fecha no fim do teste: abertos até o arquivo acabar, passavam de 3 GB de memória. O painel
+// usa este apoio pelo vitest, onde o afterEach do node:test não vale.
+const abertos = [];
+if (!process.env.VITEST) {
+  const { afterEach } = await import("node:test");
+  afterEach(async () => {
+    for (const db of abertos.splice(0)) await db.close();
+  });
+}
+
 // `ate`: para na migração com esse número, para o teste pôr dados de antes e rodar o resto com migrarDe.
 export async function banco({ ate = null } = {}) {
   const db = new PGlite();
+  abertos.push(db);
   await db.exec(readFileSync(path.join(aqui, "supabase-falso.sql"), "utf8"));
   for (const arq of arquivosDeMigracao().filter((a) => ate === null || a.slice(0, 4) <= ate)) {
     await db.exec(readFileSync(path.join(migracoes, arq), "utf8"));
