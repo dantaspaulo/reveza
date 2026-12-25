@@ -58,11 +58,10 @@ export function dominioPedido(opcao, env = {}) {
 export async function dnsPronto(dominio, registro, { fetch: f = globalThis.fetch } = {}) {
   const tipo = registro.tipo === "A" ? "A" : "CNAME";
   try {
-    const r = await buscar(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(dominio)}&type=${tipo}`, {
+    const d = await buscar(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(dominio)}&type=${tipo}`, {
       headers: { accept: "application/dns-json" },
-    }, { fetch: f });
-    if (!r.ok) return false;
-    const d = await r.json();
+    }, { fetch: f }, (r) => (r.ok ? r.json() : null));
+    if (!d) return false;
     const respostas = (d.Answer || []).map((a) => String(a.data).replace(/\.$/, "").toLowerCase());
     return respostas.includes(String(registro.valor).replace(/\.$/, "").toLowerCase());
   } catch {

@@ -2,6 +2,7 @@
 // aceita a conexão e não responde as deixava paradas por 5 minutos (o prazo do Node), sem dizer nada.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import http from "node:http";
 import { acharChatTelegram, testar } from "../lib/alertas.mjs";
@@ -32,11 +33,39 @@ test("o pedido tem prazo do começo ao fim da resposta", { timeout: 10_000 }, as
     assert.ok(Date.now() - de < 5000);
   });
   await servidor("metade", async (url) => {
-    const r = await buscar(url, {}, { prazoMs: 300 });
-    assert.equal(r.status, 200);
-    await assert.rejects(r.json(), { name: "TimeoutError" });
+    await assert.rejects(buscar(url, {}, { prazoMs: 300 }, (r) => r.json()), { name: "TimeoutError" });
   });
   assert.ok(PRAZO_REDE_MS >= 10_000 && PRAZO_REDE_MS <= 30_000);
+});
+
+test("0.33.2: o prazo vale mesmo quando o pedido, ou a leitura da resposta, não obedece ao corte", { timeout: 10_000 }, async () => {
+  const nunca = () => new Promise(() => undefined);
+  const jeitos = {
+    "o pedido não volta": [async () => nunca(), undefined],
+    "a resposta não termina": [async () => ({ ok: true, status: 200, json: nunca }), (r) => r.json()],
+  };
+  for (const [jeito, [f, ler]] of Object.entries(jeitos)) {
+    const de = Date.now();
+    await assert.rejects(buscar("https://exemplo.com/", {}, { fetch: f, prazoMs: 100 }, ler), { name: "TimeoutError" }, jeito);
+    assert.ok(Date.now() - de < 5000, jeito);
+  }
+});
+
+test("0.33.2: com a resposta na mão, o relógio e a conexão não seguram o programa aberto", { timeout: 20_000 }, async () => {
+  await servidor("metade", async (url) => {
+    const programa = `import { buscar } from ${JSON.stringify(new URL("../lib/rede.mjs", import.meta.url).href)};
+      const r = await buscar(${JSON.stringify(url)});
+      console.log(r.status, r.headers.get("content-type"));`;
+    const filho = spawn(process.execPath, ["--input-type=module", "-e", programa], { stdio: ["ignore", "pipe", "inherit"] });
+    let saida = "";
+    filho.stdout.on("data", (d) => (saida += d));
+    const fim = new Promise((r) => filho.on("close", r));
+    const relogio = setTimeout(() => filho.kill(), 8000);
+    const codigo = await fim;
+    clearTimeout(relogio);
+    assert.equal(codigo, 0, "o programa termina sozinho, sem esperar os 15 s nem o corpo que não acaba");
+    assert.equal(saida.trim(), "200 application/json");
+  });
 });
 
 test("alertas e domínio passam o prazo ao pedido e dizem que não houve resposta", async () => {
