@@ -130,14 +130,15 @@ describe("Entrar de novo: o computador do login (0.31.0)", () => {
   const CONTA = "conta-pessoal"
 
   it("vem no computador que está com a conta, com o nome à vista, e não no primeiro da lista", async () => {
-    const { comando } = await montar((base) => {
+    const { base, comando } = await montar((base) => {
       const estado = estadoCom(base, ["pc-notebook", "pc-desktop"], { id: CONTA, precisaLogin: true, posse: posse("pc-desktop") })
       return { estado, conta: daBase(estado, CONTA) }
     })
     expect(texto()).toContain("A janela do login vai abrir em Desktop.")
     await clicar(botao("Abrir o login no computador"))
     expect(comando).toHaveBeenCalledTimes(1)
-    expect(comando.mock.calls[0]!.slice(0, 2)).toEqual(["pc-desktop", "entrar_de_novo"])
+    // com a conta, e não só o e-mail: é por ela que o computador sabe que foi removida enquanto o login esperava (0.33.3)
+    expect(comando.mock.calls[0]).toEqual(["pc-desktop", "entrar_de_novo", { conta_id: CONTA, email: daBase(base, CONTA).email }])
     expect(texto()).toContain("Login pedido em Desktop")
   })
 

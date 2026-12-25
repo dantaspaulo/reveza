@@ -254,7 +254,9 @@ export function DialogoLogin({
       : agy
         ? "conectar_agy"
         : "conectar"
-    const [ok, c] = await acao(() => fonte.comando(destino, acaoConectar, { email: email.trim().toLowerCase() }))
+    // a conta pedida vai junto: se ela for removida enquanto o login espera, ele não a traz de volta (0.33.3)
+    const pedida = conta && !agy ? { conta_id: conta.id } : {}
+    const [ok, c] = await acao(() => fonte.comando(destino, acaoConectar, { ...pedida, email: email.trim().toLowerCase() }))
     setEnviando(false)
     if (ok) {
       setPcDoPedido(destino)
