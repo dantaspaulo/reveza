@@ -143,13 +143,14 @@ só as do provedor:
    porque um agente sem a v4 tem de recusar o que não sabe fazer: ele nem aceita a ação na reserva.
 2. **O login do agy não tem pasta por conta.** O programa guarda UM token, no arquivo ativo, e só abre o
    login quando não acha token válido nele. O `LoginsAgy` (agente/src/logins-agy.ts, o irmão do `Logins`)
-   faz então: foto do token ativo na memória → apaga o arquivo → roda o `agy` puro (`AgyCli.login`, sem
+   faz então: tira o arquivo ativo do lugar → roda o `agy` puro (`AgyCli.login`, sem
    subcomando: é a primeira execução que dispara o OAuth do Google) → o token novo que aparece no arquivo é
    conferido (o e-mail que o PRÓPRIO arquivo declara, `id_token_email`; conta errada é descartada, como no
    login do Claude) e importado pelo caminho do `reveza agy importar` (`importarContasAgy`, com o blob
-   sozinho numa pasta temporária) → a foto é restaurada. A conta nova entra no rodízio como importada,
-   **nunca como a ativa**; quem a ativa depois é a decisão, local ou da nuvem. A restauração acontece em
-   todo desfecho: sucesso, erro, conta errada, cancelamento, desligamento do agente.
+   sozinho numa pasta temporária) → o de antes volta. A conta nova entra no rodízio como importada,
+   **nunca como a ativa**; quem a ativa depois é a decisão, local ou da nuvem. O de antes volta em
+   todo desfecho: sucesso, erro, conta errada, cancelamento, desligamento do agente. Onde ele fica no meio do
+   caminho, e o que acontece com o login novo que não abre na hora: `docs/ARQUITETURA.md`, seção 6j (0.33.5).
 3. **Navegador local × headless.** Com navegador no computador (o PC), o agy abre o navegador sozinho e o
    login termina quando o token aparece no arquivo — o painel nem precisa do código. Sem navegador
    (servidor/SSH), o agy imprime o endereço do Google e espera o código colado: o endereço sai pelas linhas

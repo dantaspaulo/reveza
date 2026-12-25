@@ -7,6 +7,31 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.33.5 · 25/12/2026
+
+Conserto do fim do login no Antigravity (o segundo assistente que o Reveza atende), igual ao que a 0.33.3 fez no Claude. Mudam
+o programa dos computadores e um detalhe do painel, que no Entrar de novo do Antigravity passa a dizer também qual é a conta. A
+regra de quem fica com cada conta, o lançador e o banco da nuvem são os mesmos.
+
+### O que muda
+
+- **Entrar numa conta do Antigravity não se perde mais por uma falha de um instante.** Se o arquivo do login não abria bem na
+  hora em que ele terminava, ou se o cadastro da conta falhava, o Reveza devolvia o login de antes por cima do novo, e o novo
+  sumia. Agora ele guarda o novo à parte, avisa que não precisa entrar de novo e tenta sozinho a cada minuto, mesmo que o
+  Reveza religue no meio.
+- **A conta que estava em uso no Antigravity volta sempre.** Antes, se o Reveza parasse no meio de um login, ela não voltava.
+- **A conferência que ficou para depois segue as mesmas regras.** Outro e-mail não entra. Um login cancelado, ou de uma conta
+  removida no painel, não volta sozinho. E ele não toma o lugar de um login mais novo, feito neste computador ou em outro. A
+  exceção é a mesma do Claude: a conta que só existia na nuvem e foi pedida pelo Conectar, com o e-mail digitado.
+- **O registro ficou mais curto e mais claro.** A conta de um projeto que não entra porque o cofre de senhas não respondeu
+  aparece uma vez, com o nome do projeto, e não uma vez por minuto. E, no Mac, o registro diz quando o chaveiro não apagou um
+  login que devia sair.
+
+### Quem precisa fazer alguma coisa
+
+- Ninguém: os computadores se atualizam sozinhos. A exceção é a da 0.33.1: o computador que parou de se atualizar sozinho
+  precisa de um clique em Atualizar, em Computadores, no painel.
+
 ## 0.33.4 · 25/12/2026
 
 Um comando do Claude Code deixa de esperar conta à toa. Muda uma palavra no lançador (o arquivo que abre o Claude Code nos

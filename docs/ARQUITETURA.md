@@ -204,6 +204,8 @@ O token de renovação gira a cada uso. Dois computadores com a mesma cópia que
   `.credentials.json` da pasta. Com o chaveiro trancado, o login termina com "Login successful" e vai para esse arquivo (medido
   no 2.1.358); na renovação seguinte, o Claude Code o passa ao chaveiro e apaga o arquivo. `ChaveiroMac.gravar` (que confere no
   chaveiro) e `apagar` também tiram o arquivo, e quem entra na conta já o passa ao chaveiro (`recolher`). A entrada principal fica de fora: um arquivo antigo em `~/.claude` não é do Reveza.
+- O chaveiro que não apaga um login não para quem mandou apagar, como antes, e agora aparece no registro (0.33.5): uma linha por
+  entrada, até ele apagar.
 - Arquivo de login cortado não é silêncio (0.33.3): na saída e na faxina da partida, `lerCopia` o trata como falta de login, e
   a conta é solta com o cofre como está.
 - A renovação confere a posse também antes da segunda tentativa (0.33.1): o computador pode ter dormido na primeira. No
@@ -812,6 +814,17 @@ do agy. O guia de uso e o que foi provado estão em `docs/AGY.md`.
   declarou `agy`, e a atribuição dele sai do computador que deixou de declarar. O `sem_livre` do agy tem trava e texto
   próprios; o conselheiro (0059), as trilhas, a sombra, a folga, o uso estranho (0060) contam só as do Claude.
   `api_estado`: `conta` é a do Claude, `conta_agy` é nova e cada conta traz `provedor`.
+- **O login do agy não se perde no fim (0.33.5).** O agy tem um arquivo de login só, então cada login do painel tem uma pasta,
+  `~/.reveza/login-agy-guardado/<id>/`, do começo até ele entrar ou sair: `pedido.json` (a conta e o e-mail pedidos, nunca o
+  login), `antes` (o arquivo ativo de antes; vazio, não havia nenhum) e, se o novo precisar esperar, ele também. Os arquivos
+  mudam de pasta (`mover`), sem precisar abrir, e enquanto `antes` está lá o arquivo ativo não é de conta nenhuma
+  (`emAndamento`): o ciclo do agy, a posse da ativa dele e outro login esperam. O login que não abriu, ou que não se cadastrou,
+  sai do lugar, o de antes volta na hora, e `conferirDeNovo` repete o fim do login a cada minuto e depois de religar.
+  Ele sai quando: entrou; o arquivo abriu e não é um login; é de outra conta; a conta ganhou aqui um que vence depois; a pessoa
+  cancelou, ou o dono removeu a conta no painel. O resto espera. O que esperou só vai à nuvem com a posse curta da conta, como
+  o do Claude (`registrarLogin`). O limite: o programa do agy que sobrevive à morte do agente e termina depois grava no arquivo
+  ativo, que já é o da conta de antes. Voltar a uma versão anterior deixa a pasta parada, sem efeito: o login guardado nela só
+  entra com a 0.33.5 ou mais nova.
 - **Painel:** Conectar escolhe o assistente; o aviso de conta livre fora dos projetos e a lista de contas que um projeto
   marca ignoram as do agy (a já marcada fica, para desmarcar).
 - **Guardas estruturais:** `agente/test/provedor-lacos.test.ts` (todo laço sobre `estado.contas` filtra o provedor ou
