@@ -470,6 +470,7 @@ test("plano B versão 2 (regra 4): comando que não conversa pergunta sem o proc
     const comandos = [
       ["--version"], ["-v"], ["--help"], ["-h"], ["doctor"], ["update"], ["upgrade"], ["plugin", "list"], ["plugins", "list"],
       ["mcp", "list"], ["stop", "x"], ["kill", "x"], ["logs", "x"], ["rm", "x"], ["purge"], ["auto-mode"], ["import"], ["install"],
+      ["accept-program"], ["accept-program", "/opt/x/git"],
     ];
     for (const args of comandos) {
       const nome = args.join(" ");
