@@ -105,11 +105,8 @@ const textoDoCadastro = (email: string) =>
     `The agy sign-in of ${email} finished, but I could not register the account in Reveza now. No need to sign in again: I kept the sign-in and try on my own every minute.`,
   );
 
-const JA_HA_LOGIN = () =>
-  t(
-    "já há um login do agy em andamento neste computador; termine ou cancele ele antes de abrir outro",
-    "an agy sign-in is already in progress on this computer; finish or cancel it before opening another",
-  );
+/** O login do agy não pode começar agora; a mensagem diz por quê, para o painel. */
+export class LoginRecusado extends Error {}
 
 export const TEXTO_DO_LOGIN_AGY =
   "Se o agy abriu o navegador neste computador, entre por lá na conta Google. Senão, abra o endereço do login (em qualquer aparelho), entre na conta e cole aqui o código que a página mostrar.";
@@ -228,7 +225,11 @@ export class LoginsAgy {
    * ilegível, apagar seria destruir o login de quem está ativo, então nem começa.
    */
   async obstaculo(): Promise<string | null> {
-    if (this.emAndamento()) return JA_HA_LOGIN();
+    if (this.emAndamento())
+      return t(
+        "já há um login do agy em andamento neste computador; termine ou cancele ele antes de abrir outro",
+        "an agy sign-in is already in progress on this computer; finish or cancel it before opening another",
+      );
     const n = await this.cli.processosEmCurso();
     if (n < 0)
       return t(
@@ -259,8 +260,9 @@ export class LoginsAgy {
   }
 
   private async iniciarDentro(email: string, contaId: string | null): Promise<LoginAgy> {
-    // outro login pode ter começado enquanto este esperava a vez
-    if (this.emAndamento()) throw new Error(JA_HA_LOGIN());
+    // enquanto este esperava a vez, outro login pode ter começado, ou a pessoa, aberto uma sessão do agy
+    const porque = await this.obstaculo();
+    if (porque) throw new LoginRecusado(porque);
     // Se a leitura estrita falhar aqui (corrida com o obstaculo), o erro sobe e nada saiu do lugar.
     const havia = await this.cred.lerEstrito(PRINCIPAL);
     const id = randomBytes(16).toString("hex");

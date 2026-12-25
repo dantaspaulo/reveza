@@ -32,7 +32,7 @@ import { idiomaAtual, t, t as t_ } from "./i18n.js";
 import { aplicarAutoUpdater, ASSISTENTE_CONFERIR_S, autoDesligado, erroDoUpdate, modoAssistente, type ModoAssistente } from "./assistente.js";
 import { conferirCodigo, entregarChave, impressaoDaChave, LIGACAO_DUPLA } from "./ligar.js";
 import { Logins, EMAIL_VALIDO, type Bloqueio, type Login } from "./logins.js";
-import { LoginsAgy, type LoginAgy } from "./logins-agy.js";
+import { LoginRecusado, LoginsAgy, type LoginAgy } from "./logins-agy.js";
 import { importarContasAgy } from "./importar-agy.js";
 import { ARQUIVO_TOKEN_AGY } from "./credenciais/agy.js";
 import type { Blob } from "./credenciais/blob.js";
@@ -2187,7 +2187,8 @@ export class Agente {
   private async garantirPosseDaAtivaAgy(): Promise<void> {
     const ativa = this.estado.ativaAgy;
     const c = ativa ? this.estado.contas[ativa] : null;
-    if (!ativa || !c?.contaId || !this.posseAgy || this.posseAgy.temPosseDeUso(ativa)) return;
+    if (!ativa || !c?.contaId || !this.posseAgy) return;
+    if (this.posseAgy.temPosseDeUso(ativa)) return void (this.semPosseAgy = null);
     // A nuvem só dá posse de uso da conta que ela atribuiu a este computador; se atribuiu outra, a troca vem já.
     if (this.estado.nuvem.atribuicaoContaAgy && this.estado.nuvem.atribuicaoContaAgy !== c.contaId) return;
     const r = await this.posseAgy.pegar(ativa, "uso");
@@ -2486,6 +2487,8 @@ export class Agente {
     this.estado.nuvem.atribuicaoContaAgy = a.conta_id;
     const tr = this.trocadorAgy;
     const destino = this.posseAgy.porContaId(a.conta_id);
+    // a que chegou do cofre até a 0.33.5 ficou sem nome: sem ele, o login à mão nela pareceria o de uma conta nova (0.33.6)
+    if (destino && a.email) this.estado.contas[destino]!.email ||= a.email.toLowerCase();
     if (destino && destino === tr.ativaAtual) return void this.semResposta.delete("a do agy");
     if (this.d.sombra) {
       const email = destino ? this.estado.contas[destino]!.email : a.conta_id;
@@ -3465,7 +3468,11 @@ export class Agente {
         const obstaculo = await this.loginsAgy.obstaculo();
         if (obstaculo) return recusa(409, obstaculo);
         this.fundo(this.esquecerRemovidas(true)); // como no do Claude, acima
-        const l = await this.loginsAgy.iniciar(email, UUID_VALIDO.test(String(corpo.conta_id)) ? String(corpo.conta_id) : null);
+        const l = await this.loginsAgy.iniciar(email, UUID_VALIDO.test(String(corpo.conta_id)) ? String(corpo.conta_id) : null).catch((e: Error) => {
+          if (e instanceof LoginRecusado) return e.message;
+          throw e;
+        });
+        if (typeof l === "string") return recusa(409, l);
         await this.loginsAgy.aguardarEndereco(l);
         return { status: 200, corpo: { ok: true, login_id: l.id, url: l.url, janela: null, estado: l.estado, mensagem: l.mensagem } };
       }
@@ -3664,10 +3671,20 @@ export class Agente {
     const conta = this.estado.contas[id];
     const posse = conta && provedorDe(conta) === "agy" ? this.posseAgy : this.posse;
     if (!posse) return false;
-    return posse.registrarNaNuvem(id).catch((e) => {
+    const ok = await posse.registrarNaNuvem(id).catch((e) => {
       this.d.log.erro(`registrar conta na nuvem: ${(e as Error).message}`);
       return false;
     });
+    if (posse === this.posseAgy) await this.juntarSemNome(id);
+    return ok;
+  }
+
+  /** A conta do agy que chegou do cofre sem nome (até a 0.33.5) e a que entrou agora com ele são a mesma: fica a que tem nome. */
+  private async juntarSemNome(id: string): Promise<void> {
+    const c = this.estado.contas[id];
+    const outra = c?.email && c.contaId ? Object.values(this.estado.contas).find((x) => provedorDe(x) === "agy" && !x.email && x.contaId === c.contaId) : undefined;
+    if (!outra) return;
+    if (await this.trocadorAgy.esquecer(outra.id, `A conta ${c!.email} do agy constava duas vezes neste computador, uma delas sem nome; ficou só a do login mais novo.`)) this.posseAgy!.esquecer(outra.id);
   }
 
   // ------------------------------------------------------------------------------------------------ relatos

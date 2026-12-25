@@ -158,9 +158,11 @@ export interface EstadoLocal {
   linhaAgy?: [number, string][];
   /**
    * De quem é o login que está no arquivo ativo do agy, que não diz (0.33.6): a conta, a marca do login (o hash do token de
-   * renovação) e o e-mail que o arquivo declarava quando se soube.
+   * renovação) e o e-mail que o arquivo declarava quando se soube. `velho`: a conta já tem outro login na pasta dela.
    */
-  principalAgy?: { conta: string; login: string; email: string | null } | null;
+  principalAgy?: { conta: string; login: string; email: string | null; velho?: boolean } | null;
+  /** De que conta é cada login que já esteve em uso no agy: [marca] = id. Uma sessão aberta antes regrava o dela no arquivo. */
+  loginsAgy?: Record<string, string>;
   /** A marca do login que está no arquivo ativo do agy sem se saber de que conta é, já avisado. */
   agySemDono?: string | null;
   contas: Record<string, ContaLocal>;
