@@ -18,6 +18,8 @@ export interface Credenciais {
   apagar(entrada: string): Promise<void>;
   /** Passa ao chaveiro o login que o assistente deixou num arquivo da pasta (macOS, 0.33.3). Falhou: ele segue no arquivo, e vale. */
   recolher?(entrada: string): Promise<void>;
+  /** Quem tem um registro recebe aqui o que falhou sem parar quem chamou (o chaveiro que não apagou, 0.33.5). */
+  avisar?: (texto: string) => void;
   /** Nome legível da entrada (serviço do chaveiro ou caminho do arquivo), para log e diagnóstico. */
   nome(entrada: string): string;
 }

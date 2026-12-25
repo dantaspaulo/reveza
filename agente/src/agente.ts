@@ -386,6 +386,7 @@ export class Agente {
     // provedor: os dois (a cópia do estado guarda todas as contas)
     this.contasDaCopia = Object.keys(this.estado.contas).sort().join(",");
     this.copiaEm = d.relogio.agora();
+    d.cred.avisar = (texto) => d.log.erro(texto);
     // com o login guardado (0.32.0), quem lê a principal daqui recebe o login inteiro; sem ele, tudo passa direto
     this.cred = d.sombra ? new CredenciaisSombra(d.cred, d.log) : new CredenciaisGuardadas(d.cred, () => this.estado);
     // o estado pode ter voltado de uma cópia: não se sabe se a marca que ele lembra ainda é a da nuvem, e ela confirma

@@ -44,6 +44,9 @@ export function decodificarSaida(saida: string): string | null {
 
 export class ChaveiroMac implements Credenciais {
   readonly tipo = "chaveiro" as const;
+  avisar?: (texto: string) => void;
+  /** As entradas que o chaveiro não apagou e já estão no registro: quem repete a cada minuto não escreve uma linha por vez. */
+  private presas = new Set<string>();
   constructor(
     private exec: Executor,
     private conta: string = process.env.USER || os.userInfo().username,
@@ -102,8 +105,12 @@ export class ChaveiroMac implements Credenciais {
   }
 
   async apagar(entrada: string): Promise<void> {
-    await this.exec.rodar(["security", "delete-generic-password", "-s", this.nome(entrada)], { timeoutMs: 20_000 });
+    const servico = this.nome(entrada);
+    const { codigo } = await this.exec.rodar(["security", "delete-generic-password", "-s", servico], { timeoutMs: 20_000 });
     this.apagarReserva(entrada);
+    if (codigo === 0 || codigo === 44) return void this.presas.delete(servico); // 44: não havia nada lá
+    if (!this.presas.has(servico)) this.avisar?.(`o chaveiro não apagou ${servico} (erro ${codigo}): o login que estava lá pode continuar guardado`);
+    this.presas.add(servico);
   }
 
   async recolher(entrada: string): Promise<void> {

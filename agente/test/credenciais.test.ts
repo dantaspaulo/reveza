@@ -11,9 +11,9 @@ import { CredenciaisArquivo } from "../src/credenciais/arquivo.js";
 import { CredenciaisSombra } from "../src/credenciais/sombra.js";
 import { CredenciaisFalsas } from "../src/credenciais/falsa.js";
 import { comLogin, EntradaIlegivel, servicoDaPasta, soLogin, SERVICO_PRINCIPAL } from "../src/credenciais/blob.js";
-import { PRINCIPAL } from "../src/credenciais/tipos.js";
+import { PRINCIPAL, type Credenciais } from "../src/credenciais/tipos.js";
 import { LogMemoria } from "../src/util/log.js";
-import { ExecutorFalso, blob } from "./falsos.js";
+import { ExecutorFalso, blob, montar } from "./falsos.js";
 
 /** Chaveiro falso por trás do `security`: entende o -i (stdin) e o argv, e guarda o valor decodificado do -X. */
 function securityFalso() {
@@ -80,6 +80,48 @@ describe("chaveiro do macOS", () => {
     await ch.gravar("/p/conta", blob("SEGREDO1"));
     assert.ok(exec.chamadas.every((c) => !c.argv.join(" ").includes(Buffer.from("SEGREDO1").toString("hex"))));
     assert.equal((await ch.ler("/p/conta"))?.claudeAiOauth?.accessToken, "SEGREDO1");
+  });
+
+  test("o chaveiro que não apagou aparece no registro, uma vez por episódio, e o que já não existia não (0.33.5)", async () => {
+    const { exec, itens } = securityFalso();
+    const original = exec.responder;
+    const ch = new ChaveiroMac(exec, "eu");
+    const avisos: string[] = [];
+    ch.avisar = (x) => void avisos.push(x);
+    const apagando = (codigo: number) =>
+      (exec.responder = (argv, entrada) => (argv[1] === "delete-generic-password" ? { codigo, saida: "", erro: "User interaction is not allowed." } : original(argv, entrada)));
+    await ch.gravar("/p/conta", blob("SEGREDO1"));
+    apagando(36);
+    for (let i = 0; i < 5; i++) await ch.apagar("/p/conta");
+    assert.equal(avisos.length, 1);
+    assert.ok(avisos[0]!.includes(servicoDaPasta("/p/conta")) && avisos[0]!.includes("36"), avisos[0]);
+    assert.doesNotMatch(avisos[0]!, /SEGREDO1/);
+    assert.equal(itens.size, 1);
+    // o de outra pasta é outro episódio
+    await ch.apagar(PRINCIPAL);
+    assert.equal(avisos.length, 2);
+    apagando(44);
+    await ch.apagar("/p/nunca-teve");
+    assert.equal(avisos.length, 2, "não havia nada a apagar");
+    exec.responder = original;
+    await ch.apagar("/p/conta");
+    assert.equal(itens.size, 0);
+    assert.equal(avisos.length, 2);
+    apagando(36);
+    await ch.apagar("/p/conta");
+    assert.equal(avisos.length, 3, "apagou, e parou de novo");
+    ch.avisar = undefined;
+    await ch.apagar("/p/outra"); // o comando do terminal não tem registro: segue calado, como era
+  });
+
+  test("esse aviso vai ao registro do agente (0.33.5)", async () => {
+    const m = await montar();
+    try {
+      (m.cred as Credenciais).avisar!("o chaveiro não apagou X");
+      assert.equal(m.log.linhas.filter((l) => l === "[erro] o chaveiro não apagou X").length, 1);
+    } finally {
+      m.limpar();
+    }
   });
 
   test("leitura estrita: não existe é null; chaveiro que não respondeu é erro (a troca não sobrescreve a principal)", async () => {
