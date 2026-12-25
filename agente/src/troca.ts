@@ -47,7 +47,7 @@ import {
   type Provedor,
   EntradaIlegivel,
 } from "./credenciais/blob.js";
-import { PRINCIPAL, type Credenciais } from "./credenciais/tipos.js";
+import { lerPasta, PRINCIPAL, type Credenciais } from "./credenciais/tipos.js";
 import { estadoDaConta, gatilhoDeTroca, pctEfetivo, vistaDoProvedor } from "./decisao.js";
 import { novaConta, provedorDe, type ContaLocal, type EstadoLocal, type ItemFila, type TipoEvento, type TrilhaLocal } from "./estado.js";
 import type { Log } from "./util/log.js";
@@ -61,6 +61,15 @@ import { Trava, Travas } from "./util/trava.js";
 export const PRINCIPAL_MORTA_APOS_S = 15 * 60;
 /** Leitura de uso com a cópia guardada mais nova que isto dispensa a conferência do login antes da troca. */
 export const LOGIN_LIDO_HA_POUCO_S = 10 * 60;
+
+/** O login da pasta que vence mais que isto depois do da cópia à parte foi emitido depois dele, e não é um arredondamento. */
+const FOLGA_COPIA_S = 60;
+
+/** Um login guardado num arquivo de `copias/`, fora da pasta da conta. */
+export interface CopiaAParte {
+  arquivo: string;
+  login: Blob;
+}
 
 export interface Ganchos {
   /** Pode renovar esta conta agora? (sem nuvem: sempre; com nuvem: só com a posse; modo sombra: nunca) */
@@ -233,6 +242,14 @@ export class Trocador {
   private paraPasta(guardada: Blob | null, vinda: Blob | null): Blob {
     const soAcesso = this.provedor === "claude" && !this.temRenovP(vinda) && this.temRenovP(guardada);
     return this.comLoginP(guardada, this.soLoginP(soAcesso ? guardada : vinda));
+  }
+
+  /**
+   * O que está na pasta em que `vinda` vai entrar. Um login só com o acesso precisa do token de renovação de lá: sem saber o
+   * que há nela, não entra (erro). O inteiro entra de qualquer jeito.
+   */
+  private lerParaPor(pasta: string, vinda: Blob | null): Promise<Blob | null> {
+    return this.temRenovP(vinda) ? this.cred.ler(pasta) : lerPasta(this.cred, pasta);
   }
 
   /** A pasta-mãe das contas deste provedor: as do Claude em `contas`, as do agy em `contas-agy` (separadas). */
@@ -672,8 +689,7 @@ export class Trocador {
         return { ok: false, erro: "não consegui ler a conta em uso" };
       }
       if (atual && de && contas[de]) {
-        const guardada = await this.cred.ler(contas[de]!.pasta);
-        await this.cred.gravar(contas[de]!.pasta, this.paraPasta(guardada, atual));
+        await this.cred.gravar(contas[de]!.pasta, this.paraPasta(await this.lerParaPor(contas[de]!.pasta, atual), atual));
         await this.copiarParaConta(contas[de]!);
       }
       const nova = this.comLoginP(atual, this.soLoginP(blobAlvo));
@@ -720,12 +736,19 @@ export class Trocador {
    */
   private async prepararDestino(destino: string, semConta: boolean): Promise<{ ok: true; blob: Blob } | { ok: false; erro: string }> {
     const alvo = this.estado.contas[destino]!;
-    let blobAlvo = await this.cred.ler(alvo.pasta);
+    // undefined: a pasta não respondeu. Não é uma conta sem login (não pede para entrar de novo), e o que se leu antes de uma
+    // renovação pode já não valer (0.33.2).
+    const ler = () => lerPasta(this.cred, alvo.pasta).catch(() => undefined);
+    const mudo = { ok: false as const, erro: "o login guardado dela não se leu agora (o chaveiro não respondeu)" };
+    let blobAlvo = await ler();
+    if (blobAlvo === undefined) return mudo;
     if (blobAlvo && this.expiraP(blobAlvo) < this.agora() + RENOVAR_ANTES_S) {
       // Token perto de vencer: renova antes de pôr na principal, ainda com a conta travada. Com a principal sem conta,
       // vale também para a conta que consta em uso: o assistente saiu dela e ninguém aqui guarda um token mais novo.
       const renovou = await this.renovarDentro(destino, semConta);
-      if (renovou === true) blobAlvo = await this.cred.ler(alvo.pasta);
+      const depois = await ler();
+      if (depois === undefined) return mudo;
+      if (renovou === true) blobAlvo = depois;
       else if (renovou === false && this.expiraP(blobAlvo) <= this.agora()) {
         // Vencido e o assistente disse que o login morreu: na principal, ele só seria apagado pelo assistente, que
         // pede login (09/11/2026: o Corrigir repunha o mesmo login morto no AIR e dizia "corrigido").
@@ -745,7 +768,9 @@ export class Trocador {
       const { status } = await this.api.perfil(this.oauthP(blobAlvo).accessToken!);
       if (status === 401 || status === 403) {
         const renovou = await this.renovarDentro(destino, semConta);
-        if (renovou === true) blobAlvo = await this.cred.ler(alvo.pasta);
+        const depois = await ler();
+        if (depois === undefined) return mudo;
+        if (renovou === true) blobAlvo = depois;
         else if (renovou === false) {
           alvo.precisaLogin = true;
           this.evento("erro", `${alvo.email}: o login foi recusado e não renova mais; entre de novo nela pelo painel (Contas, Entrar de novo).`, { conta: destino });
@@ -824,14 +849,35 @@ export class Trocador {
       // o que está lá e não é um login perde para o visto, como uma pasta vazia
       if (!(e instanceof EntradaIlegivel)) return this.esperouPasta(id, visto, entrou);
     }
+    const copia = this.pastaMuda?.copia ?? null;
     this.pastaMuda = null;
-    if (this.hashP(visto) === this.hashP(guardada) || this.expiraP(visto) < this.expiraP(guardada)) return true;
-    await this.cred.gravar(pasta, this.paraPasta(guardada, visto));
+    if (this.hashP(visto) !== this.hashP(guardada) && this.expiraP(visto) >= this.expiraP(guardada)) {
+      await this.cred.gravar(pasta, this.paraPasta(guardada, visto));
+    }
+    if (copia) await this.tirarCopia(copia, pasta);
     return true;
   }
 
+  /**
+   * A cópia à parte feita enquanto a pasta não respondia sai quando ela já não faz falta: uma leitura nova mostra na pasta o
+   * mesmo login, ou um emitido depois. Na dúvida (a leitura falhou, é outro login), a cópia fica (0.33.2).
+   */
+  private async tirarCopia(copia: CopiaAParte, pasta: string): Promise<void> {
+    try {
+      const b = this.cred.lerEstrito ? await this.cred.lerEstrito(pasta) : await this.cred.ler(pasta);
+      const renovacao = this.oauthP(copia.login).refreshToken; // sem ele (a guarda do login), a cópia não tem nada que a pasta não tenha
+      const mesmo = !!this.hashP(b) && this.hashP(b) === this.hashP(copia.login) && (!renovacao || this.oauthP(b).refreshToken === renovacao);
+      const maisNovo = this.temRenovP(b) && this.expiraP(b) > this.expiraP(copia.login) + FOLGA_COPIA_S;
+      if (!mesmo && !maisNovo) return;
+      fs.rmSync(copia.arquivo);
+      this.log.info(`a pasta da conta já tem o login: tirei a cópia dele em ${copia.arquivo}`);
+    } catch (e) {
+      this.log.info(`a cópia do login em ${copia.arquivo} fica: ${(e as Error).message}`);
+    }
+  }
+
   /** A conta em uso mudou por fora, e a pasta da de antes não responde: desde quando, e quem entrou (`guardarUltimaPrincipal`). */
-  private pastaMuda: { desde: number; copiada: boolean; seguiu: boolean; entrou: string | null | undefined } | null = null;
+  private pastaMuda: { desde: number; copia: CopiaAParte | null; seguiu: boolean; entrou: string | null | undefined } | null = null;
 
   /**
    * Esta conta entrou na principal por fora, e a mudança ainda espera a pasta da outra. Para o agente ela consta como parada,
@@ -856,28 +902,29 @@ export class Trocador {
     const t = this.agora();
     const email = this.estado.contas[id]!.email;
     if (!this.pastaMuda) this.log.erro(`a conta em uso mudou, e o login guardado de ${email} não se leu (o chaveiro não respondeu): espero ele responder`);
-    const muda = (this.pastaMuda ??= { desde: t, copiada: false, seguiu: false, entrou });
+    const muda = (this.pastaMuda ??= { desde: t, copia: null, seguiu: false, entrou });
     muda.entrou = entrou;
-    muda.copiada ||= this.guardarCopiaDaPrincipal(visto);
+    muda.copia ??= this.guardarCopiaDaPrincipal(visto);
     if (t - muda.desde < PASTA_MUDA_S) return false;
     if (!muda.seguiu) this.log.erro(`o login guardado de ${email} não se lê há ${Math.floor((t - muda.desde) / 60)} min: sigo sem ele`);
     muda.seguiu = true;
     return true;
   }
 
-  /** Cópia do login que sai daqui sem ter dono no Reveza: nada se perde, mesmo login morto. `false`: não gravou. */
-  guardarCopiaDaPrincipal(atual: Blob): boolean {
+  /** Cópia do login que sai daqui sem ter dono no Reveza: nada se perde, mesmo login morto. Null: não gravou. */
+  guardarCopiaDaPrincipal(atual: Blob): CopiaAParte | null {
     try {
       const pasta = path.join(this.c.base, "copias");
       fs.mkdirSync(pasta, { recursive: true, mode: 0o700 });
       let arq = path.join(pasta, `principal-${this.agora()}.json`);
       for (let n = 2; fs.existsSync(arq); n++) arq = path.join(pasta, `principal-${this.agora()}-${n}.json`); // duas no mesmo segundo
-      fs.writeFileSync(arq, JSON.stringify(this.soLoginP(atual)), { mode: 0o600 });
+      const login = this.soLoginP(atual);
+      fs.writeFileSync(arq, JSON.stringify(login), { mode: 0o600 });
       this.log.info(`login antigo da principal guardado em ${arq}`);
-      return true;
+      return { arquivo: arq, login };
     } catch (e) {
       this.log.erro(`cópia do login antigo da principal: ${(e as Error).message}`);
-      return false;
+      return null;
     }
   }
 
@@ -885,14 +932,14 @@ export class Trocador {
   conferirTroca(destino: string, de: string | null, tentativa: number): Promise<void> {
     return this.geral.com(async () => {
       try {
-        const blob = await this.cred.ler(PRINCIPAL);
+        const blob = await lerPasta(this.cred, PRINCIPAL); // sem resposta, é erro: tenta de novo (0.33.2)
         const perfil = blob ? await this.identidade(blob) : null;
         const id = perfil ? this.contaDoPerfil(perfil) : null;
         if (id === destino || this.ativaAtual !== destino) return;
         if (id && id === de && tentativa <= 3) {
           const pastaDe = this.estado.contas[de]!.pasta;
-          await this.cred.gravar(pastaDe, this.paraPasta(await this.cred.ler(pastaDe), blob));
-          const alvo = await this.cred.ler(this.estado.contas[destino]!.pasta);
+          await this.cred.gravar(pastaDe, this.paraPasta(await this.lerParaPor(pastaDe, blob), blob));
+          const alvo = await lerPasta(this.cred, this.estado.contas[destino]!.pasta);
           await this.cred.gravar(PRINCIPAL, this.comLoginP(blob, this.soLoginP(alvo)));
           this.ultimaPrincipal = [destino, this.comLoginP(blob, this.soLoginP(alvo))];
           this.evento("info", "Uma sessão renovou o login antigo no meio da troca; refiz a troca.");
@@ -905,6 +952,8 @@ export class Trocador {
         }
       } catch (e) {
         this.log.erro(`conferir a troca: ${(e as Error).message}`);
+        // uma leitura que falhou não diz que a troca firmou: confere de novo (0.33.2)
+        if (tentativa <= 3) this.relogio.agendar(() => void this.conferirTroca(destino, de, tentativa + 1), CONFERIR_TROCA_MS);
       } finally {
         this.salvar();
       }
@@ -990,13 +1039,13 @@ export class Trocador {
       const t = this.estado.trilhas?.[empresa];
       if (!t || t.conta !== destino || !de) return;
       try {
-        const blob = await this.cred.ler(t.pasta);
+        const blob = await lerPasta(this.cred, t.pasta);
         const perfil = blob ? await this.identidade(blob) : null;
         const id = perfil ? this.contaDoPerfil(perfil) : null;
         if (id === destino) return;
         if (id && id === de && tentativa <= 3) {
           await this.guardarDaTrilha(t, de, blob);
-          const alvo = await this.cred.ler(this.estado.contas[destino]!.pasta);
+          const alvo = await lerPasta(this.cred, this.estado.contas[destino]!.pasta);
           await this.cred.gravar(t.pasta, this.comLoginP(blob, this.soLoginP(alvo)));
           this.evento("info", `${t.nome}: uma sessão renovou o login antigo no meio da troca; refiz a troca.`, { empresa });
           this.relogio.agendar(() => void this.conferirTrilha(empresa, destino, de, tentativa + 1), CONFERIR_TROCA_MS);
@@ -1010,6 +1059,8 @@ export class Trocador {
         }
       } catch (e) {
         this.log.erro(`conferir a troca da trilha: ${(e as Error).message}`);
+        // aqui ninguém mais percebe que as sessões seguem na conta de antes, que está de saída (0.33.2)
+        if (tentativa <= 3) this.relogio.agendar(() => void this.conferirTrilha(empresa, destino, de, tentativa + 1), CONFERIR_TROCA_MS);
       } finally {
         this.salvar();
       }
@@ -1066,13 +1117,13 @@ export class Trocador {
   renovarGuardado(id: string): Promise<ResultadoRenovar> {
     return this.travaConta(id).com(async () => {
       const c = this.estado.contas[id];
-      const antes = c ? await this.cred.ler(c.pasta) : null;
+      const antes = c ? await lerPasta(this.cred, c.pasta) : null;
       if (!c || !antes || !this.temRenovP(antes)) return false;
       const comValidade = (b: Blob, ms: number | undefined): Blob => ({ ...b, claudeAiOauth: { ...this.oauthP(b), expiresAt: ms } });
       await this.cred.gravar(c.pasta, comValidade(antes, this.relogio.agoraMs() - 1000));
       const r = await this.renovarDentro(id, true);
       if (r !== true) {
-        const ficou = await this.cred.ler(c.pasta);
+        const ficou = await lerPasta(this.cred, c.pasta);
         if (ficou && this.hashP(ficou) === this.hashP(antes)) await this.cred.gravar(c.pasta, comValidade(ficou, this.oauthP(antes).expiresAt));
       }
       return r;
@@ -1181,7 +1232,14 @@ export class Trocador {
     if (this.provedor === "agy" && !ativa && !this.trilhaDe(id)) return this.lerUsoEstacionadaAgy(id, t);
     // na trilha de uma empresa, o login vivo é o da pasta da trilha, e quem renova são as sessões de lá
     const trilha = ativa ? null : this.trilhaDe(id);
-    const blob = await this.cred.ler(ativa ? PRINCIPAL : trilha ? trilha.pasta : c.pasta);
+    const parada = !ativa && !trilha;
+    const blob = await (parada ? lerPasta(this.cred, c.pasta).catch(() => undefined) : this.cred.ler(ativa ? PRINCIPAL : trilha!.pasta));
+    if (blob === undefined) {
+      // a pasta não respondeu: não é uma conta sem login, e quem está com ela não tem por que entrar de novo (0.33.2)
+      c.erro = "o login guardado não se leu agora (o chaveiro não respondeu)";
+      this.ultimaLeitura[id] = t;
+      return;
+    }
     let o = this.oauthP(blob);
     if (!o.accessToken) {
       if (!ativa && !trilha) {
@@ -1521,7 +1579,12 @@ export class Trocador {
         continue;
       }
       if (!st.isDirectory()) continue;
-      const blob = await this.cred.ler(pasta);
+      let blob: Blob | null;
+      try {
+        blob = await lerPasta(this.cred, pasta);
+      } catch {
+        continue; // não respondeu: pode haver um login lá, e a volta seguinte olha de novo (0.33.2)
+      }
       if (!blob) {
         // login terminado de uma conta que não está na lista (o estado estragou e a credencial também): a pasta fica,
         // é a única pista dela neste computador. Pasta de login largado (nunca terminou) segue saindo depois de 1 hora.
@@ -1548,14 +1611,25 @@ export class Trocador {
         const id = this.registrar(perfil, pasta, blob, nome);
         this.evento("conexao", `${perfil.email} (${perfil.org ?? "sem organização"}) conectada.`, { conta: id });
         this.ganchos.aoConectar?.(id);
-      } else if (
+        continue;
+      }
+      const c = this.estado.contas[existente]!;
+      if (c.pasta === pasta) continue; // entrou na lista enquanto esta volta perguntava de quem ela é
+      let daLista: Blob | null = null;
+      try {
+        if (!c.precisaLogin) daLista = await lerPasta(this.cred, c.pasta);
+      } catch {
+        continue; // sem saber o que a lista guarda, nenhuma das duas pastas sai (0.33.2)
+      }
+      // a achada tem um login emitido depois (a conta que chegou do cofre e não se leu, um login que ninguém acompanhou)
+      const maisNova = !c.proprio && this.temRenovP(blob) && this.expiraP(blob) > this.expiraP(daLista) + FOLGA_COPIA_S;
+      if (
         existente !== this.ativaAtual &&
         !this.trilhaDe(existente) &&
         // a pasta que a lista guarda ficou sem login (pedia para entrar de novo, ou a lista voltou de uma cópia de antes
         // de um login refeito noutra pasta): a pasta achada, com login, passa a ser a dela, em vez de ir embora
-        (this.estado.contas[existente]!.precisaLogin || !(await this.cred.ler(this.estado.contas[existente]!.pasta).catch(() => null)))
+        (!daLista || maisNova)
       ) {
-        const c = this.estado.contas[existente]!;
         if (this.sombra) {
           this.log.faria(`trocar a pasta de ${c.email} pela do login novo`);
           continue;
@@ -1566,6 +1640,8 @@ export class Trocador {
       } else if (this.sombra) {
         this.log.faria(`apagar a pasta repetida ${pasta}`);
       } else {
+        // a conta está em uso, e o que vale é o login das sessões; o da pasta repetida, se for mais novo, fica numa cópia à parte
+        if (maisNova && !this.guardarCopiaDaPrincipal(blob)) continue;
         await this.cred.apagar(pasta);
         fs.rmSync(pasta, { recursive: true, force: true });
       }
