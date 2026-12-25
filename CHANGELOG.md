@@ -7,6 +7,30 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.33.6 · 26/12/2026
+
+Conserto da troca de conta no Antigravity (o segundo assistente que o Reveza atende): o login de uma conta não vai mais para o
+lugar do de outra. Muda só o programa dos computadores. A troca do Claude, a regra de quem fica com cada conta, o lançador, o
+painel e o banco da nuvem são os mesmos.
+
+### O que muda
+
+- **Entrar à mão em outra conta no Antigravity não apaga mais o login de nenhuma.** O Antigravity não diz de que conta é o login
+  em uso. Se a pessoa entrava à mão numa conta que o Reveza não conhecia, a troca seguinte guardava esse login no nome da conta
+  de antes, por cima do dela, e ele ia assim para o cofre. Agora, se o arquivo diz de que conta é, ela entra no rodízio como no
+  Claude, e a troca que a nuvem mandar segue valendo. Se não diz, o Reveza não grava por cima de ninguém, guarda uma cópia do
+  login antes de pôr outra conta no lugar e avisa uma vez, no `reveza status`.
+- **Entrar de novo na conta em uso passa a valer na hora.** Antes, o login velho voltava para o lugar, e a troca seguinte ainda o
+  gravava por cima do novo.
+- **Com um login do Antigravity aberto pelo painel, a troca de conta espera ele terminar**, mesmo quando ele começa no meio dela.
+- **A conta do Antigravity removida no painel sai do disco**, com o login dela, passados os 10 minutos de desfazer. Antes, ela
+  saía da lista e o login ficava, embora o registro dissesse que tinha sido apagado. O que uma versão anterior já deixou no disco
+  fica onde está, em `~/.reveza/contas-agy`.
+- **Detalhes.** A conta que pedia login deixa de pedir assim que a pessoa entra de novo. O aviso de que não há conta livre não some
+  mais por causa do aviso de posse, nem o contrário. E a pasta que não sai do disco aparece uma vez no registro.
+
+Se uma versão anterior já misturou dois logins, entre de novo, pelo painel, na conta que ficou com o login errado.
+
 ## 0.33.5 · 25/12/2026
 
 Conserto do fim do login no Antigravity (o segundo assistente que o Reveza atende), igual ao que a 0.33.3 fez no Claude. Mudam

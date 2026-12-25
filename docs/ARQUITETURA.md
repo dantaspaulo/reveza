@@ -832,6 +832,24 @@ do agy. O guia de uso e o que foi provado estão em `docs/AGY.md`.
   declara o e-mail, depois de esperar, entra sem nome, porque o `/usage` só responde pela conta em uso. Voltar a uma versão
   anterior deixa a pasta parada, e o login guardado nela só entra com a 0.33.5 ou mais nova; se o agente parou bem no meio de um
   login, é ali que está o arquivo de antes (`antes`), que uma versão anterior não devolve sozinha.
+- **De quem é o login do agy (0.33.6).** O agy não diz de que conta é o login do arquivo ativo, e quem entra à mão muda esse
+  arquivo sem o Reveza ver. A regra: o login que está lá só vai para a pasta, e para o cofre, da conta de quem ele é. Quem diz é
+  o `donoDoLogin` (troca.ts), nesta ordem: a última anotação (`estado.principalAgy`: a conta, a marca do login, que é o hash do
+  token de renovação, e o e-mail que o arquivo declarava), o login guardado de alguma conta, o e-mail do `/usage` nas versões
+  que o dizem, e o `id_token_email` do arquivo. Esse último só vale se mudou desde a última anotação, ou se é o da conta em uso:
+  a troca do Reveza muda o login e deixa o resto do arquivo, então o e-mail pode ter ficado da conta de antes.
+  - De uma conta daqui: ela passa a constar em uso. De uma conta nova: ela entra no rodízio com o login já guardado na pasta
+    dela, como no Claude. Com a nuvem mandando outra conta, a troca seguinte volta para a que a nuvem mandou.
+  - Sem se saber de quem é, ou fora da lista de contas do computador: ninguém é gravado por cima, sai um aviso só
+    (`estado.agySemDono`), e quando outra conta entra o arquivo vai inteiro para `copias/`. Sem conseguir gravar a cópia, não troca.
+  - A troca confere a marca de novo logo antes de gravar. Se o login mudou no meio, ela não acontece, e a próxima vez recomeça.
+  - Entre dois logins da mesma conta, fica o que vence depois. O feito agora pelo painel, na conta em uso, vale na hora
+    (`valerDaPasta`), antes de subir ao cofre; se não der para gravar, o ciclo tenta de novo a cada minuto.
+  - O login do painel só tira o arquivo ativo do lugar com a vez do Trocador do agy (`geral`), e quem espera a vez confere de
+    novo se há um login aberto (`Ganchos.ocupado`).
+  - A conta que chega do cofre se chama pelo e-mail que a nuvem disse: o `/usage` responderia pela que está em uso.
+  - Os limites: a pasta que uma versão anterior já gravou com o login de outra conta não se conserta sozinha (é preciso entrar
+    de novo nela); enquanto há um login sem dono no arquivo, a leitura de uso que vem dele segue nos números da conta em uso.
 - **Painel:** Conectar escolhe o assistente; o aviso de conta livre fora dos projetos e a lista de contas que um projeto
   marca ignoram as do agy (a já marcada fica, para desmarcar).
 - **Guardas estruturais:** `agente/test/provedor-lacos.test.ts` (todo laço sobre `estado.contas` filtra o provedor ou

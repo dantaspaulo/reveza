@@ -436,6 +436,8 @@ export class Agente {
         aoConectar: (id) => this.fundo(this.registrarNaNuvem(id)),
         aoRenovar: (id) => void this.posseAgy?.renovadas.add(id),
         aoMudarPorFora: (id) => this.saiuPorFora(this.posseAgy, id),
+        ocupado: () => this.loginsAgy.emAndamento(),
+        podeEntrar: (email) => EMAIL_VALIDO.test(email) && (this.permitidas()?.has(email) ?? true),
       },
     });
     this.trocadorAgy.sombra = d.sombra;
@@ -923,8 +925,9 @@ export class Agente {
   async lerUsoConta(id: string, forcar = false): Promise<void> {
     const c = this.estado.contas[id];
     if (!c) return;
-    // Conta do agy: quem lê é o Trocador dela, nunca o do Claude (ver o comentário no ciclo()).
-    if (provedorDe(c) === "agy") return this.trocadorAgy.lerUso(id, forcar);
+    // Conta do agy: quem lê é o Trocador dela, nunca o do Claude (ver o comentário no ciclo()). Com a vez dele: um login pedido
+    // no meio tiraria o arquivo ativo de baixo da leitura (0.33.6).
+    if (provedorDe(c) === "agy") return this.trocadorAgy.geral.com(() => this.trocadorAgy.lerUso(id, forcar));
     if (!this.posse || this.d.sombra || id === this.estado.ativa || !c.contaId) return this.trocador.lerUso(id, forcar);
     // a de um projeto (0.18.0) se lê também com a nuvem fora do ar: quem renova o login dela são as sessões, não o agente
     if (this.posse.temPosse(id) || (this.posse.pegou(id) && this.trocador.trilhaDe(id))) {
@@ -1060,6 +1063,7 @@ export class Agente {
     const tr = this.trocadorAgy;
     const relatar: string[] = [];
     await tr.geral.com(async () => {
+      if (this.loginsAgy.emAndamento()) return; // aberto enquanto se esperava a vez (0.33.6)
       const t = this.d.relogio.agora();
       if (this.estado.config.modo === "rodizio" && !this.estado.proximoRodizioAgyEm) {
         const vista = vistaDoProvedor(this.estado, "agy");
@@ -1067,6 +1071,7 @@ export class Agente {
         aplicarVistaDoProvedor(this.estado, vista, "agy");
       }
       const ativa = await tr.conferirPrincipalDentro();
+      if (ativa) await tr.valerDaPasta(ativa, "ciclo");
       const fator = this.d.sombra ? FATOR_LEITURA_SOMBRA : 1;
       for (const [id, c] of Object.entries(this.estado.contas)) {
         if (provedorDe(c) !== "agy" || c.pausada || tr.entrouPorFora(id)) continue;
@@ -1108,6 +1113,7 @@ export class Agente {
     if (this.comNuvem && !this.d.sombra && this.estado.nuvem.atribuicaoContaAgy) return;
     const tr = this.trocadorAgy;
     await tr.geral.com(async () => {
+      if (this.loginsAgy.emAndamento()) return; // aberto depois da leitura de uso, que solta a vez (0.33.6)
       const t = this.d.relogio.agora();
       const vista = vistaDoProvedor(this.estado, "agy");
       const [acao, alvo] = decidir(vista, t, false, this.d.sorteio ?? sorteioReal);
@@ -2534,7 +2540,8 @@ export class Agente {
     if (!res.ok) {
       falhou();
       if (ja !== "uso") await this.posseAgy.largar(id);
-      this.d.log.erro(`a troca do agy para ${a.email ?? a.conta_id} não firmou: ${res.erro ?? "sem motivo"}; tento de novo em 1 minuto`);
+      // com um login aberto pelo painel, a troca só espera ele terminar
+      this.d.log[this.loginsAgy.emAndamento() ? "info" : "erro"](`a troca do agy para ${a.email ?? a.conta_id} não firmou: ${res.erro ?? "sem motivo"}; tento de novo em 1 minuto`);
       return;
     }
     this.falhaAtribuicao.delete(chave);

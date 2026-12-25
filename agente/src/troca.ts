@@ -83,6 +83,10 @@ export interface Ganchos {
   aoRenovar?(id: string): void;
   /** Alguém trocou a conta em uso por fora do agente: esta é a que saiu, com o último login dela já na pasta. */
   aoMudarPorFora?(anterior: string): void;
+  /** Agora o arquivo ativo não é de conta nenhuma (um login do agy aberto pelo painel): nada o lê nem o troca (0.33.6). */
+  ocupado?(): boolean;
+  /** Uma conta que o Reveza ainda não conhece, em que a pessoa entrou à mão no agy, pode entrar neste computador? (0.33.6) */
+  podeEntrar?(email: string): boolean;
 }
 
 /**
@@ -234,6 +238,10 @@ export class Trocador {
   private hashP(blob: Blob | null | undefined): string | null {
     return hashTokenDe(blob, this.provedor);
   }
+  /** O que não muda enquanto o login é o mesmo: o token de renovação (no agy ele não gira), ou o de acesso sem ele. */
+  private marcaP(blob: Blob | null | undefined): string | null {
+    return hashRenovacaoDe(blob, this.provedor) ?? this.hashP(blob);
+  }
   private expiraP(blob: Blob | null | undefined): number {
     return expiraEmDe(blob, this.provedor);
   }
@@ -365,6 +373,8 @@ export class Trocador {
     if (!cache[h]) {
       const { perfil } = await this.api.perfil(this.oauthP(blob).accessToken!);
       if (!perfil) return null;
+      // o agy responde pelo login que está no arquivo ativo: se ele mudou no meio, a resposta não é deste (0.33.6)
+      if (this.provedor === "agy" && this.marcaP(await this.cred.ler(PRINCIPAL)) !== this.marcaP(blob)) return null;
       cache[h] = perfil;
       const chaves = Object.keys(cache);
       for (const k of chaves.slice(0, Math.max(0, chaves.length - 50))) delete cache[k];
@@ -375,14 +385,14 @@ export class Trocador {
   /**
    * O login que está na principal é mesmo desta conta? Quem entra em outra conta à mão troca o login sem o agente ver, e
    * até a conferência seguinte ele ainda consta como o da conta de antes: mandá-lo assim ao cofre poria o login de uma
-   * conta no nome de outra. Sem prova guardada e sem resposta da Anthropic, não. No agy, que não diz de quem é o login,
-   * a prova é o token de renovação, que lá não muda quando o de acesso é renovado.
+   * conta no nome de outra. Sem prova guardada e sem resposta da Anthropic, não. No agy, a prova é a de `donoDoLogin`.
    */
   async principalEhDe(id: string, blob: Blob | null): Promise<boolean> {
     const h = this.hashP(blob);
     if (!h) return false;
     if (this.ultimaPrincipal?.[0] === id && this.hashP(this.ultimaPrincipal[1]) === h) return true;
-    if (this.provedor === "agy" && (await this.contaDoToken(blob!)) === id) return true;
+    const dono = this.provedor === "agy" ? await this.donoDoLogin(blob!) : null;
+    if (dono) return dono.id === id;
     const perfil = await this.identidade(blob).catch(() => null);
     return !!perfil && this.contaDoPerfil(perfil) === id;
   }
@@ -448,6 +458,125 @@ export class Trocador {
       if ((h && this.hashP(guardado) === h) || (hr && hashRenovacaoDe(guardado, this.provedor) === hr)) return id;
     }
     return null;
+  }
+
+  /**
+   * De quem é o login do arquivo ativo do agy (0.33.6)? As versões 1.5 não dizem. Vale, nesta ordem: o que já se sabia dele; o
+   * login guardado de uma conta; o e-mail que o `/usage` disse; o que o arquivo declara. A troca do Reveza muda o login e deixa
+   * o resto do arquivo, então o e-mail declarado pode ter ficado de outra conta: só vale se mudou desde a última vez em que se
+   * soube de quem era, ou se é o da conta em uso. `id` null: uma conta que o Reveza não conhece. Null: não se sabe.
+   */
+  private async donoDoLogin(blob: Blob): Promise<{ id: string | null; email: string } | null> {
+    const contas = this.estado.contas;
+    const visto = this.estado.principalAgy;
+    const id = visto && visto.login === this.marcaP(blob) && contas[visto.conta] ? visto.conta : await this.contaDoToken(blob);
+    if (id) return { id, email: contas[id]!.email };
+    const declarado = emailDoTokenDe(blob, "agy");
+    const emUso = contas[this.ativaAtual ?? ""]?.email;
+    const vale = declarado === emUso || (visto ? visto.email !== declarado : !emUso);
+    const email = this.estado.identidades[this.hashP(blob) ?? ""]?.email?.toLowerCase() ?? (vale ? declarado : null);
+    return email ? { id: this.contaPorEmail(email), email } : null;
+  }
+
+  /** Anota de quem é o login que está no arquivo ativo do agy. */
+  private anotarDono(conta: string, blob: Blob): void {
+    if (this.provedor !== "agy") return;
+    this.estado.principalAgy = { conta, login: this.marcaP(blob)!, email: emailDoTokenDe(blob, "agy") };
+    this.estado.agySemDono = null;
+  }
+
+  /**
+   * O login do arquivo ativo do agy, que é desta conta, vai para a pasta dela. Fica o que vence depois: o de lá pode ser um
+   * login feito de novo, que ainda não passou a valer. Erro: a pasta não se leu, ou não gravou.
+   */
+  private async guardarNaPasta(id: string, blob: Blob): Promise<void> {
+    const pasta = this.estado.contas[id]!.pasta;
+    const la = await lerPasta(this.cred, pasta);
+    if (this.marcaP(la) !== this.marcaP(blob) && this.expiraP(la) > this.expiraP(blob)) return;
+    await this.cred.gravar(pasta, this.comLoginP(la, this.soLoginP(blob)));
+  }
+
+  /** Há no agy um login que não se sabe de quem é, ou de uma conta que não pode entrar aqui: ele não vai para a de ninguém. */
+  private async semDono(blob: Blob, email: string | null): Promise<string | null | undefined> {
+    const ativa = this.ativaAtual;
+    if (!(await this.guardarUltimaPrincipal(ativa, null))) return undefined;
+    this.pastaMuda = null;
+    this.ultimaPrincipal = null;
+    const marca = this.marcaP(blob);
+    if (marca && this.estado.agySemDono !== marca) {
+      this.estado.agySemDono = marca;
+      const oque = email ? `em ${email}, que não está na lista de contas deste computador (contas-permitidas.txt)` : "em outra conta, e o Reveza não sabe de que conta é esse login";
+      this.evento("aviso", `Alguém entrou à mão no agy ${oque}. Ele não entra no lugar do login de nenhuma, e fica numa cópia à parte quando outra conta entrar.`);
+    }
+    return ativa;
+  }
+
+  /** A marca do login sem dono que já tem uma cópia à parte: a troca que recomeça não faz outra. */
+  private copiaSemDono: string | null = null;
+
+  private copiarSemDono(atual: Blob): boolean {
+    const marca = this.marcaP(atual);
+    if (this.copiaSemDono !== marca && this.guardarCopiaDaPrincipal(atual)) this.copiaSemDono = marca;
+    return this.copiaSemDono === marca;
+  }
+
+  /**
+   * O login do arquivo ativo do agy, antes de outro entrar no lugar: vai para a pasta da conta dele, ou para uma cópia à parte
+   * se não se sabe de quem é. Um texto: não dá para trocar agora, e por quê.
+   */
+  private async guardarAntesDeTrocar(atual: Blob | null): Promise<string | null> {
+    const marca = this.marcaP(atual);
+    if (!marca) return null;
+    const visto = this.estado.principalAgy;
+    let dono = visto?.login === marca && this.estado.contas[visto.conta] ? visto.conta : null;
+    // a pessoa entrou em outra conta depois da conferência: a próxima vez vê de quem é
+    if (!dono && this.estado.agySemDono !== marca) return "o login do agy mudou no meio da troca";
+    if (dono) {
+      try {
+        await this.guardarNaPasta(dono, atual!);
+      } catch (e) {
+        this.log.erro(`o login de ${this.estado.contas[dono]!.email} não foi para a pasta dela (${(e as Error).message}): guardo uma cópia`);
+        dono = null;
+      }
+    }
+    return dono || this.copiarSemDono(atual!) ? null : "não consegui guardar uma cópia do login que está no agy";
+  }
+
+  /** O login novo que não entrou em uso, já no registro. */
+  private naoValeu: string | null = null;
+
+  /**
+   * O login guardado na pasta da conta em uso do agy passa a valer (0.33.6; antes, quem entrava de novo na conta em uso seguia
+   * com o login velho, e a troca seguinte o gravava por cima do novo). `agora`: ele acabou de ser feito, e vale também no lugar
+   * de um login que não se sabe de quem é, ou de nenhum. `esperou`: foi feito antes, e a pessoa pode ter mexido no agy depois.
+   * `ciclo`: só se vence depois do que está em uso. Chamar com `geral`.
+   */
+  async valerDaPasta(id: string, quando: "agora" | "esperou" | "ciclo"): Promise<void> {
+    const c = this.estado.contas[id];
+    if (this.provedor !== "agy" || !c || id !== this.ativaAtual || this.sombra || this.ganchos.ocupado?.()) return;
+    const novo = await lerPasta(this.cred, c.pasta).catch(() => null);
+    const atual = await lerPasta(this.cred, PRINCIPAL).catch(() => undefined);
+    if (atual === undefined) return; // um dos dois não se leu: a próxima vez vê
+    const marca = this.marcaP(novo);
+    const sai = this.marcaP(atual);
+    if (!this.temRenovP(novo) || marca === sai) return;
+    const dono = sai ? await this.donoDoLogin(atual!) : null;
+    if (dono ? dono.id !== id : quando !== "agora") return; // a pessoa está em outra conta: a conferência cuida dela
+    if (quando === "ciclo" && this.expiraP(novo) <= this.expiraP(atual)) return;
+    try {
+      if (sai && !dono && !this.copiarSemDono(atual!)) throw new Error("não guardei uma cópia do que está lá");
+      const nova = this.comLoginP(atual, this.soLoginP(novo!));
+      await this.cred.gravar(PRINCIPAL, nova);
+      this.ultimaPrincipal = [id, nova];
+      this.anotarPrincipal(nova);
+      this.anotarDono(id, nova);
+    } catch (e) {
+      if (this.naoValeu !== marca) this.log.erro(`o login novo de ${c.email} no agy ainda não entrou em uso: ${(e as Error).message}; tento de novo a cada minuto`);
+      this.naoValeu = marca;
+      return;
+    }
+    this.ganchos.aoRenovar?.(id);
+    this.evento("info", `O login novo de ${c.email} já vale no agy deste computador.`, { conta: id });
   }
 
   contaPorEmail(email: string): string | null {
@@ -551,6 +680,7 @@ export class Trocador {
 
   /** `undefined`: a conta mudou por fora, e a de antes ainda não se pôde guardar. Nada mudou, e a próxima vez recomeça. */
   private async conferirDentro(): Promise<string | null | undefined> {
+    if (this.ganchos.ocupado?.()) return undefined;
     const blob = await this.cred.ler(PRINCIPAL);
     this.anotarPrincipal(blob);
     if (!blob) {
@@ -564,16 +694,19 @@ export class Trocador {
       return this.ativaAtual;
     }
     let id: string | null;
-    if (this.provedor === "agy" && !perfil.email) {
-      // O /usage do agy 1.5.x não devolve e-mail (provado no servidor em 30/11/2026): sem e-mail, a identidade
-      // da principal é o hash do token dela, casado com o token guardado de cada conta — a importação da pasta
-      // de tokens deduplica pelo mesmo hash. Sem casamento, não adota (como a v1 fazia sem identidade).
-      id = await this.contaDoToken(blob);
-      if (!id) return this.ativaAtual;
+    let quem = perfil;
+    if (this.provedor === "agy") {
+      // O /usage do agy 1.5.x não devolve e-mail (provado no servidor em 30/11/2026): quem diz de quem é o login é o
+      // `donoDoLogin`. Antes, sem saber, a conta de antes seguia constando, e a troca gravava este login na pasta dela (0.33.6).
+      const dono = await this.donoDoLogin(blob);
+      if (!dono) return this.semDono(blob, null);
+      if (!dono.id && !(this.ganchos.podeEntrar?.(dono.email) ?? true)) return this.semDono(blob, dono.email);
+      id = dono.id;
+      quem = { ...perfil, email: dono.email };
       // a conta casada mas ainda sem nome (importação que não descobriu o e-mail): o arquivo DELA declara o
       // e-mail (`id_token_email`) — é ele que vira o nome dela, lido da pasta dela, nunca da principal
-      const c0 = this.estado.contas[id]!;
-      if (!c0.email) {
+      const c0 = id ? this.estado.contas[id]! : null;
+      if (c0 && !c0.email) {
         const guardado = await this.cred.ler(c0.pasta).catch(() => null);
         const em = emailDoTokenDe(guardado, "agy");
         if (em) c0.email = em;
@@ -594,12 +727,24 @@ export class Trocador {
     const nova = !id;
     if (!id) {
       const pasta = this.novaPasta();
-      id = this.registrar(perfil, pasta, blob);
+      if (this.provedor === "agy" && !this.sombra) {
+        try {
+          await this.cred.gravar(pasta, blob); // já: a próxima vez que a pessoa mexer no arquivo ativo pode ser antes da troca
+        } catch (e) {
+          fs.rmSync(pasta, { recursive: true, force: true });
+          throw e;
+        }
+      }
+      id = this.registrar(quem, pasta, blob);
       await this.copiarParaConta(this.estado.contas[id]!);
-      this.evento("conexao", `${perfil.email} (${perfil.org ?? "sem organização"}) estava em uso e entrou no rodízio.`, {
+      this.evento("conexao", `${quem.email} (${quem.org ?? "sem organização"}) estava em uso e entrou no rodízio.`, {
         conta: id,
-        email: perfil.email,
+        email: quem.email,
       });
+    } else if (this.provedor === "agy" && !this.sombra && this.estado.principalAgy?.login !== this.marcaP(blob)) {
+      // um login novo numa conta daqui, que sobe ao cofre; se não gravar na pasta agora, a troca grava
+      if (this.estado.principalAgy) this.ganchos.aoRenovar?.(id);
+      await this.guardarNaPasta(id, blob).catch((e: Error) => this.log.erro(`o login novo de ${quem.email} no agy não foi para a pasta dela: ${e.message}`));
     }
     if (this.ativaAtual !== id) {
       if (anterior) {
@@ -618,6 +763,7 @@ export class Trocador {
     const antes = this.ultimaPrincipal;
     this.ultimaPrincipal = [id, blob];
     if (antes && antes[0] === id && this.hashP(antes[1]) !== this.hashP(blob)) this.ganchos.aoRenovar?.(id);
+    this.anotarDono(id, blob);
     const c = this.estado.contas[id]!;
     c.precisaLogin = false;
     c.tokenExpiraEm = this.expiraP(blob) || null;
@@ -643,6 +789,7 @@ export class Trocador {
     const contas = this.estado.contas;
     const alvo = contas[destino];
     if (!alvo) return { ok: false, erro: "conta desconhecida" };
+    if (this.ganchos.ocupado?.()) return { ok: false, erro: "há um login do agy aberto neste computador" };
     // o login vivo dela está na trilha de uma empresa: as duas renovariam o mesmo login
     if (this.trilhaDe(destino)) return { ok: false, erro: "a conta está na trilha de um projeto separado" };
     let atual = await this.cred.ler(PRINCIPAL);
@@ -652,6 +799,7 @@ export class Trocador {
     // conta: "já está nela" não serve (a reposição não fazia nada), e o login morto não vai para a pasta da conta.
     const morta = !semConta && !!this.principalMorta && this.principalMorta.hash === this.hashP(atual);
     if (morta) semConta = true;
+    const noInicio = this.marcaP(atual);
     if (!morta && atual && !(await this.identidade(atual))) {
       // Sem login nenhum na principal (computador novo, ou o assistente saiu da conta) ou com um login que não vale
       // mais, não há conta em uso a proteger: a troca segue. Antes ela era adiada para sempre, e o computador novo
@@ -693,7 +841,11 @@ export class Trocador {
         this.evento("erro", "Não consegui ler a conta em uso no chaveiro; troca adiada.");
         return { ok: false, erro: "não consegui ler a conta em uso" };
       }
-      if (atual && de && contas[de]) {
+      if (this.provedor === "agy") {
+        // sem conta, o que estava lá já foi visto acima; o que chegou no meio, não
+        const erro = semConta && this.marcaP(atual) === noInicio ? null : await this.guardarAntesDeTrocar(atual);
+        if (erro) return { ok: false, erro };
+      } else if (atual && de && contas[de]) {
         await this.cred.gravar(contas[de]!.pasta, this.paraPasta(await this.lerParaPor(contas[de]!.pasta, atual), atual));
         await this.copiarParaConta(contas[de]!);
       }
@@ -701,6 +853,7 @@ export class Trocador {
       await this.cred.gravar(PRINCIPAL, nova);
       this.ultimaPrincipal = [destino, nova];
       this.anotarPrincipal(nova);
+      this.anotarDono(destino, nova);
       return { ok: true };
     });
     if (!r.ok) return r;
@@ -923,7 +1076,7 @@ export class Trocador {
       fs.mkdirSync(pasta, { recursive: true, mode: 0o700 });
       let arq = path.join(pasta, `principal-${this.agora()}.json`);
       for (let n = 2; fs.existsSync(arq); n++) arq = path.join(pasta, `principal-${this.agora()}-${n}.json`); // duas no mesmo segundo
-      const login = this.soLoginP(atual);
+      const login = this.provedor === "agy" ? atual : this.soLoginP(atual); // no agy, o resto do arquivo diz de quem ele é
       fs.writeFileSync(arq, JSON.stringify(login), { mode: 0o600 });
       this.log.info(`login antigo da principal guardado em ${arq}`);
       return { arquivo: arq, login };
@@ -937,6 +1090,7 @@ export class Trocador {
   conferirTroca(destino: string, de: string | null, tentativa: number): Promise<void> {
     return this.geral.com(async () => {
       try {
+        if (this.ganchos.ocupado?.()) return;
         const blob = await lerPasta(this.cred, PRINCIPAL); // sem resposta, é erro: tenta de novo (0.33.2)
         const perfil = blob ? await this.identidade(blob) : null;
         const id = perfil ? this.contaDoPerfil(perfil) : null;
@@ -947,6 +1101,7 @@ export class Trocador {
           const alvo = await lerPasta(this.cred, this.estado.contas[destino]!.pasta);
           await this.cred.gravar(PRINCIPAL, this.comLoginP(blob, this.soLoginP(alvo)));
           this.ultimaPrincipal = [destino, this.comLoginP(blob, this.soLoginP(alvo))];
+          this.anotarDono(destino, this.ultimaPrincipal[1]);
           this.evento("info", "Uma sessão renovou o login antigo no meio da troca; refiz a troca.");
           this.relogio.agendar(() => void this.conferirTroca(destino, de, tentativa + 1), CONFERIR_TROCA_MS);
         } else if (tentativa > 3) {
@@ -1229,6 +1384,7 @@ export class Trocador {
     if (!c) return;
     if ((this.recuo[id] ?? 0) > t && !forcar) return;
     const ativa = id === this.ativaAtual;
+    if (ativa && this.ganchos.ocupado?.()) return;
     // a principal já é de outra conta: o número dela não é o desta, e a que entrou não é uma parada (`entrouPorFora`)
     if (ativa ? this.pastaMuda?.entrou !== undefined : this.entrouPorFora(id)) return;
     // Conta estacionada do agy: a leitura dela é LOCAL, sem chamar o programa (lerUsoEstacionadaAgy). Pela API,

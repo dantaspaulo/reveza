@@ -906,7 +906,8 @@ export class PosseCofre {
     if (deAntes) await lerNova();
     // a pasta de antes pode ter só o login gasto, com um mais novo no cofre
     if (vivo === login) await this.cred.gravar(pasta, login).catch(desistir);
-    let perfil = await this.trocador.identidade(vivo);
+    // o /usage do agy responde pela conta em uso, e não por esta: quem diz de quem ela é, é a nuvem (0.33.6)
+    let perfil = prov === "agy" ? { accountUuid: null, email: email?.toLowerCase() ?? null, orgUuid: null, org: null, orgTipo: null, tier: null } : await this.trocador.identidade(vivo);
     if (!perfil) {
       await renovar(pasta).catch(() => undefined);
       perfil = await this.trocador.identidade(await lerNova());

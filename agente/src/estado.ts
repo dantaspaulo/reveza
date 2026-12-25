@@ -156,6 +156,13 @@ export interface EstadoLocal {
   proximoRodizioAgyEm?: number | null;
   /** Linha do tempo de qual conta do agy estava em uso: [desde, id] (a do Claude segue em `linhaContas`). */
   linhaAgy?: [number, string][];
+  /**
+   * De quem é o login que está no arquivo ativo do agy, que não diz (0.33.6): a conta, a marca do login (o hash do token de
+   * renovação) e o e-mail que o arquivo declarava quando se soube.
+   */
+  principalAgy?: { conta: string; login: string; email: string | null } | null;
+  /** A marca do login que está no arquivo ativo do agy sem se saber de que conta é, já avisado. */
+  agySemDono?: string | null;
   contas: Record<string, ContaLocal>;
   eventos: Evento[];
   fila: ItemFila[];

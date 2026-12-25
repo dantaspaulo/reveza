@@ -510,7 +510,7 @@ describe("enquanto um login do agy espera", () => {
     await minutos(1);
     assert.equal(naConta("a@exemplo.com"), "A2");
     assert.equal(naConta(NOVA), "N1");
-    assert.equal(tokenEm(ativo()), "A1");
+    assert.equal(tokenEm(ativo()), "A2", "o da conta em uso passa a valer (0.33.6)");
   });
 
   test("o painel diz qual é a conta, e o pedido guarda", async () => {
@@ -636,11 +636,11 @@ describe("o agente para no meio de um login do agy", () => {
     assert.deepEqual(esperam(), []);
   });
 
-  test("no Entrar de novo da conta em uso: o novo fica na conta dela, e não se compara com ele mesmo", async () => {
+  test("no Entrar de novo da conta em uso: o novo passa a valer, e não se compara com ele mesmo", async () => {
     await morrer(login("A2", "a@exemplo.com"), false, "a@exemplo.com");
     await minutos(1);
     assert.equal(naConta("a@exemplo.com"), "A2");
-    assert.equal(tokenEm(ativo()), "A1");
+    assert.equal(tokenEm(ativo()), "A2"); // até a 0.33.5, o de antes voltava e ficava
     assert.equal(eventos(/não faz falta/).length, 0);
     assert.deepEqual(esperam(), []);
   });

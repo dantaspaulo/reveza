@@ -105,6 +105,12 @@ const textoDoCadastro = (email: string) =>
     `The agy sign-in of ${email} finished, but I could not register the account in Reveza now. No need to sign in again: I kept the sign-in and try on my own every minute.`,
   );
 
+const JA_HA_LOGIN = () =>
+  t(
+    "já há um login do agy em andamento neste computador; termine ou cancele ele antes de abrir outro",
+    "an agy sign-in is already in progress on this computer; finish or cancel it before opening another",
+  );
+
 export const TEXTO_DO_LOGIN_AGY =
   "Se o agy abriu o navegador neste computador, entre por lá na conta Google. Senão, abra o endereço do login (em qualquer aparelho), entre na conta e cole aqui o código que a página mostrar.";
 
@@ -222,11 +228,7 @@ export class LoginsAgy {
    * ilegível, apagar seria destruir o login de quem está ativo, então nem começa.
    */
   async obstaculo(): Promise<string | null> {
-    if (this.emAndamento())
-      return t(
-        "já há um login do agy em andamento neste computador; termine ou cancele ele antes de abrir outro",
-        "an agy sign-in is already in progress on this computer; finish or cancel it before opening another",
-      );
+    if (this.emAndamento()) return JA_HA_LOGIN();
     const n = await this.cli.processosEmCurso();
     if (n < 0)
       return t(
@@ -252,6 +254,13 @@ export class LoginsAgy {
   /** `contaId`: a conta da nuvem que se pediu, quando quem pede sabe. */
   async iniciar(email: string, contaId: string | null = null): Promise<LoginAgy> {
     if (!EMAIL_VALIDO.test(email)) throw new Error(t("e-mail inválido", "invalid email"));
+    // com a vez do Trocador: uma leitura ou uma troca do agy no meio perderia o arquivo ativo de baixo dela (0.33.6)
+    return this.trocador.geral.com(() => this.iniciarDentro(email, contaId));
+  }
+
+  private async iniciarDentro(email: string, contaId: string | null): Promise<LoginAgy> {
+    // outro login pode ter começado enquanto este esperava a vez
+    if (this.emAndamento()) throw new Error(JA_HA_LOGIN());
     // Se a leitura estrita falhar aqui (corrida com o obstaculo), o erro sobe e nada saiu do lugar.
     const havia = await this.cred.lerEstrito(PRINCIPAL);
     const id = randomBytes(16).toString("hex");
@@ -430,11 +439,6 @@ export class LoginsAgy {
       this.trocador.evento("info", login.mensagem, { login: login.id });
       return this.sair(login);
     }
-    login.estado = "ok";
-    login.conta = imp.id;
-    login.mensagem = t(`${imp.email ?? login.email} (conta do agy) conectada.`, `${imp.email ?? login.email} (agy account) connected.`);
-    this.trocador.evento("conexao", login.mensagem, { conta: imp.id, login: login.id });
-    this.sair(login);
     // os que esperavam pela mesma conta, de antes deste, não fazem mais falta
     for (const l of this.aConferir.values()) if (l !== login && l.email === login.email && l.iniciadaEm <= login.iniciadaEm) this.sair(l);
     await this.aoTerminar(login, imp.id);
@@ -442,7 +446,8 @@ export class LoginsAgy {
 
   /**
    * Põe o login na conta. Um texto: não entrou, e por quê. O ciclo do agy pode segurar a vez por minutos: o que decide se ele
-   * entra se confere depois dela, porque nesse meio a pessoa cancela, a conta sai no painel ou ganha outro login.
+   * entra se confere depois dela, porque nesse meio a pessoa cancela, a conta sai no painel ou ganha outro login. Na conta em
+   * uso, ele passa a valer na mesma vez, e antes de subir ao cofre: o arquivo de antes, que voltou, é o login velho (0.33.6).
    */
   private cadastrar(login: LoginAgy, blob: Blob): Promise<{ id: string; email: string | null } | "tem mais novo" | string> {
     return this.trocador.geral.com(async () => {
@@ -451,7 +456,15 @@ export class LoginsAgy {
         if (maisNovo === undefined) return textoDoArquivoMudo(login.email);
         if (maisNovo) return "tem mais novo";
       }
-      return (!login.encerrado && (await this.importar(blob).catch(() => null))) || textoDoCadastro(login.email);
+      const imp = !login.encerrado && (await this.importar(blob).catch(() => null));
+      if (!imp) return textoDoCadastro(login.email);
+      login.estado = "ok";
+      login.conta = imp.id;
+      login.mensagem = t(`${imp.email ?? login.email} (conta do agy) conectada.`, `${imp.email ?? login.email} (agy account) connected.`);
+      this.trocador.evento("conexao", login.mensagem, { conta: imp.id, login: login.id });
+      this.sair(login);
+      await this.trocador.valerDaPasta(imp.id, login.esperou ? "esperou" : "agora");
+      return imp;
     });
   }
 
