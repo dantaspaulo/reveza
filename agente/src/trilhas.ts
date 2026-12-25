@@ -25,7 +25,7 @@ import type { ClaudeJson } from "./claudejson.js";
 import { esgotada } from "./decisao.js";
 import type { EstadoLocal, TrilhaLocal } from "./estado.js";
 import type { EmpresaSeparada, Nuvem, RegraEmpresa, TrilhaNuvem } from "./nuvem/tipos.js";
-import type { PosseCofre } from "./posse.js";
+import { CopiaNaoConferida, type PosseCofre } from "./posse.js";
 import { ERRO_LOGIN_MORTO, type Trocador } from "./troca.js";
 import type { Log } from "./util/log.js";
 import type { Relogio } from "./util/tempo.js";
@@ -265,6 +265,11 @@ export class Trilhas {
   ligadas = false;
   private emVoo: Promise<void> | null = null;
   private falhas = new Map<string, number>();
+  /**
+   * A conta (o id dela na nuvem) que a unidade não recebeu porque o cofre de senhas não respondeu, e que já está no registro: uma
+   * linha por episódio, e não uma por tentativa (0.33.5; a da conta em uso, 0.33.3).
+   */
+  private semResposta = new Map<string, string>();
   private subidas = new Map<string, { hash: string | null; em: number }>();
   private faria = new Set<string>();
   private oauthAvisado = false;
@@ -958,6 +963,7 @@ export class Trilhas {
     await this.segurarPrincipal();
     const pedidas = this.pedidas();
     if (!pedidas.length && !locais.some((t) => t.conta)) {
+      this.semResposta.clear();
       this.limparSessoes();
       return;
     }
@@ -967,6 +973,7 @@ export class Trilhas {
     // a mesma chamada renova na nuvem a posse de uso das contas das trilhas
     for (const x of r.trilhas) posse.usoRenovado(x.conta_id, pedidaEm);
     const daNuvem = new Map(r.trilhas.map((x) => [x.empresa, x]));
+    for (const [empresa, conta] of this.semResposta) if (daNuvem.get(empresa)?.conta_id !== conta) this.semResposta.delete(empresa);
     let falha: { erro: unknown } | null = null;
     // primeiro as que a nuvem soltou: a conta delas pode ser a que outra trilha recebe agora
     for (const t of locais) {
@@ -985,7 +992,11 @@ export class Trilhas {
       const nome = this.empresas.find((e) => e.id === x.empresa)?.nome;
       const t = this.trilha(x.empresa, nome);
       // o erro de uma (o chaveiro recusou gravar) não segura as outras, nem deixa vencer a posse da conta em uso nela
-      await this.aplicar(t, x).catch((erro: unknown) => (falha ??= { erro }));
+      await this.aplicar(t, x).catch((erro: unknown) => {
+        if (!(erro instanceof CopiaNaoConferida)) return void (falha ??= { erro });
+        if (!this.semResposta.has(t.empresa)) this.d.log.erro(`a conta da trilha de ${t.nome} (${x.email ?? x.conta_id}) não entrou: ${erro.message}; tento de novo em 1 min`);
+        this.semResposta.set(t.empresa, x.conta_id);
+      });
       // a conta nova não entrou, e as sessões seguem na de antes: a posse dela não vence (a mesma regra da principal)
       const emUso = t.conta ? posse.conta(t.conta) : undefined;
       if (emUso?.contaId && emUso.contaId !== x.conta_id && !emUso.precisaLogin && !this.d.sombra) await posse.segurar(emUso.id);
@@ -1060,6 +1071,7 @@ export class Trilhas {
         throw erro;
       });
     }
+    this.semResposta.delete(t.empresa);
     const ja = posse.motivoNaMao(id);
     posse.naMao(id, "uso", pedidaEm);
     const res = await this.d.trocador.trocarTrilha(t, id, x.motivo || "decisão da nuvem").catch(async (erro) => {

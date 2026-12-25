@@ -592,6 +592,86 @@ describe("trilhas no agente", () => {
     assert.ok(m.log.linhas.some((l) => /trilhas: o chaveiro recusou apagar/.test(l)));
   });
 
+  test("0.33.5: a conta do projeto que não se confere com o cofre: uma linha por episódio, com o projeto e a conta", async () => {
+    await preparar();
+    await comPrincipal();
+    const { b, cwd } = await comEmpresa();
+    await pedir(cwd);
+    const t = m.agente.estado.trilhas![E1]!;
+    const DE = (letra: string, projeto = "Empresa Um") => m.log.linhas.filter((l) => l.includes(`a conta da trilha de ${projeto} (${letra}@exemplo.com) não entrou: o login`)).length;
+    const minutos = async (n: number) => {
+      for (let i = 0; i < n; i++) {
+        await m.relogio.avancar(61_000);
+        await m.agente.busca();
+      }
+    };
+    const mandar = (conta: string, versao: number) => banco.trilhas.get("pc-1")!.set(E1, { conta, versao, motivo: "a outra tem mais folga" });
+    // C e D já estavam aqui, com a cópia que não se lê
+    const mudas = new Set<string>();
+    const ler = m.cred.ler.bind(m.cred);
+    (m.cred as { lerEstrito?: typeof ler }).lerEstrito = async (x) => (mudas.has(x) ? Promise.reject(new Error("o chaveiro não respondeu")) : ler(x));
+    const aqui = async (letra: string) => {
+      const contaId = await semear(letra);
+      const id = contaEstacionada(m, letra, 5, { contaId });
+      mudas.add(m.agente.estado.contas[id]!.pasta);
+      return { contaId, id };
+    };
+    const c = await aqui("C");
+    const d = await aqui("D");
+    mandar(c.contaId, 2);
+    await minutos(6);
+    assert.equal(DE("c"), 1);
+    // outro projeto, na mesma busca, com a dele: as duas aparecem, cada uma com o nome
+    banco.empresas.push({ id: E2, nome: "Empresa Dois" });
+    banco.trilhas.get("pc-1")!.set(E2, { conta: d.contaId, versao: 1, motivo: "conta marcada para a empresa" });
+    m.agente.trilhas!.trilha(E2, "Empresa Dois").pids.push(process.pid);
+    await minutos(3);
+    assert.deepEqual([DE("c"), DE("d", "Empresa Dois")], [1, 1]);
+    // a nuvem manda outra no lugar, e volta à primeira, ainda muda: outros episódios
+    banco.trilhas.get("pc-1")!.delete(E2);
+    await minutos(1);
+    mandar(d.contaId, 3);
+    await minutos(3);
+    assert.equal(DE("d"), 1);
+    mandar(c.contaId, 4);
+    await minutos(3);
+    assert.equal(DE("c"), 2);
+    // a nuvem fica sem conta para o projeto, e a manda de novo
+    banco.trilhas.get("pc-1")!.delete(E1);
+    await minutos(1);
+    mandar(c.contaId, 5);
+    await minutos(3);
+    assert.equal(DE("c"), 3);
+    // respondeu: ela entra; e, quando parar de responder outra vez, volta a dizer
+    mudas.clear();
+    await minutos(2);
+    assert.equal(t.conta, c.id);
+    mandar(b, 6);
+    await minutos(2);
+    assert.equal(m.agente.estado.contas[t.conta!]!.contaId, b);
+    mudas.add(m.agente.estado.contas[c.id]!.pasta);
+    mandar(c.contaId, 7);
+    await minutos(3);
+    assert.equal(DE("c"), 4);
+    assert.equal(m.log.linhas.filter((l) => /trilhas: o login/.test(l)).length, 0, "e não sai duas vezes na mesma busca");
+  });
+
+  test("0.33.5: a conta do projeto que chega do cofre e não se guarda aqui também: a pasta é outra a cada tentativa", async () => {
+    await preparar();
+    await comPrincipal();
+    const { cwd } = await comEmpresa();
+    await pedir(cwd);
+    const c = await semear("C");
+    const gravar = m.cred.gravar.bind(m.cred);
+    m.cred.gravar = async (x, v) => (x.startsWith(m.c.contas) ? Promise.reject(new Error(`o chaveiro recusou gravar ${x}`)) : gravar(x, v));
+    banco.trilhas.set("pc-1", new Map([[E1, { conta: c, versao: 2, motivo: "a outra tem mais folga" }]]));
+    for (let i = 0; i < 6; i++) {
+      await m.relogio.avancar(61_000);
+      await m.agente.busca();
+    }
+    assert.equal(m.log.linhas.filter((l) => /não se guardou neste computador/.test(l)).length, 1);
+  });
+
   test("sem conta para a empresa agora: a sessão abre na principal e o painel recebe um aviso", async () => {
     await preparar();
     await comPrincipal();
