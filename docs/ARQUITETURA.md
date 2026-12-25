@@ -822,8 +822,9 @@ do agy. O guia de uso e o que foi provado estão em `docs/AGY.md`.
   sai do lugar, o de antes volta na hora, e `conferirDeNovo` repete o fim do login a cada minuto e depois de religar. A lista
   de quem espera é o disco, relido a cada vez: um pedido, ou a lista, que não abre só naquela hora não vira "não há nenhum".
   O que esperou só se confere com `antes` já no lugar, dele e de qualquer outro login, porque se compara com o login da conta,
-  que pode ser o do arquivo ativo. O cadastro espera a vez do ciclo do agy (`geral`), e o que decide se ele entra se confere
-  depois dela. Ele sai quando: entrou; o arquivo abriu e não é um login; é de outra conta (o que esperou deixa uma cópia em
+  que pode ser o do arquivo ativo (se ele for mesmo dela: com outra conta posta ali à mão, vale o da pasta). O cadastro espera
+  a vez do ciclo do agy (`geral`), e o que decide se ele entra se confere depois dela; o cancelado se anota no disco na hora.
+  A pasta de uma conta removida que não sai do disco não segura nada disto: ela se repete na volta seguinte. Ele sai quando: entrou; o arquivo abriu e não é um login; é de outra conta (o que esperou deixa uma cópia em
   `copias/`: com o agente parado, a pessoa pode ter entrado à mão); a conta ganhou aqui um que vence depois, com as duas
   validades conhecidas; a pessoa cancelou, ou o dono removeu a conta no painel. O resto espera. O que esperou, numa conta que já
   está neste computador, só vai à nuvem com a posse curta dela, como o do Claude (`registrarLogin`). Os limites: o programa do

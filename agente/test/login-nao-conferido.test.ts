@@ -515,6 +515,24 @@ describe("removeram a conta no painel com um login dela à espera", () => {
     });
   }
 
+  test("a pasta dela não sai do disco (no Windows, outro programa com ela aberta): o login à espera sai antes, e ela sai depois", async () => {
+    await preparar();
+    const contaId = banco.conta("b@exemplo.com").id;
+    const b = contaEstacionada(m, "B", 5, { contaId });
+    fs.mkdirSync(e().contas[b]!.pasta, { recursive: true });
+    const { l, falar } = await entrarMudo("b@exemplo.com", login("B7", 60));
+    const { soltar } = prender(e().contas[b]!.pasta);
+    await remover(contaId, "b@exemplo.com");
+    falar();
+    await minutos(1);
+    assert.ok(e().contas[b], "a pasta dela ainda está presa");
+    assert.equal(fs.existsSync(l.pasta), false, "e o login que esperava não entrou");
+    soltar();
+    m.relogio.t += REMOVIDAS_S + 1;
+    await m.agente.esquecerRemovidas();
+    assert.equal(contaDe("b@exemplo.com"), undefined);
+  });
+
   test("o login era da mesma pessoa noutra organização: esse não sai", async () => {
     await preparar();
     const contaId = banco.conta("b@exemplo.com").id;

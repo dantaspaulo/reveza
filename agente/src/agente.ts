@@ -1695,8 +1695,16 @@ export class Agente {
       const espera = this.logins.daConta(id, r.conta_id);
       const c = id ? this.estado.contas[id] : undefined;
       const esperaAgy = this.loginsAgy.daConta(r.conta_id, c && provedorDe(c) === "agy" ? c.email : null);
-      if (id && !(await this.trocador.esquecer(id))) continue;
-      if (id) this.posse.esquecer(id);
+      // null: a pasta dela não saiu do disco (no Windows, outro programa com ela aberta). Ela se repete na próxima volta, e não
+      // segura as outras nem o fim dos logins, que vem depois disto (0.33.5)
+      let saiu: boolean | null = true;
+      if (id)
+        saiu = await this.trocador.esquecer(id).catch((erro: Error) => {
+          this.d.log.erro(`a conta ${c?.email ?? id}, removida no painel, ainda não saiu daqui: ${erro.message}`);
+          return null;
+        });
+      if (saiu === false) continue;
+      if (id && saiu) this.posse.esquecer(id);
       for (const l of espera) this.logins.cancelar(l.id);
       for (const l of esperaAgy) this.loginsAgy.cancelar(l.id);
     }

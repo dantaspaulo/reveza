@@ -424,7 +424,10 @@ describe("enquanto um login do agy espera", () => {
       const ciclo = m.agente.trocadorAgy.geral.com(() => new Promise<void>((r) => (soltar = r))); // o ciclo do agy, lendo o uso
       const conferencia = m.agente.loginsAgy.conferirDeNovo();
       await new Promise((r) => setTimeout(r, 20));
-      if (como === "cancelado") assert.equal(m.agente.loginsAgy.cancelar(l.id).ok, true);
+      if (como === "cancelado") {
+        assert.equal(m.agente.loginsAgy.cancelar(l.id).ok, true);
+        assert.equal((JSON.parse(String(lerCru(path.join(base(), l.id, "pedido.json"), "utf8"))) as { encerrado: boolean }).encerrado, true, "vale mesmo que o agente pare antes da vez");
+      }
       else {
         banco.contas.delete(contaId);
         banco.removidas.push({ conta_id: contaId, email: NOVA });
@@ -469,6 +472,32 @@ describe("enquanto um login do agy espera", () => {
     await minutos(1);
     assert.equal(naConta(NOVA), "N1");
     assert.equal(l.estado, "ok");
+  });
+
+  test("a pessoa entrou à mão em outra conta: o que espera pela conta em uso não se compara com o login dela", async () => {
+    await preparar();
+    // o agy não diz de quem é o login, e a renovação da sessão vence depois do que espera
+    gravou(login("Z1", null, 1));
+    await minutos(1);
+    const l = await entrar(login("A2", "a@exemplo.com", 2), { email: "a@exemplo.com", antes: () => calar(ativo(), 1) });
+    const renovado = login("Z1", null, 5) as { token: Record<string, unknown> };
+    renovado.token["access" + "_token"] = "Z2";
+    gravou(renovado as Blob);
+    await minutos(1);
+    assert.equal(naConta("a@exemplo.com"), "A2");
+    assert.doesNotMatch(l.mensagem, /já entrou de novo/);
+    assert.equal(tokenEm(ativo()), "Z2", "e quem está usando a outra segue nela");
+  });
+
+  test("a pessoa entrou à mão em outra conta: vale o que está na pasta da conta em uso, se for mais novo", async () => {
+    await preparar();
+    gravou(login("Z1", null, 1));
+    await minutos(1);
+    await entrar(login("A2", "a@exemplo.com", 2), { email: "a@exemplo.com", antes: () => calar(ativo(), 1) });
+    await cred.gravar(contaDe("a@exemplo.com")!.pasta, login("A3", "a@exemplo.com", 4));
+    await minutos(1);
+    assert.equal(naConta("a@exemplo.com"), "A3");
+    assert.deepEqual(esperam(), []);
   });
 
   test("com outro login no meio, o que espera não se compara com ele", async () => {
@@ -633,6 +662,27 @@ describe("o agente para no meio de um login do agy", () => {
     assert.equal(tokenEm(ativo()), "A1");
   });
 
+  test("e a pasta de uma conta do Claude removida no painel não sai do disco: a de antes volta do mesmo jeito", async () => {
+    await morrer(login("N1", NOVA));
+    const tr = m.agente.trocador;
+    const pasta = tr.novaPasta();
+    const presa = tr.registrar({ accountUuid: null, email: "velha@exemplo.com", orgUuid: null, org: null, orgTipo: null, tier: null }, pasta, null);
+    fs.mkdirSync(pasta, { recursive: true });
+    const contaId = banco.conta("velha@exemplo.com", null).id;
+    e().contas[presa]!.contaId = contaId;
+    banco.contas.delete(contaId);
+    banco.removidas.push({ conta_id: contaId, email: "velha@exemplo.com" });
+    const presaNoDisco = falhar("rmSync", (p) => p === pasta, "EBUSY");
+    await minutos(2);
+    assert.ok(presaNoDisco.vezes() >= 1);
+    assert.equal(tokenEm(ativo()), "A1");
+    assert.equal(m.agente.loginsAgy.emAndamento(), false);
+    assert.equal(naConta(NOVA), "N1");
+    presaNoDisco.soltar();
+    await m.agente.esquecerRemovidas(true);
+    assert.equal(e().contas[presa], undefined, "e a removida sai quando a pasta solta");
+  });
+
   test("com o novo já guardado: ele entra", async () => {
     await preparar();
     let mudo!: ReturnType<typeof calar>;
@@ -738,6 +788,20 @@ describe("o começo do login do agy", () => {
     assert.ok(outroDisco.vezes() >= 3);
     assert.equal(rm.vezes(), 0);
     assert.deepEqual(fs.readdirSync(m.c.principalAgyDir), [ARQUIVO_TOKEN_AGY], "nenhum pedaço fica para trás");
+  });
+
+  test("o arquivo ativo é um atalho para outra pasta: o atalho volta inteiro", { skip: process.platform === "win32" && "o Windows só cria atalho com permissão de administrador" }, async () => {
+    await preparar();
+    const fora = path.join(path.dirname(m.c.principalAgyDir), "guardado-da-pessoa.json");
+    fs.renameSync(ativo(), fora);
+    fs.symlinkSync(path.relative(m.c.principalAgyDir, fora), ativo());
+    await entrar(null);
+    assert.equal(fs.lstatSync(ativo()).isSymbolicLink(), true);
+    assert.equal(tokenEm(ativo()), "A1");
+    await entrar(login("N1", NOVA));
+    assert.equal(tokenEm(ativo()), "A1");
+    assert.equal(naConta(NOVA), "N1");
+    assert.deepEqual(esperam(), []);
   });
 
   for (const fim of ["cancelado", "o programa acabou"])

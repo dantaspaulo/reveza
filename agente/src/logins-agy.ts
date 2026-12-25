@@ -135,7 +135,12 @@ export class LoginsAgy {
   }
 
   private temAntes(l: LoginAgy): boolean {
-    return fs.existsSync(this.antes(l));
+    try {
+      fs.lstatSync(this.antes(l)); // o arquivo ativo pode ser um atalho, que fora do lugar não leva a nada
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // As pastas dos logins ficam fora da pasta de trabalho do agy, que ele trata como um projeto dele.
@@ -349,6 +354,11 @@ export class LoginsAgy {
       if (l.estado !== "ok") l.mensagem = t("Cancelado.", "Canceled.");
       if (l.estado === "aguardando") l.estado = "erro";
       l.encerrado = true;
+      try {
+        this.anotar(l); // o fim dele pode esperar a vez do ciclo, e o agente pode parar antes
+      } catch {
+        // sem disco, vale a memória até o agente parar
+      }
     }
     if (l.proc.vivo) l.proc.terminar();
     void this.finalizarUmaVez(l);
@@ -474,7 +484,9 @@ export class LoginsAgy {
   private async contaTemMaisNovo(email: string, blob: Blob): Promise<boolean> {
     const id = this.trocador.contaPorEmail(email);
     if (!id || this.trocador.estado.contas[id]!.precisaLogin) return false;
-    const atual = await lerPasta(this.cred, this.trocador.entradaDe(id));
+    let atual = await lerPasta(this.cred, this.trocador.entradaDe(id));
+    // quem entrou à mão em outra conta deixou no arquivo ativo um login que não é o desta: vale o da pasta dela
+    if (this.trocador.entradaDe(id) === PRINCIPAL && !(await this.trocador.principalEhDe(id, atual))) atual = await lerPasta(this.cred, this.trocador.estado.contas[id]!.pasta);
     const vence = expiraEmDe(blob, "agy");
     return !!oauthDe(atual, "agy").refreshToken && vence > 0 && expiraEmDe(atual, "agy") > vence;
   }
@@ -509,7 +521,7 @@ export class LoginsAgy {
     if (!this.temAntes(login)) return true;
     try {
       if (guardar && !fs.existsSync(novo) && fs.existsSync(ativo)) mover(ativo, novo);
-      if (fs.statSync(antes).size) mover(antes, ativo);
+      if (fs.lstatSync(antes).size) mover(antes, ativo);
       else {
         fs.rmSync(ativo, { force: true });
         fs.rmSync(antes);
