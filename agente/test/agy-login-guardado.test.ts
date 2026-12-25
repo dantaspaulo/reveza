@@ -191,10 +191,8 @@ describe("o arquivo do login do agy não abre na hora em que o login acaba", () 
     const linhas = m.log.linhas.length;
     await minutos(20);
     assert.equal(tokenEm(path.join(pasta!, ARQUIVO_TOKEN_AGY)), "N1");
-    if (process.platform !== "win32") {
-      assert.equal(fs.statSync(path.join(pasta!, ARQUIVO_TOKEN_AGY)).mode & 0o777, 0o600);
-      assert.equal(fs.statSync(pasta!).mode & 0o777, 0o700);
-    }
+    if (process.platform !== "win32") assert.equal(fs.statSync(path.join(pasta!, ARQUIVO_TOKEN_AGY)).mode & 0o777, 0o600);
+    if (process.platform !== "win32") assert.equal(fs.statSync(pasta!).mode & 0o777, 0o700);
     assert.equal(eventos(/não abriu/).length, 1);
     assert.equal(m.log.linhas.slice(linhas).filter((x) => /nova@exemplo|login do agy/.test(x)).length, 0);
     assert.equal(tokenEm(ativo()), "A1");
