@@ -124,7 +124,7 @@ const textoDoInterrompido = (email: string | null) =>
 type Impede = "mudo" | "vazio" | "antigo" | "cancelado";
 
 /** O processo de um login que acabou antes de o agente religar. */
-const PROCESSO_ACABADO: Processo = { vivo: false, escrever: () => false, aoLinha: () => undefined, aoFim: () => undefined, terminar: () => undefined };
+export const PROCESSO_ACABADO: Processo = { vivo: false, escrever: () => false, aoLinha: () => undefined, aoFim: () => undefined, terminar: () => undefined };
 
 /**
  * O código de verificação que o login manda por e-mail (só números) vai na página do login, no navegador; aqui vai o
@@ -146,7 +146,7 @@ function linhaDoLogin(l: string): string {
 export const EMAIL_VALIDO = /^[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
 
 /** Os números de conta, de organização e de login. */
-const ID_VALIDO = /^[\w-]{1,64}$/;
+export const ID_VALIDO = /^[\w-]{1,64}$/;
 
 /**
  * O que dizer a quem conecta, com o endereço na mão, conforme o login abriu (ou não) neste computador. No computador,

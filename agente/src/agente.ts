@@ -1692,16 +1692,19 @@ export class Agente {
       if (id && id === this.estado.ativa) continue;
       // o login que espera por ela sai também: senão a conta removida voltaria sozinha, minutos ou horas depois (0.33.3)
       const espera = this.logins.daConta(id, r.conta_id);
+      const c = id ? this.estado.contas[id] : undefined;
+      const esperaAgy = this.loginsAgy.daConta(r.conta_id, c && provedorDe(c) === "agy" ? c.email : null);
       if (id && !(await this.trocador.esquecer(id))) continue;
       if (id) this.posse.esquecer(id);
       for (const l of espera) this.logins.cancelar(l.id);
+      for (const l of esperaAgy) this.loginsAgy.cancelar(l.id);
     }
   }
 
-  /** Os logins à espera (0.33.3). As contas removidas vêm antes: a que saiu há um minuto não volta por um deles. */
+  /** Os logins à espera (0.33.3; os do agy, 0.33.5). As contas removidas vêm antes: a que saiu há um minuto não volta por um deles. */
   private async conferirLogins(): Promise<void> {
-    if (this.logins.esperando()) await this.esquecerRemovidas(true);
-    await this.logins.conferirDeNovo();
+    if (this.logins.esperando() || this.loginsAgy.esperando()) await this.esquecerRemovidas(true);
+    await Promise.all([this.loginsAgy.conferirDeNovo(), this.logins.conferirDeNovo()]);
   }
 
   /** O settings.json do usuário no assistente: onde o agente escreve o resumo, o modelo e a atualização automática. */
@@ -3433,7 +3436,7 @@ export class Agente {
         if (lista && !lista.has(email)) return recusa(403, "este computador só conecta as contas da lista dele (contas-permitidas.txt)");
         const obstaculo = await this.loginsAgy.obstaculo();
         if (obstaculo) return recusa(409, obstaculo);
-        const l = await this.loginsAgy.iniciar(email);
+        const l = await this.loginsAgy.iniciar(email, UUID_VALIDO.test(String(corpo.conta_id)) ? String(corpo.conta_id) : null);
         await this.loginsAgy.aguardarEndereco(l);
         return { status: 200, corpo: { ok: true, login_id: l.id, url: l.url, janela: null, estado: l.estado, mensagem: l.mensagem } };
       }
@@ -3572,7 +3575,7 @@ export class Agente {
     }
     if (!id) return;
     this.salvar();
-    await this.registrarNaNuvem(id);
+    await this.registrarLogin(id, !!login.esperou);
     this.salvar();
   }
 
@@ -3585,15 +3588,22 @@ export class Agente {
     if (!id) return;
     this.salvar();
     await this.loginGuardado?.entrou(id).catch((e) => this.d.log.erro(`login guardado: ${(e as Error).message}`));
-    // o login que esperou pode ser mais velho que o do cofre (0.33.3), e o registro grava sem comparar: antes, a posse curta
-    // deixa na pasta e no cofre o que vence depois
-    const c = this.estado.contas[id];
-    // (sem a posse, não há registro: a conta está com outro computador, ou foi removida e voltaria com outro número)
-    const comparar = login.esperou && c?.contaId && !c.proprio && this.posse;
-    const pode = !comparar || (await this.posse!.com(id, "login", async () => true).catch((e) => void this.d.log.erro(`login que esperou: ${(e as Error).message}`)));
-    if (pode) await this.registrarNaNuvem(id);
+    await this.registrarLogin(id, !!login.esperou);
     await this.lerUsoConta(id, true);
     this.salvar();
+  }
+
+  /**
+   * O login que esperou pode ser mais velho que o do cofre (0.33.3; os do agy, 0.33.5), e o registro grava sem comparar: antes,
+   * a posse curta deixa na pasta e no cofre o que vence depois. Sem a posse, não há registro: a conta está com outro computador,
+   * ou foi removida e voltaria com outro número.
+   */
+  private async registrarLogin(id: string, esperou: boolean): Promise<void> {
+    const c = this.estado.contas[id];
+    const posse = c && provedorDe(c) === "agy" ? this.posseAgy : this.posse;
+    const comparar = esperou && c?.contaId && !c.proprio && posse;
+    const pode = !comparar || (await posse.com(id, "login", async () => true).catch((e) => void this.d.log.erro(`login que esperou: ${(e as Error).message}`)));
+    if (pode) await this.registrarNaNuvem(id);
   }
 
   /**

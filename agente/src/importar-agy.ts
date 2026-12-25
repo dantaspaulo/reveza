@@ -116,8 +116,13 @@ export async function importarContasAgy(o: {
 
     const perfil: Perfil = { accountUuid: null, email: email ?? "", orgUuid: null, org: null, orgTipo: null, tier: null };
     const pasta = o.trocador.novaPasta();
+    try {
+      await o.cred.gravar(pasta, blob);
+    } catch (e) {
+      fs.rmSync(pasta, { recursive: true, force: true }); // sem o login dentro, não há conta: antes ela entrava na lista vazia (0.33.5)
+      throw e;
+    }
     const id = o.trocador.registrar(perfil, pasta, blob);
-    await o.cred.gravar(pasta, blob);
     if (!email) {
       rel.avisos.push(
         `${nome}: importada sem e-mail descoberto (o arquivo não declara id_token_email, o /usage não disse e o nome do arquivo não é um e-mail). Renomeie o arquivo para o e-mail da conta e importe de novo para ela ganhar o nome certo.`,
