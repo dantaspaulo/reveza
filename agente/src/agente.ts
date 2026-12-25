@@ -1676,10 +1676,13 @@ export class Agente {
 
   /** Quando o agente leu as contas removidas pela última vez (epoch em segundos). */
   private removidasLidasEm = 0;
+  /** As removidas cuja pasta não saiu do disco, já no registro. */
+  private naoSairam = new Set<string>();
 
   /**
    * Contas removidas pelo painel (0.12.0): o login delas que este computador guarda é apagado. De 5 em 5 minutos, para
-   * o computador que estava desligado na hora também limpar; a conta em uso fica até a troca que a nuvem fez antes.
+   * o computador que estava desligado na hora também limpar; a conta em uso fica até a troca que a nuvem fez antes. Cada uma
+   * sai pelo Trocador do assistente dela: a do agy saía da lista com o login no disco, e o evento dizia que não (0.33.6).
    */
   async esquecerRemovidas(ja = false): Promise<void> {
     const nuvem = this.d.nuvem;
@@ -1690,21 +1693,27 @@ export class Agente {
     const lista = await nuvem.contasRemovidas().catch(() => null);
     for (const r of lista ?? []) {
       const id = this.posse.porContaId(r.conta_id);
-      if (id && id === this.estado.ativa) continue;
+      const c = id ? this.estado.contas[id] : undefined;
+      const agy = !!c && provedorDe(c) === "agy";
+      const trocador = agy ? this.trocadorAgy : this.trocador;
+      if (id && id === trocador.ativaAtual) continue;
       // o login que espera por ela sai também: senão a conta removida voltaria sozinha, minutos ou horas depois (0.33.3)
       const espera = this.logins.daConta(id, r.conta_id);
-      const c = id ? this.estado.contas[id] : undefined;
-      const esperaAgy = this.loginsAgy.daConta(r.conta_id, c && provedorDe(c) === "agy" ? c.email : null);
+      const esperaAgy = this.loginsAgy.daConta(r.conta_id, agy ? c.email : null);
       // null: a pasta dela não saiu do disco (no Windows, outro programa com ela aberta). Ela se repete na próxima volta, e não
       // segura as outras nem o fim dos logins, que vem depois disto (0.33.5)
       let saiu: boolean | null = true;
       if (id)
-        saiu = await this.trocador.esquecer(id).catch((erro: Error) => {
-          this.d.log.erro(`a conta ${c?.email ?? id}, removida no painel, ainda não saiu daqui: ${erro.message}`);
+        saiu = await trocador.esquecer(id).catch((erro: Error) => {
+          if (!this.naoSairam.has(id)) this.d.log.erro(`a conta ${c?.email ?? id}, removida no painel, ainda não saiu daqui: ${erro.message}; tento de novo a cada volta`);
+          this.naoSairam.add(id);
           return null;
         });
       if (saiu === false) continue;
-      if (id && saiu) this.posse.esquecer(id);
+      if (id && saiu) {
+        this.naoSairam.delete(id);
+        (agy ? this.posseAgy : this.posse)?.esquecer(id);
+      }
       for (const l of espera) this.logins.cancelar(l.id);
       for (const l of esperaAgy) this.loginsAgy.cancelar(l.id);
     }
