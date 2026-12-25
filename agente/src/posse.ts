@@ -27,7 +27,7 @@ import {
   type Blob,
   type Provedor,
 } from "./credenciais/blob.js";
-import type { Credenciais } from "./credenciais/tipos.js";
+import { lerPasta, type Credenciais } from "./credenciais/tipos.js";
 import { provedorDe, type ContaLocal, type EstadoLocal } from "./estado.js";
 import type { CofreNuvem, MotivoPosse, Nuvem } from "./nuvem/tipos.js";
 import type { Trocador } from "./troca.js";
@@ -50,6 +50,8 @@ export const SAIDA_DE_NOVO_S = 300;
  * nova. Antes, uma saída presa segurava a atualização para sempre (27/11/2026).
  */
 export const SAIDA_SEGURA_CALMA_S = 1800;
+/** Conta que está saindo de uso e cuja cópia não se conferiu com a do cofre: de quanto em quanto tentar (0.33.2). */
+export const CONFERIR_DE_NOVO_S = 60;
 /** Conta que está saindo de uso há mais que isto sem andar: uma linha no registro diz o que a segura (0.33.1). */
 export const SAIDA_AVISO_S = 600;
 /**
@@ -57,6 +59,12 @@ export const SAIDA_AVISO_S = 600;
  * três vezes isso, ela já venceu lá, e o que ainda estiver rodando não tem mais direito ao login (0.33.1).
  */
 export const POSSE_PRESA_S = 3 * POSSE_CURTA_S;
+
+/**
+ * O login guardado aqui não se comparou com o do cofre: o chaveiro não respondeu, ou não gravou. Ninguém sabe qual dos dois é
+ * o mais novo, então nada foi gravado por cima e nada pode subir (0.33.2).
+ */
+export class CopiaNaoConferida extends Error {}
 
 interface OpcoesCom {
   sincronizar?: boolean;
@@ -174,6 +182,8 @@ export class PosseCofre {
   private seguradaEm = new Map<string, number>();
   /** Posses curtas (`com`) rodando agora, por conta. */
   private emCom = new Map<string, Set<Curta>>();
+  /** Conta da nuvem cuja pasta nova não se leu depois de renovar, e o código dessa pasta: a tentativa seguinte começa por ela. */
+  private montadas = new Map<string, string>();
 
   constructor(
     private estado: () => EstadoLocal,
@@ -393,8 +403,19 @@ export class PosseCofre {
    * velha que outro computador devolveu ao sair dela. Caso de 16/11/2026: uma conta entrou de novo num computador, o
    * login novo não chegou ao cofre, e o outro computador seguia devolvendo a cópia morta com versão maior; a próxima
    * sincronização trocaria o login vivo pelo morto. Devolve true quando a cópia local é a mais nova e precisa subir.
+   *
+   * Erro (`CopiaNaoConferida`): não deu para comparar. Quem chama acabou de pegar a posse e não pode ficar com ela: ver
+   * `soltarSemSubir`.
    */
   async sincronizar(id: string, cofre: CofreNuvem | null, principalSemConta = false): Promise<boolean> {
+    try {
+      return await this.sincronizarDentro(id, cofre, principalSemConta);
+    } catch (e) {
+      throw new CopiaNaoConferida(`o login guardado neste computador não se conferiu com o do cofre (${(e as Error).message})`);
+    }
+  }
+
+  private async sincronizarDentro(id: string, cofre: CofreNuvem | null, principalSemConta: boolean): Promise<boolean> {
     const c = this.conta(id);
     if (!c || !cofre) return false;
     // login próprio: a cópia do cofre comum é o login de outro computador e nunca entra aqui
@@ -404,7 +425,7 @@ export class PosseCofre {
     if (id === this.trocador.ativaAtual && !principalSemConta) return false;
     // na trilha de uma empresa (0.18.0) o login vivo é o da trilha, como o da principal
     if (this.trocador.trilhaDe(id)) return false;
-    const local = await this.cred.ler(c.pasta);
+    const local = await lerPasta(this.cred, c.pasta);
     if (c.versaoCofre !== null && cofre.versao <= c.versaoCofre && local) {
       // a mesma versão com login mais novo aqui: uma renovação daqui que não chegou à nuvem
       if (!this.venceDepoisDoCofre(id, local)) return false;
@@ -430,8 +451,10 @@ export class PosseCofre {
       this.renovadas.add(id);
       return true;
     }
-    await this.cred.gravar(c.pasta, comLoginDe(local, login, prov));
+    // o do cofre é o que vale: mesmo que ele não se grave aqui, não há nada daqui a subir
     this.renovadas.delete(id);
+    this.naoSubiu.delete(id);
+    await this.cred.gravar(c.pasta, comLoginDe(local, login, prov));
     c.versaoCofre = cofre.versao;
     c.precisaLogin = false;
     c.tokenExpiraEm = expiraEmDe(login, prov) || null;
@@ -686,6 +709,36 @@ export class PosseCofre {
   }
 
   /**
+   * A posse recém-pega sai da mão porque a cópia daqui não se conferiu com a do cofre (`CopiaNaoConferida`): nada sobe, e a
+   * próxima tentativa pede outra posse e confere de novo. Com ela na memória, a devolução seguinte mandaria ao cofre uma
+   * cópia que pode ser a velha, e a conta ficaria presa a este computador (0.33.2). `minha`: a posse curta de quem chama.
+   * `daSaida`: quem chama é a própria saída.
+   */
+  async soltarSemSubir(id: string, { minha, daSaida = false }: { minha?: Curta; daSaida?: boolean } = {}): Promise<void> {
+    const c = this.conta(id);
+    const outra = [...(this.emCom.get(id) ?? [])].some((x) => x !== minha);
+    // de fora de uma posse curta, com uma rodando: a que está na memória é a dela, e a cópia dela já se conferiu
+    if (minha || !outra) {
+      this.posses.delete(id);
+      this.semConfirmar.delete(id);
+    }
+    // em uso aqui: as sessões seguem com o login dela, então na nuvem ela fica, e a busca seguinte pede a posse de novo
+    if (!c?.contaId || id === this.trocador.ativaAtual || this.trocador.trilhaDe(id)) return;
+    // Alguém daqui usa ou renova o login dela agora, ou o que já se renovou aqui ainda não subiu: solta, a conta iria a outro
+    // computador com o login que não renova mais. A saída espera, pede a posse de novo, confere, devolve e só então solta.
+    const segura = outra || this.trocador.travaConta(id).ocupada || this.renovadas.has(id) || this.naoSubiu.has(id);
+    if (segura || (!daSaida && this.soltarDepois.has(id))) return this.marcarParaSair(id, this.relogio.agora(), { novaSaida: false });
+    try {
+      await this.nuvem.soltarPosse(c.contaId);
+      // a que alguém pegou durante a espera pode ter chegado à nuvem antes desta soltura: não se sabe, e quem precisar pede outra
+      this.posses.delete(id);
+    } catch {
+      this.posses.delete(id);
+      this.marcarParaSair(id, this.relogio.agora(), { novaSaida: false });
+    }
+  }
+
+  /**
    * A conta segue em uso aqui, e a nuvem já mandou outra que ainda não entrou (a troca falhou, ou espera). A nuvem só
    * renova a posse da conta atribuída: a daqui vencia em 2 minutos, e outro computador podia pegá-la e renovar o login que
    * as sessões daqui usam. Pede uma posse de renovação, no máximo uma vez a cada `intervaloS`. False quando a nuvem
@@ -778,12 +831,22 @@ export class PosseCofre {
       }
       curta.pegou = true;
       curta.etapa = () => "a cópia do cofre";
-      if (opcoes.sincronizar !== false) subir = await this.sincronizar(id, r.cofre);
+      if (opcoes.sincronizar !== false) {
+        try {
+          subir = await this.sincronizar(id, r.cofre);
+        } catch (e) {
+          // largada no prazo: quem cuida da conta é a saída, e a posse de agora pode ser de outra leitura
+          if (!curta.largada) await this.soltarSemSubir(id, { minha: curta });
+          throw e;
+        }
+      }
     }
     const c = this.conta(id)!;
     const prov = this.prov(c);
     curta.etapa = () => "a leitura do login";
-    const antes = hashTokenDe(await this.cred.ler(c.pasta), prov);
+    // undefined: a pasta não respondeu, e ninguém sabe se o login mudou
+    const hash = () => lerPasta(this.cred, c.pasta).then((b) => hashTokenDe(b, prov), () => undefined);
+    const antes = await hash();
     if (curta.largada) return null;
     try {
       curta.etapa = trabalho;
@@ -791,20 +854,27 @@ export class PosseCofre {
     } finally {
       if (!jaTinha) {
         curta.etapa = () => "a devolução ao cofre";
-        const depois = hashTokenDe(await this.cred.ler(c.pasta), prov);
+        const depois = await hash();
+        const mudou = antes !== depois || depois === undefined;
         let pode = true;
         // a cópia daqui é mais nova que a do cofre: sobe já, mesmo sem mudar agora
-        if (!curta.largada && (opcoes.devolverSempre || subir || antes !== depois)) pode = await this.devolver(id).catch(() => false);
+        if (!curta.largada && (opcoes.devolverSempre || subir || mudou)) pode = await this.devolver(id).catch(() => false);
         if (curta.largada) {
           // a saída já cuidou da conta, e a posse de agora pode ser de outra leitura; o login que mudou ainda precisa subir
-          if (antes !== depois) this.marcarParaSair(id, this.relogio.agora(), { novaSaida: false });
+          if (mudou) this.marcarParaSair(id, this.relogio.agora(), { novaSaida: false });
         } else if (pode) await this.soltar(id).catch(() => undefined);
         else this.marcarParaSair(id, this.relogio.agora(), { novaSaida: false }); // tenta devolver de novo na próxima busca
       }
     }
   }
 
-  /** Conta que a nuvem conhece e este computador não: monta a pasta dela a partir do cofre (com a posse já pega). */
+  /**
+   * Conta que a nuvem conhece e este computador não: monta a pasta dela a partir do cofre (com a posse já pega).
+   *
+   * Erro (`CopiaNaoConferida`): não se sabe qual login vale, e nada foi apagado. Quem chama não solta a conta: ela já foi
+   * solta aqui se o do cofre ainda é o que renova; senão a posse vence sozinha, e o login vivo fica na pasta nova: a tentativa
+   * seguinte começa por ela, e a varredura (`arrumarPastas`) a adota quando ela responder.
+   */
   async materializar(contaId: string, email: string | null, cofre: CofreNuvem | null, renovar: (pasta: string) => Promise<void>): Promise<string | null> {
     const k = this.chave();
     if (!k || !cofre) return null;
@@ -813,21 +883,40 @@ export class PosseCofre {
       this.trocador.evento("erro", `O login de ${email ?? "uma conta"} no cofre não abriu (chave do cofre diferente?).`, { contaId });
       return null;
     }
-    const id = this.trocador.novoId();
+    // a pasta de uma tentativa que não se leu depois de renovar: o login que vale pode estar só nela
+    const deAntes = this.montadas.get(contaId);
+    const id = deAntes ?? this.trocador.novoId();
     const pasta = this.trocador.novaPasta(id);
-    await this.cred.gravar(pasta, login);
-    let perfil = await this.trocador.identidade(login);
-    let renovado = false;
+    // o do cofre segue sendo o que renova: a pasta nova sai, e a conta fica livre
+    const desistir = async (e: unknown): Promise<never> => {
+      await this.cred.apagar(pasta).catch(() => undefined);
+      await this.nuvem.soltarPosse(contaId).catch(() => undefined); // sem resposta, ela vence sozinha
+      throw new CopiaNaoConferida(`o login que veio do cofre não se guardou neste computador (${(e as Error).message})`);
+    };
+    const prov = this.trocador.provedor;
+    let vivo = login;
+    const lerNova = async () => {
+      const novo = await lerPasta(this.cred, pasta).catch((e: Error) => {
+        // pode ter renovado: o login que vale está só nesta pasta, e o do cofre já não serve a ninguém
+        this.montadas.set(contaId, id);
+        throw new CopiaNaoConferida(`o login que veio do cofre não se leu depois de renovar (${e.message})`);
+      });
+      this.montadas.delete(contaId);
+      if (novo && oauthDe(novo, prov).refreshToken && expiraEmDe(novo, prov) > expiraEmDe(login, prov)) vivo = novo;
+      return novo;
+    };
+    if (deAntes) await lerNova();
+    // a pasta de antes pode ter só o login gasto, com um mais novo no cofre
+    if (vivo === login) await this.cred.gravar(pasta, login).catch(desistir);
+    let perfil = await this.trocador.identidade(vivo);
     if (!perfil) {
       await renovar(pasta).catch(() => undefined);
-      const novo = await this.cred.ler(pasta);
-      const prov = this.trocador.provedor;
-      renovado = !!oauthDe(novo, prov).refreshToken && expiraEmDe(novo, prov) > expiraEmDe(login, prov);
-      perfil = await this.trocador.identidade(novo);
-      // sem resposta de quem é, ou de uma conta que aqui usa o login próprio: ela não fica neste computador
-      const dona = perfil ? this.trocador.contaDoPerfil(perfil) : null;
-      if (renovado && (!perfil || (dona && this.conta(dona)?.proprio))) await this.guardarRenovado(contaId, cofre, novo!);
+      perfil = await this.trocador.identidade(await lerNova());
     }
+    const renovado = vivo !== login;
+    // sem resposta de quem é, ou de uma conta que aqui usa o login próprio: ela não fica neste computador
+    const dona = perfil ? this.trocador.contaDoPerfil(perfil) : null;
+    if (renovado && (!perfil || (dona && this.conta(dona)?.proprio))) await this.guardarRenovado(contaId, cofre, vivo);
     if (!perfil) {
       await this.cred.apagar(pasta);
       return null;
@@ -841,14 +930,25 @@ export class PosseCofre {
     }
     const final = existente ?? this.trocador.registrar(perfil, pasta, login, id);
     const c = this.conta(final)!;
-    if (existente) {
-      await this.cred.gravar(c.pasta, comLoginDe(await this.cred.ler(c.pasta), (await this.cred.ler(pasta)) ?? login, this.trocador.provedor));
-      await this.cred.apagar(pasta);
+    let daqui = false;
+    // (a pasta é a mesma quando o agente adotou a nova enquanto esta montagem esperava)
+    if (existente && c.pasta !== pasta) {
+      try {
+        // a conta já estava aqui, ainda fora da nuvem: fica o login que vence depois, como em `sincronizar`
+        const local = await lerPasta(this.cred, c.pasta);
+        daqui = !!oauthDe(local, prov).refreshToken && expiraEmDe(local, prov) > expiraEmDe(vivo, prov);
+        if (!daqui) await this.cred.gravar(c.pasta, comLoginDe(local, vivo, prov));
+      } catch (e) {
+        if (renovado) await this.guardarRenovado(contaId, cofre, vivo);
+        return desistir(e);
+      }
+      // a varredura pode ter posto esta pasta no lugar da outra durante a espera
+      if (c.pasta !== pasta) await this.cred.apagar(pasta);
     }
     c.contaId = contaId;
-    c.versaoCofre = cofre.versao;
+    if (!daqui) c.versaoCofre = cofre.versao;
     this.anotarCofre(final, cofre);
-    if (renovado) this.renovadas.add(final);
+    if (renovado || daqui) this.renovadas.add(final);
     if (!existente && this.trocador.provedor !== "agy") {
       await this.cj
         .gravarConta(path.join(pasta, ".claude.json"), {
@@ -934,7 +1034,7 @@ export class PosseCofre {
       } catch (e) {
         // uma conta com erro (o chaveiro recusou gravar, por exemplo) não segura as outras: tenta na próxima busca
         if (!this.erroSaidaAvisado.has(id)) {
-          this.log.erro(`a saída de ${this.conta(id)?.email ?? id} falhou: ${(e as Error).message}; tento de novo na próxima busca`);
+          this.log.erro(`a saída de ${this.conta(id)?.email ?? id} falhou: ${(e as Error).message}; sigo tentando`);
           this.erroSaidaAvisado.add(id);
         }
       }
@@ -945,6 +1045,8 @@ export class PosseCofre {
     const c = this.conta(id)!;
     // uma posse curta da mesma conta rodando agora: a posse e o login são dela; tenta na próxima busca
     if (this.emCom.has(id)) return this.avisarSaidaParada(id, t, this.curtaAberta(id, t));
+    // o mesmo com quem lê ou renova sem posse curta: o login pode estar girando agora (0.33.2)
+    if (this.trocador.travaConta(id).ocupada) return this.avisarSaidaParada(id, t, "o login dela está em uso aqui (uma leitura, uma renovação ou uma troca)");
     if (this.semConfirmar.has(id) && !this.naoSubiu.has(id) && !this.renovadas.has(id)) {
       // o login já está no cofre: falta só a nuvem confirmar que soltou
       await this.soltar(id);
@@ -962,7 +1064,7 @@ export class PosseCofre {
     // a leitura falhou: tenta na próxima busca, sem mexer no cofre
     if (copia === undefined) return this.avisarSaidaParada(id, t, "o login guardado aqui não se leu (o chaveiro não respondeu)");
     // a posse curta pode ter começado durante a leitura (e trazido o login do cofre): a cópia lida já não vale
-    if (this.emCom.has(id)) return;
+    if (this.emCom.has(id) || this.trocador.travaConta(id).ocupada) return;
     if (!oauthDe(copia, this.prov(c)).refreshToken) {
       // A cópia daqui não tem login renovável (a renovação foi recusada e o assistente esvaziou o login): não há o que
       // devolver. Antes, a devolução saía calada a cada busca e a conta ficava na lista para sempre, segurando a
@@ -995,10 +1097,20 @@ export class PosseCofre {
         this.soltarDepois.set(id, t + SAIDA_DE_NOVO_S);
         return;
       }
+      // o cofre guarda o que já não renova: se a conferência falhar agora, a conta não é solta (`soltarSemSubir`). A marca de
+      // antes vive na memória, e um reinício a apaga (0.33.2)
+      if (this.venceDepoisDoCofre(id, copia)) this.renovadas.add(id);
       // Com a posse de novo, vale a mais nova: se a do cofre é a mais nova (outro computador entrou de novo nela
       // ou a renovou), ela fica aqui e não há o que devolver.
       const versao = c.versaoCofre;
-      const subir = await this.sincronizar(id, p.cofre);
+      let subir: boolean;
+      try {
+        subir = await this.sincronizar(id, p.cofre);
+      } catch (e) {
+        await this.soltarSemSubir(id, { daSaida: true });
+        this.soltarDepois.set(id, t + CONFERIR_DE_NOVO_S);
+        throw e;
+      }
       if (!subir && c.versaoCofre !== versao) {
         await this.soltar(id);
         this.tirarDaSaida(id);

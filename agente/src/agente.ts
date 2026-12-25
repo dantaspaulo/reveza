@@ -37,7 +37,7 @@ import { importarContasAgy } from "./importar-agy.js";
 import { ARQUIVO_TOKEN_AGY } from "./credenciais/agy.js";
 import type { Blob } from "./credenciais/blob.js";
 import { ErroNuvem, TIPOS_EVENTO_NUVEM, type Atribuicao, type ComandoNuvem, type JanelaNuvem, type Nuvem, type PedidoLigacao, type PontoNuvem } from "./nuvem/tipos.js";
-import { PosseCofre } from "./posse.js";
+import { CopiaNaoConferida, PosseCofre } from "./posse.js";
 import { chaveDaPonte, criarPonte, type ConsultaAtiva, type Resposta } from "./ponte.js";
 import { Contador } from "./registro/contador.js";
 import { ContadorOutros, locaisOutros } from "./registro/outros.js";
@@ -404,7 +404,7 @@ export class Agente {
         // A nuvem gera os próprios alertas; daqui vai o resto (alerta local chega lá como aviso).
         const t = tipo === "alerta" ? "aviso" : tipo;
         if (d.nuvem && !d.sombra && tipo !== "info" && TIPOS_EVENTO_NUVEM.has(t))
-          void d.nuvem.evento(t, texto, tipo === "troca" ? this.comIdsDaNuvem(dados) : dados).catch(() => undefined);
+          void d.nuvem.evento(t, this.semPastaPessoal(texto), tipo === "troca" ? this.comIdsDaNuvem(dados) : dados).catch(() => undefined);
         // a troca na trilha de uma empresa (0.18.0) não muda a principal: sem som, resumo nem modelo
         if (tipo === "troca" && !dados.empresa) {
           this.somDaTroca(); // em sombra o trocador não troca, então não chega aqui
@@ -2280,9 +2280,23 @@ export class Agente {
       this.d.log.info(`a conta atribuída (${a.email ?? a.conta_id}) não veio: ${r.erro ?? "sem motivo"}; espero a nuvem`);
       return this.falhouAtribuir(a, principalSemConta, `a nuvem não entregou a conta atribuída (${r.erro ?? "sem motivo"})`);
     }
+    // Sem conferir a cópia daqui, ela não entra em uso nem sobe ao cofre: a conta sai da mão, e a troca tenta de novo em 1
+    // minuto. A reposição do login das sessões também, sem esperar os 10 minutos dela (0.33.2).
+    const contaId = a.conta_id;
+    const naoConferiu = (erro: string) => {
+      const deNovo = this.d.relogio.agora() + 60;
+      this.falhaAtribuicao.set(chave, deNovo);
+      if (repor) this.reposta.set(contaId, deNovo);
+      this.d.log.info(`a conta atribuída (${a.email ?? a.conta_id}) não entrou: ${erro}; tento de novo em 1 min`);
+      return this.falhouAtribuir(a, principalSemConta, erro);
+    };
     let id = destino;
     if (!id) {
-      id = await this.posse!.materializar(a.conta_id, a.email, r.cofre, async (pasta) => void (await this.d.cli.renovar(pasta, 0)));
+      try {
+        id = await this.posse!.materializar(a.conta_id, a.email, r.cofre, async (pasta) => void (await this.d.cli.renovar(pasta, 0)));
+      } catch (x) {
+        return naoConferiu((x as Error).message);
+      }
       if (!id) {
         await nuvem.soltarPosse(a.conta_id).catch(() => undefined);
         return this.falhouAtribuir(a, principalSemConta, this.chave
@@ -2290,7 +2304,11 @@ export class Agente {
           : "este computador não tem a chave do cofre: ligue-o pelo painel (Computadores, Ligar computador novo) ou com reveza ligar");
       }
     } else {
-      await this.posse!.sincronizar(id, r.cofre, semLogin);
+      const erro = await this.posse!.sincronizar(id, r.cofre, semLogin).then(() => null, (x: Error) => x.message);
+      if (erro) {
+        await this.posse!.soltarSemSubir(id);
+        return naoConferiu(erro);
+      }
     }
     const ja = this.posse!.motivoNaMao(id);
     this.posse!.naMao(id, "uso", pedidaEm);
@@ -2424,17 +2442,29 @@ export class Agente {
       this.d.log.info(`a conta do agy atribuída (${a.email ?? a.conta_id}) não veio: ${r.erro ?? "sem motivo"}; espero a nuvem`);
       return;
     }
+    const naoConferiu = (erro: string) => {
+      falhou();
+      this.d.log.erro(`a troca do agy para ${a.email ?? a.conta_id} não firmou: ${erro}; tento de novo em 1 minuto`);
+    };
     let id = destino;
     if (!id) {
       const cli = pecasAgy(this.d.exec ?? executorReal, this.d.c).cli;
-      id = await this.posseAgy.materializar(a.conta_id, a.email, r.cofre, async (pasta) => void (await cli.renovar(pasta, 0)));
+      try {
+        id = await this.posseAgy.materializar(a.conta_id, a.email, r.cofre, async (pasta) => void (await cli.renovar(pasta, 0)));
+      } catch (x) {
+        return naoConferiu((x as Error).message);
+      }
       if (!id) {
         await nuvem.soltarPosse(a.conta_id).catch(() => undefined);
         this.d.log.erro("o login da conta do agy atribuída não abriu do cofre: entre de novo nela neste computador");
         return;
       }
     } else {
-      await this.posseAgy.sincronizar(id, r.cofre);
+      const erro = await this.posseAgy.sincronizar(id, r.cofre).then(() => null, (x: Error) => x.message);
+      if (erro) {
+        await this.posseAgy.soltarSemSubir(id);
+        return naoConferiu(erro);
+      }
     }
     const ja = this.posseAgy.motivoNaMao(id);
     this.posseAgy.naMao(id, "uso", pedidaEm);
@@ -2463,6 +2493,12 @@ export class Agente {
     return path.join(this.d.c.base, "atualizacao.json");
   }
 
+  /** O texto que vai à nuvem não leva o caminho da pasta pessoal, que costuma ter o nome da pessoa. */
+  private semPastaPessoal(texto: string): string {
+    const home = this.d.c.home;
+    return home && home.length > 1 ? texto.split(home).join("~") : texto;
+  }
+
   /**
    * Erro escrito no log do agente (disco cheio, cofre recusando, arquivo que não se grava) vai ao painel como evento,
    * para quem acompanha de longe ver na hora. O mesmo erro sobe uma vez a cada 30 min, e no máximo 10 por hora.
@@ -2471,8 +2507,7 @@ export class Agente {
   erroDoLog(texto: string): void {
     if (!this.d.nuvem || this.d.sombra || texto.startsWith("[")) return;
     const t = this.d.relogio.agora();
-    const home = this.d.c.home;
-    const limpo = (home && home.length > 1 ? texto.split(home).join("~") : texto).slice(0, 280);
+    const limpo = this.semPastaPessoal(texto).slice(0, 280);
     const chave = limpo.replace(/[0-9a-f]{6,}|\d+/gi, "#");
     const ultimo = this.errosDoLog.get(chave);
     if (ultimo !== undefined && t - ultimo < ERRO_DO_LOG_REPETIDO_S) return;
@@ -2487,7 +2522,7 @@ export class Agente {
   /** Evento local e na nuvem (o "info" não sobe sozinho pelo aoEvento: aqui sobe de propósito). */
   private registrarEvento(tipo: "info" | "erro", texto: string, dados: Record<string, unknown>): void {
     this.trocador.evento(tipo, texto, dados);
-    if (tipo === "info" && this.d.nuvem && !this.d.sombra) void this.d.nuvem.evento("info", texto, dados).catch(() => undefined);
+    if (tipo === "info" && this.d.nuvem && !this.d.sombra) void this.d.nuvem.evento("info", this.semPastaPessoal(texto), dados).catch(() => undefined);
   }
 
   /** A versão mais nova publicada, lida do GitHub oficial no máximo a cada 6 h (guardada para sobreviver ao reinício). */
@@ -3040,6 +3075,7 @@ export class Agente {
     if (!this.d.nuvem || !this.posse) return { ok: false, texto: "sem a nuvem, o login só volta entrando de novo: reveza contas conectar <email>" };
     const voltaram: string[] = [];
     const emOutro: string[] = [];
+    const semConferir: string[] = [];
     const seguem: string[] = [];
     for (const c of Object.values(this.estado.contas)) {
       if (!c.contaId || c.id === this.estado.ativa) continue;
@@ -3054,10 +3090,11 @@ export class Agente {
           if (agora?.precisaLogin && this.loginInformado.get(c.id) !== true) await this.informarLogin(agora);
           return true;
         })
-        .catch(() => null);
+        .catch((x) => (x instanceof CopiaNaoConferida ? x : null));
       const agora = this.estado.contas[c.id];
       if (!agora) continue;
-      if (lida === null) emOutro.push(agora.email);
+      if (lida instanceof CopiaNaoConferida) semConferir.push(agora.email);
+      else if (lida === null) emOutro.push(agora.email);
       else if (!agora.precisaLogin && (await this.cred.ler(agora.pasta).catch(() => null))) voltaram.push(agora.email);
       else seguem.push(agora.email);
     }
@@ -3066,9 +3103,10 @@ export class Agente {
       voltaram.length ? `voltaram com o login do cofre: ${voltaram.join(", ")}` : "",
       // as partes se separam por ponto e vírgula: dentro delas, só vírgula
       emOutro.length ? `com outro computador agora (o login vale lá, confiro de novo depois): ${emOutro.join(", ")}` : "",
+      semConferir.length ? `o login guardado aqui não se leu agora (confiro de novo depois): ${semConferir.join(", ")}` : "",
       seguem.length ? `precisam entrar de novo pelo painel (Contas, Entrar de novo): ${seguem.join(", ")}` : "",
     ].filter(Boolean);
-    return { ok: !seguem.length, texto: partes.join("; ") || "nenhuma conta pedindo login" };
+    return { ok: !seguem.length && !semConferir.length, texto: partes.join("; ") || "nenhuma conta pedindo login" };
   }
 
   /**
@@ -3946,13 +3984,17 @@ export class Agente {
         // pedindo login). Livre, a cópia mais nova do cofre vem antes da troca. Sem rede para conferir, segue o pedido.
         if (this.comNuvem && this.posse && this.estado.contas[id]!.contaId && id !== this.estado.ativa) {
           const livre = await this.posse.com(id, "leitura", async () => true).catch((e: Error) => {
-            // parou no meio da conferência: a posse já venceu na nuvem, e a conta pode ser de outro computador agora
-            if (e instanceof ForaDoPrazo) return e;
+            // parou no meio da conferência: a posse já não é daqui, e a conta pode ser de outro computador agora
+            if (e instanceof ForaDoPrazo || e instanceof CopiaNaoConferida) return e;
             this.d.log.info(`[troca] não conferi com a nuvem se ${email} está livre (${e.message}); troco porque foi pedido com --local`);
             return true;
           });
           if (livre instanceof ForaDoPrazo) {
             return { status: 409, corpo: { ok: false, erro: `a conferência de ${email} com a nuvem não terminou; tente de novo daqui a pouco` } };
+          }
+          // a cópia daqui pode ser a que já não renova: pô-la em uso deixaria as sessões sem login
+          if (livre instanceof CopiaNaoConferida) {
+            return { status: 409, corpo: { ok: false, erro: `não troquei para ${email}: ${livre.message}; tente de novo daqui a pouco` } };
           }
           if (livre !== true) {
             return { status: 409, corpo: { ok: false, erro: `${email} está com outro computador: trocar aqui faria os dois renovarem o mesmo login, e um deles ficaria sem login` } };

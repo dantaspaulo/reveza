@@ -25,7 +25,7 @@ import {
   temRenovacao,
   type Blob,
 } from "./credenciais/blob.js";
-import { PRINCIPAL, type Credenciais } from "./credenciais/tipos.js";
+import { lerPasta, PRINCIPAL, type Credenciais } from "./credenciais/tipos.js";
 import { provedorDe, type ContaLocal, type EstadoLocal } from "./estado.js";
 import type { Nuvem } from "./nuvem/tipos.js";
 import type { PosseCofre } from "./posse.js";
@@ -158,7 +158,7 @@ export class CredenciaisGuardadas implements Credenciais {
     const g = this.estado().guardado;
     const pasta = this.pasta();
     if (!g || !pasta || (entrada !== PRINCIPAL && entrada !== pasta)) return this.bruta.gravar(entrada, blob);
-    const guardado = await this.bruta.ler(pasta);
+    const guardado = await lerPasta(this.bruta, pasta);
     const h = hashR(blob);
     const velho = h !== null && g.girados.includes(h);
     const vivo = temRenovacao(guardado) && !g.girados.includes(hashR(guardado)!);
@@ -211,6 +211,8 @@ export class GuardaDoLogin {
   /** A conta que esta guarda está renovando agora, com o `podeGirar` já conferido. */
   girando: string | null = null;
   private erroAvisado: string | null = null;
+  /** A conta cujo login daqui não se conferiu com o do cofre (avisada no registro uma vez por episódio). */
+  private semConferir: string | null = null;
 
   constructor(private d: DepsGuarda) {
     this.ligadoEm = d.relogio.agora();
@@ -338,7 +340,7 @@ export class GuardaDoLogin {
       if (!(await this.d.trocador.principalEhDe(c.id, principal))) return;
     } else {
       // sem renovação: só quando é o login que este agente tinha guardado, e o estado dele se perdeu
-      const pasta = await this.d.bruta.ler(c.pasta);
+      const pasta = await this.naPasta(c);
       if (!temRenovacao(pasta) || hashToken(principal) === null || hashToken(principal) !== hashToken(pasta)) return;
     }
     const g: LoginGuardado = {
@@ -361,31 +363,33 @@ export class GuardaDoLogin {
     if (g.marca === "de_pe" && g.atribuicao !== atribuicao) Object.assign(g, { marca: "talvez", subida: null });
     else if (t < this.quietoAte && !(uso && g.marca !== "baixa")) return;
     let principal = await this.principal();
-    let pasta = await this.d.bruta.ler(c.pasta);
+    // undefined: a pasta não respondeu, e ninguém sabe o que falta. A marca baixa, e a leitura seguinte é que para a volta.
+    let pasta = await this.naPasta(c).catch(() => undefined);
     const chegou = temRenovacao(principal);
-    const falta = chegou || uso || this.falta(g, c, pasta, t);
+    const falta = chegou || uso || pasta === undefined || this.falta(g, c, pasta, t);
     if (g.marca !== "baixa" && falta) {
       if (!online || t < this.perguntarEm) return;
       if ((await this.baixar(g, c, true)) !== "ok") return;
-      pasta = await this.d.bruta.ler(c.pasta);
+      pasta = await this.naPasta(c);
     }
     if (chegou) {
       if (!(await this.guardar(g, c))) return;
-      pasta = await this.d.bruta.ler(c.pasta);
+      pasta = await this.naPasta(c);
     } else await this.publicar(g, c);
+    if (pasta === undefined) pasta = await this.naPasta(c);
     if (this.precisaRenovar(g, pasta, t)) {
       if (t < this.renovarEm || t - this.guardadoEm < ESPERA_SESSAO_S) return;
       if (!(await this.podeGirar(g, c, online, t))) return;
-      pasta = await this.d.bruta.ler(c.pasta);
+      pasta = await this.naPasta(c);
       // o login do cofre, mais novo, pode ter acabado de entrar
       if (this.precisaRenovar(g, pasta, t) && !(await this.renovar(g, c, pasta, t))) return;
-      pasta = await this.d.bruta.ler(c.pasta);
+      pasta = await this.naPasta(c);
     }
     if (!online) return;
     if (this.precisaSubir(g, c, pasta)) {
       const h = hashR(pasta);
       if (!(await this.posse.devolver(c.id).catch(() => false))) return;
-      if (hashR(await this.d.bruta.ler(c.pasta)) !== h) return;
+      if (hashR(await this.naPasta(c)) !== h) return;
       g.subida = h;
       this.d.salvar();
     }
@@ -421,6 +425,11 @@ export class GuardaDoLogin {
   /** A principal de verdade, com leitura estrita: um chaveiro que não respondeu não é uma principal vazia. */
   private principal(): Promise<Blob | null> {
     return this.d.bruta.lerEstrito ? this.d.bruta.lerEstrito(PRINCIPAL) : this.d.bruta.ler(PRINCIPAL);
+  }
+
+  /** O login na pasta da conta. Sem resposta, é erro: a volta para, e a busca seguinte tenta de novo (0.33.2). */
+  private naPasta(c: ContaLocal): Promise<Blob | null> {
+    return lerPasta(this.d.bruta, c.pasta);
   }
 
   // ------------------------------------------------------------------------------------------------ marca
@@ -483,10 +492,21 @@ export class GuardaDoLogin {
       if (!p) return "sem_resposta";
       if (p.ok) {
         this.posse.naMao(c.id, motivo, pedidaEm);
-        const antes = hashR(await this.d.bruta.ler(c.pasta));
-        await this.posse.sincronizar(c.id, p.cofre, true);
+        let antes: string | null;
+        try {
+          antes = hashR(await this.naPasta(c));
+          await this.posse.sincronizar(c.id, p.cofre, true);
+        } catch (e) {
+          // Sem comparar os dois logins, nada se gira e nada sobe: vale como a nuvem não ter respondido, e a volta seguinte
+          // pergunta de novo. A posse lembrada sai, para ninguém devolver a cópia que não se conferiu (0.33.2).
+          await this.posse.soltarSemSubir(c.id);
+          if (this.semConferir !== c.id) this.d.log.erro(`login guardado: ${(e as Error).message}; tento de novo na próxima busca`);
+          this.semConferir = c.id;
+          return "sem_resposta";
+        }
+        this.semConferir = null;
         if (!p.cofre || c.versaoCofre === p.cofre.versao || this.posse.renovadas.has(c.id)) {
-          if (hashR(await this.d.bruta.ler(c.pasta)) !== antes) {
+          if (hashR(await this.naPasta(c)) !== antes) {
             g.girados = lembrar(g.girados, antes);
             Object.assign(g, { privada: false, subida: null });
           }
@@ -510,7 +530,7 @@ export class GuardaDoLogin {
     // com a trava da conta: uma renovação em andamento (o Corrigir, a troca) termina antes, e a seguinte já vê a marca
     return this.d.trocador.travaConta(c.id).com(async () => {
       if (this.atual !== g || this.posse.renovadas.has(c.id)) return;
-      if (hashR(await this.d.bruta.ler(c.pasta)) !== g.subida || temRenovacao(await this.principal())) return;
+      if (hashR(await this.naPasta(c)) !== g.subida || temRenovacao(await this.principal())) return;
       g.marca = "talvez";
       Object.assign(g, { versao: c.versaoCofre, atribuicao });
       this.d.salvar();
@@ -539,7 +559,7 @@ export class GuardaDoLogin {
         const principal = await this.principal();
         if (!principal || !temRenovacao(principal)) return true;
         const h = hashR(principal)!;
-        const pasta = await this.d.bruta.ler(c.pasta);
+        const pasta = await this.naPasta(c);
         let login = pasta;
         if (!g.girados.includes(h) || !temRenovacao(pasta)) {
           if (!(await t.principalEhDe(c.id, principal))) return false; // alguém entrou em outra conta: a conferência resolve
@@ -569,7 +589,7 @@ export class GuardaDoLogin {
     return this.d.trocador.geral.com(async () => {
       if (this.d.estado().ativa !== c.id) return;
       const principal = await this.principal();
-      const pasta = await this.d.bruta.ler(c.pasta);
+      const pasta = await this.naPasta(c);
       const h = hashToken(principal);
       if (!principal || !h || temRenovacao(principal) || !temRenovacao(pasta)) return;
       if (h === hashToken(pasta)) {
@@ -612,7 +632,7 @@ export class GuardaDoLogin {
       this.renovarEm = t + 60;
       return;
     }
-    const falta = expiraEm(await this.d.bruta.ler(c.pasta)) - t;
+    const falta = expiraEm(await this.naPasta(c)) - t;
     if (r !== false && falta >= DEVOLVER_ANTES_S) {
       this.renovarEm = t + RENOVAR_DE_NOVO_S;
       return;
@@ -677,7 +697,7 @@ export class GuardaDoLogin {
   private devolverAsSessoes(g: LoginGuardado, c: ContaLocal): Promise<Devolveu> {
     return this.d.trocador.geral.com(async () => {
       const principal = await this.principal();
-      const pasta = await this.d.bruta.ler(c.pasta);
+      const pasta = await this.naPasta(c);
       const h = hashToken(principal);
       if (temRenovacao(principal)) return "inteiro";
       if (this.d.estado().ativa !== c.id || !principal || !h || !temRenovacao(pasta)) return "outro";

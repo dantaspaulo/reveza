@@ -469,6 +469,64 @@ describe("trilhas no agente", () => {
     assert.equal(vezes, 1, "tenta de novo em 1 minuto, e não a cada busca");
   });
 
+  test("0.33.2: a conta mandada ao projeto não entra sem conferir o login guardado aqui; a de antes e o outro projeto seguem", async () => {
+    await preparar();
+    await comPrincipal();
+    const { cwd } = await comEmpresa();
+    await pedir(cwd);
+    const idB = m.agente.estado.trilhas![E1]!.conta!;
+    const E2 = "22222222-2222-4222-8222-222222222222";
+    const c = await semear("C", 4); // no cofre, o login de antes numa versão maior
+    const d = await semear("D");
+    const idC = contaEstacionada(m, "C", 5, { contaId: c });
+    const pastaC = m.agente.estado.contas[idC]!.pasta;
+    m.agente.estado.contas[idC]!.versaoCofre = 3;
+    m.cred.d.set(pastaC, blob("C2", true, 8 * 3600, m.relogio.agora()));
+    banco.empresas = [{ id: E1, nome: "Empresa Um" }, { id: E2, nome: "Empresa Dois" }];
+    banco.regras = [...banco.regras, { tipo: "pasta", padrao: "~/proj-e2", empresa: E2 }];
+    const cwd2 = path.join(m.c.home, "proj-e2");
+    fs.mkdirSync(cwd2, { recursive: true });
+    await m.relogio.avancar(EMPRESAS_LER_S * 1000);
+    await m.agente.busca();
+    const b = banco.trilhas.get("pc-1")!.get(E1)!.conta;
+    // o chaveiro não responde pela pasta dela: a leitura comum diz "vazio"
+    const cred = m.cred as unknown as { ler: typeof m.cred.ler; lerEstrito?: typeof m.cred.ler };
+    const ler = m.cred.ler.bind(m.cred);
+    cred.ler = async (x) => (x === pastaC ? null : ler(x));
+    cred.lerEstrito = async (x) => {
+      if (x === pastaC) throw new Error("o chaveiro não respondeu");
+      return ler(x);
+    };
+    banco.trilhas.set("pc-1", new Map([
+      [E1, { conta: c, versao: 2, motivo: "a outra tem mais folga" }],
+      [E2, { conta: d, versao: 1, motivo: "conta marcada para a empresa" }],
+    ]));
+    await pedir(cwd2);
+    const pedidas = () => banco.chamadas.filter((x) => x.fn === "pegarPosse" && x.args[0] === c).length;
+    await m.relogio.avancar(15_000);
+    await m.agente.busca();
+    const vezes = pedidas();
+    assert.ok(vezes >= 1, "preparo: a conta foi pedida");
+    assert.equal(m.agente.estado.trilhas![E1]!.conta, idB);
+    assert.equal(banco.donoDaPosse(c), null);
+    assert.equal(m.agente.posse!.posses.has(idC), false);
+    assert.equal(banco.donoDaPosse(b), "pc-1", "a que as sessões do projeto usam segue com este computador");
+    assert.equal(token(pastaC), "C2", "a cópia do cofre não foi por cima");
+    assert.equal(m.agente.estado.trilhas![E2]!.conta, m.agente.posse!.porContaId(d), "o outro projeto recebeu a dele");
+    await m.relogio.avancar(15_000);
+    await m.agente.busca();
+    assert.equal(pedidas(), vezes, "tenta de novo em 1 minuto, e não a cada busca");
+    cred.ler = ler;
+    delete cred.lerEstrito;
+    await m.relogio.avancar(60_000);
+    await m.agente.busca();
+    assert.equal(m.agente.estado.trilhas![E1]!.conta, idC);
+    assert.equal(token(m.agente.estado.trilhas![E1]!.pasta), "C2");
+    m.agente.posse!.renovadas.clear(); // com o login já no cofre, nada além do projeto a segura
+    await m.agente.posse!.soltarSemSubir(idC);
+    assert.equal(banco.donoDaPosse(c), "pc-1", "em uso num projeto, ela nunca é solta na nuvem");
+  });
+
   test("0.31.0: a trilha que não firma e cujo login não subiu só solta a conta depois de ele subir", async () => {
     await preparar();
     await comPrincipal();

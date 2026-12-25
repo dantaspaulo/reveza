@@ -1042,7 +1042,10 @@ export class Trilhas {
     }
     let id = destino;
     if (!id) {
-      id = await posse.materializar(x.conta_id, x.email, r.cofre, this.d.renovar);
+      id = await posse.materializar(x.conta_id, x.email, r.cofre, this.d.renovar).catch((erro) => {
+        this.falhas.set(chave, this.agora() + 60); // nada se conferiu, nada entra: tenta de novo em 1 minuto (0.33.2)
+        throw erro;
+      });
       if (!id) {
         await nuvem.soltarPosse(x.conta_id).catch(() => undefined);
         this.d.trocador.evento("erro", `${t.nome}: o login da conta escolhida para o projeto não abriu do cofre; entre de novo nela pelo painel.`, { empresa: t.empresa });
@@ -1050,7 +1053,12 @@ export class Trilhas {
         return;
       }
     } else {
-      await posse.sincronizar(id, r.cofre);
+      await posse.sincronizar(id, r.cofre).catch(async (erro) => {
+        // a cópia daqui não se conferiu com a do cofre: não entra na trilha nem sobe, e a conta sai da mão (0.33.2)
+        this.falhas.set(chave, this.agora() + 60);
+        await posse.soltarSemSubir(destino!);
+        throw erro;
+      });
     }
     const ja = posse.motivoNaMao(id);
     posse.naMao(id, "uso", pedidaEm);

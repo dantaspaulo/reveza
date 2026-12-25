@@ -1017,6 +1017,17 @@ export async function montar(
     treino: opcoes.treino,
     barra: opcoes.barra ? path.join(tmp.c.base, "barra.json") : undefined,
   });
+  // O código de uma conta é sorteado, e o JavaScript põe na frente os que só têm números: 2 em cada 100 vezes, a ordem em
+  // que o agente lê as contas mudava, e o teste que conta com ela falhava à toa.
+  for (const t of [agente.trocador, agente.trocadorAgy]) {
+    const sortear = t.novoId.bind(t);
+    t.novoId = () => {
+      for (;;) {
+        const id = sortear();
+        if (/[a-f]/.test(id)) return id;
+      }
+    };
+  }
   await agente.iniciar({ laços: false, ponte: false });
   const limpar = () => {
     agente.parar();

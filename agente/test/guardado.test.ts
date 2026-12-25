@@ -374,6 +374,73 @@ describe("login guardado: acordar com a conta já de outro (A3)", () => {
     assert.equal(m.cred.token("principal"), m.cred.token(contaA().pasta), "e as sessões o acesso dele");
   });
 
+  test("saiu e voltou enquanto dormia, e o chaveiro não responde ao acordar: nada gira nem sobe até conferir com o cofre", async () => {
+    await preparar();
+    await guardarTudo();
+    const a = contaA();
+    m.relogio.t += 1200;
+    await outroUsa(a.contaId!);
+    m.relogio.t += 7 * 3600;
+    outroLarga(a.contaId!);
+    banco.atribuir("pc-1", a.contaId!, "computador sem conta");
+    const versao = banco.contas.get(a.contaId!)!.cofre!.versao;
+    const antes = renovacaoDe(naPasta());
+    const cred = m.cred as unknown as { ler: typeof m.cred.ler; lerEstrito?: typeof m.cred.ler };
+    const ler = m.cred.ler.bind(m.cred);
+    cred.lerEstrito = async (x) => {
+      if (x === a.pasta) throw new Error("o chaveiro não respondeu");
+      return ler(x);
+    };
+    for (let i = 0; i < 4; i++) {
+      await busca(15);
+      assert.equal(m.agente.posse!.posses.has(a.id), false, "a posse que ninguém conferiu não vale para devolver nem para renovar");
+      assert.equal(banco.donoDaPosse(a.contaId!), "pc-1", "mas a conta segue com este computador: as sessões usam o login dela");
+    }
+    assert.equal(await m.agente.loginGuardado!.devolver(60), "segue", "o pedido de devolver o login diz que não deu, e não cai num erro");
+    assert.equal(renovacaoDe(naPasta()), antes);
+    assert.equal(banco.contas.get(a.contaId!)!.cofre!.versao, versao);
+    assert.equal(m.log.linhas.filter((l) => /login guardado: o chaveiro não respondeu; tento de novo na próxima busca/.test(l)).length, 1, "uma linha só");
+    delete cred.lerEstrito;
+    m.relogio.t += 60;
+    for (const s of [15, 15, 30]) await busca(s);
+    assert.equal(renovacaoDe(naPasta()), vivos.get("A"), "conferido, o login vivo entra na pasta");
+    assert.equal(m.cred.token("principal"), m.cred.token(contaA().pasta));
+  });
+
+  test("a pasta não responde: nada gira, nada sobe, e o login não volta às sessões pela metade", async () => {
+    await preparar();
+    await guardarTudo();
+    const a = contaA();
+    const antes = renovacaoDe(naPasta());
+    const versao = banco.contas.get(a.contaId!)!.cofre!.versao;
+    const cred = m.cred as unknown as { ler: typeof m.cred.ler; lerEstrito?: typeof m.cred.ler };
+    const ler = m.cred.ler.bind(m.cred);
+    cred.ler = async (x) => (x === a.pasta ? null : ler(x));
+    cred.lerEstrito = async (x) => {
+      if (x === a.pasta) throw new Error("o chaveiro não respondeu");
+      return ler(x);
+    };
+    const renov = m.cli.renovacoes.length;
+    m.relogio.t += validade - 600; // hora de renovar
+    for (const s of [15, 60, 60]) await busca(s);
+    assert.equal(m.cli.renovacoes.length, renov);
+    assert.ok(g(), "segue guardado: o silêncio não é o login que morreu");
+    // um login só com o acesso não entra numa pasta que não se leu
+    await assert.rejects(m.agente.cred.gravar(a.pasta, blob("A9", false, validade, m.relogio.agora())), /não respondeu/);
+    assert.equal(renovacaoDe(naPasta()), antes);
+    assert.equal(banco.contas.get(a.contaId!)!.cofre!.versao, versao);
+    // e desligar a guarda espera a pasta: antes, o agente esquecia que guardava o login, e as sessões ficavam só com o acesso
+    banco.config.ceder_dormindo = false;
+    for (const s of [15, 60]) await busca(s);
+    assert.ok(g());
+    cred.ler = ler;
+    delete cred.lerEstrito;
+    for (const s of [60, 60, 60]) await busca(s);
+    assert.equal(g(), undefined);
+    assert.equal(renovacaoDe(principal()), vivos.get("A"), "o login voltou inteiro às sessões");
+    assert.equal(queimas.length, 0);
+  });
+
   test("voltou, mas o outro ainda está com a posse: espera, sem girar", async () => {
     await preparar();
     await guardarTudo();
