@@ -96,6 +96,16 @@ The refresh token rotates on every use. Two computers with the same copy burn ea
   cloud gives the ownership back. The account replaced outside the agent goes back to the vault and is let go, and the
   cleanup at startup only lets an account go once the cloud has answered about its login. It retries for 10 minutes, when
   that ownership has lapsed anyway.
+- Nothing that never ends stops the agent (0.33.1). A short ownership is dropped after 15 minutes awake: the account goes
+  back to the vault and is let go, and whatever finishes later can no longer upload or release it. Each account read in
+  the local cycle has 20 minutes, and the cycle moves on without it. An account stuck on its way out holds the automatic
+  update for 30 minutes at most; the Claude and Antigravity guards no longer reset each other's clock. Usage and profile
+  requests come back within their deadline even when they ignore the abort signal (`comPrazo`), and a program that left
+  another one holding its output gets 5 seconds after its own deadline.
+- When the account was replaced outside the agent, the folder of the previous one is read strictly before anything changes
+  (0.33.1). A keychain that does not answer holds the change for up to 3 minutes, with the login last seen already kept as
+  a separate copy, so it cannot overwrite a newer one it could not read. Meanwhile the account now signed in is neither
+  read nor refreshed from its folder: the running sessions hold its live login.
 
 ## 6. Decision (in the cloud)
 

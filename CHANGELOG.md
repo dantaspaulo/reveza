@@ -7,6 +7,31 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.33.1 · 24/12/2026
+
+Conserto de um defeito que deixava um computador sem se atualizar sozinho. Muda só o programa dos computadores. A regra de
+quem fica com cada conta, o painel e o banco da nuvem são os mesmos.
+
+### O que muda
+
+- **Uma conta que não termina de sair de uso não segura mais a atualização do computador.** O Reveza espera até 30 minutos
+  por ela e segue. A espera recomeçava a cada poucos segundos e nunca acabava. Acontecia em qualquer computador ligado à
+  nuvem, mesmo sem usar o Antigravity.
+- **Uma leitura que não termina não para mais o resto.** O Reveza lê o uso de uma conta por vez. Se uma não voltava, ele
+  deixava de ler as outras até alguém reiniciar o serviço. Agora larga a leitura em até 20 minutos, devolve a conta e segue.
+  O tempo com o computador dormindo não conta.
+- **Os prazos valem de verdade.** A leitura de uso volta em 20 segundos mesmo se a rede não avisar que caiu, e um programa
+  que deixa outro aberto não prende mais o Reveza: passado o prazo, ele espera 5 segundos e segue.
+- **Entrar em outra conta por fora do Reveza não troca mais o login da conta de antes por um mais velho.** Se o chaveiro não
+  responde naquela hora, o Reveza guarda uma cópia e espera o chaveiro, por até 3 minutos, antes de mudar qualquer coisa.
+- **Computador que dorme no meio de uma renovação pergunta de novo** se a conta ainda é dele antes de tentar outra vez.
+- **O registro diz o que está segurando uma conta** que passa de 10 minutos saindo de uso.
+
+### Quem precisa fazer alguma coisa
+
+- Quem tem um computador que parou de se atualizar sozinho: clique uma vez em Atualizar, em Computadores, no painel. Esse
+  botão não espera a conta sair. Os outros se atualizam sozinhos.
+
 ## 0.33.0 · 24/12/2026
 
 Conserto de defeitos anotados nas versões anteriores. Mudam o programa dos computadores, o instalador e um texto do painel.

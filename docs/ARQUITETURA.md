@@ -151,6 +151,26 @@ O token de renovação gira a cada uso. Dois computadores com a mesma cópia que
   soltam. A que falhou vai para o fim da fila; a passada não começa outra conta depois de 10 s (ela roda
   dentro da busca, e não pode segurar a conta em uso) e a seguinte vem 30 s depois do fim. Aos 10 min desiste: a posse de antes já venceu na nuvem, e o login
   sobe pela leitura das contas paradas. Conta pausada só sobe quando volta ao rodízio.
+- A posse curta tem prazo (0.33.1, `POSSE_PRESA_S`): 15 minutos de computador acordado, três vezes o que ela dura na nuvem.
+  Cada pedido de dentro dela já tem o seu (`comPrazo`, `buscarComPrazo` e o do programa); este é a rede por baixo. Vencido,
+  a conta deixa de contar como em uso por ela e vai para a lista de saída, que pede a posse de novo, confere qual login é
+  o mais novo, devolve e solta. O que a largada fizer depois não pega, não devolve e não solta: a posse já pode ser de outra
+  leitura. Se ela ainda renovou o login, a conta volta à lista de saída para ele subir. Antes, em 24/12/2026, uma leitura
+  que não terminou deixou a conta presa por horas, e a saída voltava calada a cada busca.
+- Os guardiões do Claude e do agy guardam a lista de saída no mesmo lugar do estado (`saidasPendentes`), e cada um só mexe
+  nas contas do assistente dele (0.33.1, `deOutroAssistente`). Antes, um apagava as do outro a cada busca, e elas voltavam
+  com a hora de agora.
+- A conta trocada por fora com o chaveiro mudo (0.33.1, `guardarUltimaPrincipal`): a leitura comum diz "vazio" também
+  quando ele não responde, e o último login visto entrava por cima de um mais novo. Agora a leitura é a estrita, e vem
+  antes de qualquer mudança: sem resposta, a conta em uso segue a mesma para o agente, o uso dela não é lido (o que está na
+  principal é de outra) e a troca fica adiada. O login visto vai logo para uma cópia em `copias/`, porque o agente pode parar
+  no meio, e em 3 min sem resposta (`PASTA_MUDA_S`) a mudança segue. O que está lá e não é um login (`EntradaIlegivel`) não
+  é silêncio: o visto entra na hora. Nessa espera, a conta que entrou consta como parada, mas as sessões já usam o login
+  dela: `entrouPorFora` impede ler, renovar ou levar a um projeto a cópia da pasta, que queimaria o das sessões.
+- A renovação confere a posse também antes da segunda tentativa (0.33.1): o computador pode ter dormido na primeira. No
+  prazo, ela derruba a árvore inteira do programa que ainda roda, e não só ele: o filho seguiria usando aquele login.
+- Os pedidos do agente fora da nuvem (perfil, uso, versões, pacote, ponte) voltam no prazo mesmo que não obedeçam ao corte
+  (0.33.1, `comPrazo`). O `AbortSignal.timeout` só corta quem o escuta, e o Node pode recolher esse sinal antes da hora.
 - Toda chamada à nuvem tem prazo de 30 s, do pedido ao fim da resposta (0.31.0, `buscarComPrazo`). Sem ele, a conexão
   aceita e sem resposta segurava a busca pelos 5 min do Node a cada chamada: as posses (2 min) venciam no meio.
 
@@ -1138,15 +1158,21 @@ a dele, pelo instalador da própria versão nova, num processo separado, com a c
   (`assimQueSair`); os de antes só vão sozinhos de madrugada, e o painel deixa o Atualizar todos para eles.
 - **O momento calmo** (0.22.2, `motivoSemCalma` em `agente/src/agente.ts`): a atualização sozinha, a publicação e a
   conferência do assistente só andam quando ele é nulo. Os motivos, na ordem: conta saindo de uso ainda não devolvida
-  ao cofre (lista de saída de `posse.ts`), troca esperando memória livre, sessão esperando conta na fila, conta em uso
-  no limite, troca há menos de 5 min e o ciclo das contas ocupado. Uma conta da lista segura a calma só nos primeiros
-  30 min (`SAIDA_SEGURA_CALMA_S`); depois segue tentando sair a cada 5 min sem segurar nada. A cópia sem login
+  ao cofre (lista de saída de `posse.ts`, somando os dois assistentes), troca esperando memória livre, sessão esperando
+  conta na fila, conta em uso no limite, troca há menos de 5 min e o ciclo das contas ocupado. Uma conta da lista segura a
+  calma só nos primeiros 30 min (`SAIDA_SEGURA_CALMA_S`); depois segue tentando sair a cada 5 min sem segurar nada (até a
+  0.33.0, os dois guardiões zeravam a hora um do outro, e os 30 min nunca passavam). Passados 10 min saindo sem andar, uma
+  linha no registro diz por quê (0.33.1, `avisarSaidaParada`). A cópia sem login
   renovável (renovação recusada, login esvaziado) não tem o que devolver: a saída solta a posse e tira a conta da lista
   sem ir ao cofre. A lista fica também no estado (`saidasPendentes`) e volta na partida. Episódio sem calma acima de
   10 min vai ao registro com o motivo; o diagnóstico leva `calma: { motivo, desde }`; a atualização sozinha esperando
   6 h somadas (lacunas acima de 5 min entre passagens não contam) gera um evento `calma: "sem_calma"`, uma vez por
   espera. O Atualizar do painel não passa por esse portão. Antes da 0.22.2, a conta parada com o login esvaziado
   ficava na lista para sempre, e os computadores paravam de se atualizar sozinhos sem dizer por quê.
+- **O ciclo não para por uma conta** (0.33.1, `lerNoPrazo`): ele lê uma conta por vez, e cada leitura tem 20 min de
+  computador acordado para terminar. Vencida, uma linha no registro, a conta espera a próxima leitura e o ciclo segue com
+  as outras. O programa que o agente chama também não o segura além do prazo (`executorReal`): morto ou terminado, ele tem
+  5 s para fechar a saída, que um programa aberto por ele pode ter deixado aberta.
 - **Trava de compatibilidade**: uma versão nova pode trazer migração da nuvem. Antes de rodar o instalador, o agente
   compara as migrações do pacote baixado (`nuvem/migracoes`) com as que a nuvem já aplicou (`agente_migracoes()`: os
   nomes e, desde a 0.3.1, o resumo sha256 de cada uma em `reveza_migracoes`; o computador não lê a tabela). Falta a que
