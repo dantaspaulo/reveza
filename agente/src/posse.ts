@@ -32,6 +32,7 @@ import { provedorDe, type ContaLocal, type EstadoLocal } from "./estado.js";
 import type { CofreNuvem, MotivoPosse, Nuvem } from "./nuvem/tipos.js";
 import type { Trocador } from "./troca.js";
 import type { Log } from "./util/log.js";
+import { noPrazo } from "./util/prazo.js";
 import { epochParaIso, type Relogio } from "./util/tempo.js";
 import type { ClaudeJson } from "./claudejson.js";
 import { POSSE_CURTA_S, POSSE_S } from "./config.js";
@@ -49,6 +50,32 @@ export const SAIDA_DE_NOVO_S = 300;
  * nova. Antes, uma saída presa segurava a atualização para sempre (27/11/2026).
  */
 export const SAIDA_SEGURA_CALMA_S = 1800;
+/** Conta que está saindo de uso há mais que isto sem andar: uma linha no registro diz o que a segura (0.33.1). */
+export const SAIDA_AVISO_S = 600;
+/**
+ * A posse curta que não termina (tempo com o computador acordado). A posse que ela pegou dura `POSSE_CURTA_S` na nuvem: com
+ * três vezes isso, ela já venceu lá, e o que ainda estiver rodando não tem mais direito ao login (0.33.1).
+ */
+export const POSSE_PRESA_S = 3 * POSSE_CURTA_S;
+
+interface OpcoesCom {
+  sincronizar?: boolean;
+  devolverSempre?: boolean;
+  /** Em que pé está o trabalho de quem chama, para o registro dizer onde ele parou. */
+  etapa?: () => string;
+}
+
+/** Uma posse curta rodando agora. */
+interface Curta {
+  motivo: MotivoPosse;
+  desde: number;
+  /** Onde ela está, para o registro dizer o que não terminou. */
+  etapa: () => string;
+  /** Pegou a posse (e não só aproveitou a que já estava na mão): é ela quem devolve e solta. */
+  pegou: boolean;
+  /** Passou do prazo, e a saída cuida da conta: o que terminar depois não pega, não devolve e não solta mais nada. */
+  largada: boolean;
+}
 
 export function nivelDoTier(tier: string | null | undefined): string | null {
   const m = /(\d+x)\b/i.exec(tier ?? "");
@@ -132,6 +159,8 @@ export class PosseCofre {
   private semLoginAvisada = new Set<string>();
   /** Contas cuja saída deu erro (avisadas no log uma vez; sai quando a conta sai da lista). */
   private erroSaidaAvisado = new Set<string>();
+  /** Contas cuja saída não anda (avisadas no log uma vez por saída: a nova apaga a marca). */
+  private saidaParadaAvisada = new Set<string>();
   /**
    * Contas que este computador mandou soltar e a nuvem não confirmou (rede caindo na hora). A posse pode ter vencido lá,
    * e outro computador pode ter renovado a conta: ela não conta como na mão, e a próxima posse curta pede uma nova.
@@ -144,7 +173,7 @@ export class PosseCofre {
   /** Quando a posse da conta em uso que a nuvem já trocou foi pedida pela última vez (`segurar`). */
   private seguradaEm = new Map<string, number>();
   /** Posses curtas (`com`) rodando agora, por conta. */
-  private emCom = new Map<string, number>();
+  private emCom = new Map<string, Set<Curta>>();
 
   constructor(
     private estado: () => EstadoLocal,
@@ -190,6 +219,16 @@ export class PosseCofre {
     return (e.saidasPendentes ??= {});
   }
 
+  /**
+   * A conta é do outro assistente? As saídas dos dois ficam no mesmo lugar do estado, e cada guardião só mexe nas dele.
+   * Antes, o do agy apagava a cada busca as do Claude, que voltavam com a hora de agora: os 30 minutos nunca passavam, e a
+   * conta presa segurava a atualização para sempre (24/12/2026).
+   */
+  private deOutroAssistente(id: string): boolean {
+    const c = this.conta(id);
+    return !!c && this.prov(c) !== this.trocador.provedor;
+  }
+
   private marcarSaida(id: string, t: number): boolean {
     const s = this.saidas;
     if (s[id] !== undefined) return false;
@@ -206,7 +245,10 @@ export class PosseCofre {
     this.soltarDepois.set(id, quando);
     // a posse curta que não devolveu (de 5 em 5 min, na leitura das paradas) não é uma saída nova: mantém o horário de
     // entrada, senão a conta seguraria a calma para sempre
-    if (novaSaida || this.saidas[id] === undefined) this.saidas[id] = this.relogio.agora();
+    if (novaSaida || this.saidas[id] === undefined) {
+      this.saidas[id] = this.relogio.agora();
+      this.saidaParadaAvisada.delete(id);
+    }
     this.salvar();
   }
 
@@ -222,9 +264,9 @@ export class PosseCofre {
   }
 
   /**
-   * Quantas contas da lista de saída seguram o momento calmo agora: as recém-marcadas (uma troca de agora) seguram; a
-   * presa há mais de `SAIDA_SEGURA_CALMA_S` já não. A primeira vez que uma conta é vista aqui conta como a entrada dela,
-   * mesmo que o ciclo de saída ainda não tenha passado por ela. Conta também as do estado que a partida ainda não pôs de
+   * Quantas contas da lista de saída deste assistente seguram o momento calmo agora: as recém-marcadas (uma troca de agora)
+   * seguram; a presa há mais de `SAIDA_SEGURA_CALMA_S` já não. A primeira vez que uma conta é vista aqui conta como a
+   * entrada dela, mesmo que o ciclo de saída ainda não tenha passado por ela. Conta também as do estado que a partida ainda não pôs de
    * volta na lista (`retomarSaidas` roda na primeira conversa com a nuvem, depois do portão).
    */
   saidasSegurandoCalma(t = this.relogio.agora()): number {
@@ -233,6 +275,8 @@ export class PosseCofre {
     if (mudou) this.salvar();
     let n = 0;
     for (const [id, desde] of Object.entries(this.saidas)) {
+      // a removida que ficou só no estado sai na partida (`retomarSaidas`)
+      if (this.deOutroAssistente(id) || (!this.conta(id) && !this.soltarDepois.has(id))) continue;
       // horário à frente do relógio (a hora do computador foi acertada para trás): conta a partir de agora
       if (desde > t) {
         this.saidas[id] = t;
@@ -257,6 +301,7 @@ export class PosseCofre {
         mudou = true;
         continue;
       }
+      if (this.deOutroAssistente(id)) continue;
       if (!this.soltarDepois.has(id)) this.soltarDepois.set(id, this.relogio.agora());
       voltaram.add(id);
     }
@@ -671,25 +716,41 @@ export class PosseCofre {
     id: string,
     motivo: MotivoPosse,
     fn: () => Promise<T>,
-    opcoes: { sincronizar?: boolean; devolverSempre?: boolean } = {},
+    opcoes: OpcoesCom = {},
   ): Promise<T | null> {
     // enquanto uma posse curta roda, a saída da mesma conta não solta a posse dela (processarSaida)
-    this.emCom.set(id, (this.emCom.get(id) ?? 0) + 1);
+    const curta: Curta = { motivo, desde: this.relogio.agora(), etapa: () => "o pedido da posse", pegou: false, largada: false };
+    const abertas = this.emCom.get(id) ?? new Set<Curta>();
+    this.emCom.set(id, abertas.add(curta));
     try {
-      return await this.comDentro(id, motivo, fn, opcoes);
+      return await noPrazo(this.relogio, this.comDentro(id, motivo, fn, opcoes, curta), POSSE_PRESA_S, () => this.largarCurta(id, curta));
     } finally {
-      const n = (this.emCom.get(id) ?? 1) - 1;
-      if (n > 0) this.emCom.set(id, n);
-      else this.emCom.delete(id);
+      abertas.delete(curta);
+      if (!abertas.size && this.emCom.get(id) === abertas) this.emCom.delete(id);
     }
+  }
+
+  /**
+   * A posse curta não terminou no prazo. A conta deixa de contar como em uso por ela, e a saída (que pede a posse de novo e
+   * confere qual login é o mais novo) devolve e solta o que ela pegou. Devolve o texto do erro.
+   */
+  private largarCurta(id: string, curta: Curta): string {
+    curta.largada = true;
+    if (curta.pegou) this.marcarParaSair(id, this.relogio.agora(), { novaSaida: false });
+    const erro = `não terminou em ${POSSE_PRESA_S / 60} min e foi largada; parou em: ${curta.etapa()}`;
+    // a linha sai daqui, e não de quem chamou: nem todos escrevem o erro que recebem
+    this.log.erro(`a posse curta (${curta.motivo}) de ${this.conta(id)?.email ?? id} ${erro}`);
+    return erro;
   }
 
   private async comDentro<T>(
     id: string,
     motivo: MotivoPosse,
     fn: () => Promise<T>,
-    opcoes: { sincronizar?: boolean; devolverSempre?: boolean },
+    opcoes: OpcoesCom,
+    curta: Curta,
   ): Promise<T | null> {
+    const trabalho = opcoes.etapa ?? (() => "o trabalho com a conta");
     const cp = this.conta(id);
     if (cp?.proprio) {
       // login próprio: o trabalho roda sem posse (o login é só deste computador); se ele mudou, a cópia vai ao cofre
@@ -697,8 +758,10 @@ export class PosseCofre {
       const prov = this.prov(cp);
       const antes = hashTokenDe(await this.cred.ler(cp.pasta), prov);
       try {
+        curta.etapa = trabalho;
         return await fn();
       } finally {
+        curta.etapa = () => "a cópia do login próprio";
         const depois = hashTokenDe(await this.cred.ler(cp.pasta), prov);
         if (opcoes.devolverSempre || antes !== depois) await this.devolver(id).catch(() => false);
       }
@@ -708,20 +771,34 @@ export class PosseCofre {
     if (!jaTinha) {
       const r = await this.pegar(id, motivo, POSSE_CURTA_S);
       if (!r.ok) return null;
+      if (curta.largada) {
+        // a resposta chegou depois do prazo: ninguém mais espera por ela, e a posse não pode ficar na mão
+        this.marcarParaSair(id, this.relogio.agora(), { novaSaida: false });
+        return null;
+      }
+      curta.pegou = true;
+      curta.etapa = () => "a cópia do cofre";
       if (opcoes.sincronizar !== false) subir = await this.sincronizar(id, r.cofre);
     }
     const c = this.conta(id)!;
     const prov = this.prov(c);
+    curta.etapa = () => "a leitura do login";
     const antes = hashTokenDe(await this.cred.ler(c.pasta), prov);
+    if (curta.largada) return null;
     try {
+      curta.etapa = trabalho;
       return await fn();
     } finally {
       if (!jaTinha) {
+        curta.etapa = () => "a devolução ao cofre";
         const depois = hashTokenDe(await this.cred.ler(c.pasta), prov);
         let pode = true;
         // a cópia daqui é mais nova que a do cofre: sobe já, mesmo sem mudar agora
-        if (opcoes.devolverSempre || subir || antes !== depois) pode = await this.devolver(id).catch(() => false);
-        if (pode) await this.soltar(id).catch(() => undefined);
+        if (!curta.largada && (opcoes.devolverSempre || subir || antes !== depois)) pode = await this.devolver(id).catch(() => false);
+        if (curta.largada) {
+          // a saída já cuidou da conta, e a posse de agora pode ser de outra leitura; o login que mudou ainda precisa subir
+          if (antes !== depois) this.marcarParaSair(id, this.relogio.agora(), { novaSaida: false });
+        } else if (pode) await this.soltar(id).catch(() => undefined);
         else this.marcarParaSair(id, this.relogio.agora(), { novaSaida: false }); // tenta devolver de novo na próxima busca
       }
     }
@@ -838,7 +915,7 @@ export class PosseCofre {
     const s = this.saidas;
     let mudou = false;
     for (const id of Object.keys(s)) {
-      if (this.soltarDepois.has(id)) continue;
+      if (this.soltarDepois.has(id) || this.deOutroAssistente(id)) continue;
       delete s[id];
       mudou = true;
     }
@@ -867,7 +944,7 @@ export class PosseCofre {
   private async processarSaida(id: string, t: number): Promise<void> {
     const c = this.conta(id)!;
     // uma posse curta da mesma conta rodando agora: a posse e o login são dela; tenta na próxima busca
-    if (this.emCom.has(id)) return;
+    if (this.emCom.has(id)) return this.avisarSaidaParada(id, t, this.curtaAberta(id, t));
     if (this.semConfirmar.has(id) && !this.naoSubiu.has(id) && !this.renovadas.has(id)) {
       // o login já está no cofre: falta só a nuvem confirmar que soltou
       await this.soltar(id);
@@ -882,7 +959,8 @@ export class PosseCofre {
       return;
     }
     const copia = await this.lerCopia(id);
-    if (copia === undefined) return; // a leitura falhou: tenta na próxima busca, sem mexer no cofre
+    // a leitura falhou: tenta na próxima busca, sem mexer no cofre
+    if (copia === undefined) return this.avisarSaidaParada(id, t, "o login guardado aqui não se leu (o chaveiro não respondeu)");
     // a posse curta pode ter começado durante a leitura (e trazido o login do cofre): a cópia lida já não vale
     if (this.emCom.has(id)) return;
     if (!oauthDe(copia, this.prov(c)).refreshToken) {
@@ -935,6 +1013,21 @@ export class PosseCofre {
       this.tirarDaSaida(id);
     }
     // devolução recusada: fica na lista; sem posse (venceu na nuvem), a próxima volta pede outra
+    else this.avisarSaidaParada(id, t, "o cofre não aceitou a cópia daqui");
+  }
+
+  /** O que a posse curta aberta há mais tempo nesta conta está fazendo. */
+  private curtaAberta(id: string, t: number): string {
+    const [c] = this.emCom.get(id) ?? [];
+    return c ? `posse curta (${c.motivo}) aberta há ${Math.floor((t - c.desde) / 60)} min, em: ${c.etapa()}` : "posse curta aberta";
+  }
+
+  /** A saída voltou sem fazer nada. Antes voltava calada, e ninguém via o que segurava a conta (24/12/2026). */
+  private avisarSaidaParada(id: string, t: number, porque: string): void {
+    const ha = t - (this.saidas[id] ?? t);
+    if (ha < SAIDA_AVISO_S || this.saidaParadaAvisada.has(id)) return;
+    this.saidaParadaAvisada.add(id);
+    this.log.info(`${this.conta(id)?.email ?? id} está saindo de uso há ${Math.floor(ha / 60)} min e ainda não voltou ao cofre: ${porque}; sigo tentando`);
   }
 
   /** Depois que uma conta parada subiu ao cofre (o agente usa para dizer à nuvem que o login dela voltou a valer). */

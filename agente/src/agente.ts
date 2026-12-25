@@ -42,7 +42,8 @@ import { chaveDaPonte, criarPonte, type ConsultaAtiva, type Resposta } from "./p
 import { Contador } from "./registro/contador.js";
 import { ContadorOutros, locaisOutros } from "./registro/outros.js";
 import { Pastas, pastaNaNuvem, relativaAPessoal } from "./registro/pasta.js";
-import { ERRO_LOGIN_MORTO, ERRO_LOGIN_VENCIDO, rotinaValida, Trocador } from "./troca.js";
+import { ERRO_LOGIN_MORTO, ERRO_LOGIN_VENCIDO, RECUO_RENOVAR_S, rotinaValida, Trocador } from "./troca.js";
+import { ForaDoPrazo, noPrazo } from "./util/prazo.js";
 import { isoParaEpoch, epochParaIso, type Relogio } from "./util/tempo.js";
 import type { Log } from "./util/log.js";
 import type { Guarda } from "./cofre/guarda.js";
@@ -225,6 +226,8 @@ export const FAXINA_PASSADA_S = 10;
 export const FAXINA_ATE_S = 600;
 /** A conta que saiu de uso volta ao cofre depois da conferência da troca (5 s, até 3 refeitas). */
 export const SAIR_DEPOIS_S = 20;
+/** Uma leitura do ciclo que passa disto (tempo acordado) é largada. Acima do prazo da posse curta, que cuida da conta. */
+export const LEITURA_PRESA_S = 1200;
 
 export class Agente {
   estado: EstadoLocal;
@@ -832,11 +835,11 @@ export class Agente {
             const pct = pctEfetivo(c, t) ?? 0;
             const perto = pct >= Math.min(this.estado.config.aviso, gatilhoDeTroca(this.estado) - 10);
             if (perto ? t - ultima >= LER_ATIVA_PERTO_S * fator : !fresca && t - ultima >= LER_ATIVA_S * fator) lista.push(id);
-          } else if (!c.pausada && t - ultima >= LER_ESTACIONADA_S * fator) lista.push(id);
+          } else if (!c.pausada && !this.trocador.entrouPorFora(id) && t - ultima >= LER_ESTACIONADA_S * fator) lista.push(id);
         }
         return lista;
       });
-      for (const id of pendentes) await this.lerUsoConta(id);
+      for (const id of pendentes) await this.lerNoPrazo(id);
       if (!this.comNuvem || this.d.sombra) await this.agir();
       // este computador saiu da instalação com um login guardado: as sessões voltam a ter o login inteiro
       if (!this.d.nuvem && this.estado.guardado) await this.loginGuardado?.passo(false);
@@ -880,6 +883,24 @@ export class Agente {
   }
 
   /**
+   * Uma leitura do ciclo, com prazo. O ciclo espera uma conta por vez: a que não terminava parava tudo o que ele faz (ler as
+   * outras, conferir a principal, retomar sessão), por horas e sem uma linha no registro (24/12/2026).
+   */
+  private async lerNoPrazo(id: string): Promise<void> {
+    const fim = () => `não terminou em ${LEITURA_PRESA_S / 60} min; sigo sem ela`;
+    await noPrazo(this.d.relogio, this.lerUsoConta(id), LEITURA_PRESA_S, fim).catch((e: Error) => {
+      if (!(e instanceof ForaDoPrazo)) throw e;
+      this.d.log.erro(`a leitura de ${this.estado.contas[id]?.email ?? id} ${e.message}`);
+      this.lidaSemTerminar(id);
+    });
+  }
+
+  /** A leitura que não terminou segurou o ciclo: a próxima da conta parada espera meia hora; a em uso não pode esperar. */
+  private lidaSemTerminar(id: string): void {
+    this.trocador.ultimaLeitura[id] = this.d.relogio.agora() + (id === this.estado.ativa ? 0 : RECUO_RENOVAR_S - LER_ESTACIONADA_S);
+  }
+
+  /**
    * Lê o uso de uma conta. Com nuvem, conta parada só é lida com a posse (curta): a nuvem só aceita o número de quem
    * tem a conta em mãos, e só quem tem a posse renova. Sem posse (a conta está com outro computador), quem lê é ele.
    */
@@ -897,20 +918,26 @@ export class Agente {
     if (!this.online) return;
     const blob = await this.cred.ler(c.pasta);
     const motivo = blob && expiraEm(blob) > this.d.relogio.agora() + VENCIDO_EM_S + 60 ? "leitura" : "renovacao";
+    let etapa = "a leitura de uso";
+    let largada = false;
     const r = await this.posse
       .com(id, motivo, async () => {
         await this.trocador.lerUso(id, true);
+        etapa = "o relato de uso à nuvem";
         await this.relatarUso(true);
+        etapa = "o aviso à nuvem de que ela pede login";
         // login morto descoberto agora: a nuvem fica sabendo enquanto a posse está na mão (depois ela recusa o aviso)
         const atual = this.estado.contas[id];
         if (atual?.precisaLogin && this.loginInformado.get(id) !== true) await this.informarLogin(atual);
         return true;
-      })
+      }, { etapa: () => etapa })
       .catch((e) => {
-        this.d.log.erro(`leitura de ${c.email} com posse: ${(e as Error).message}`);
+        largada = e instanceof ForaDoPrazo; // a linha dela já saiu (posse.ts)
+        if (!largada) this.d.log.erro(`leitura de ${c.email} com posse: ${(e as Error).message}`);
         return null;
       });
-    if (r === null) this.trocador.ultimaLeitura[id] = this.d.relogio.agora();
+    if (largada) this.lidaSemTerminar(id);
+    else if (r === null) this.trocador.ultimaLeitura[id] = this.d.relogio.agora();
   }
 
   /**
@@ -1021,7 +1048,7 @@ export class Agente {
       const ativa = await tr.conferirPrincipalDentro();
       const fator = this.d.sombra ? FATOR_LEITURA_SOMBRA : 1;
       for (const [id, c] of Object.entries(this.estado.contas)) {
-        if (provedorDe(c) !== "agy" || c.pausada) continue;
+        if (provedorDe(c) !== "agy" || c.pausada || tr.entrouPorFora(id)) continue;
         const ultima = tr.ultimaLeitura[id] ?? 0;
         const intervalo = (id === ativa ? LER_ATIVA_S : LER_ESTACIONADA_S) * fator;
         if (t - ultima >= intervalo) {
@@ -2541,7 +2568,7 @@ export class Agente {
   motivoSemCalma(): string | null {
     const t = this.d.relogio.agora();
     // os motivos que duram vêm primeiro: a trava geral que o ciclo segura por instantes não troca o motivo de um episódio
-    const saidas = this.posse?.saidasSegurandoCalma(t) ?? 0;
+    const saidas = (this.posse?.saidasSegurandoCalma(t) ?? 0) + (this.posseAgy?.saidasSegurandoCalma(t) ?? 0);
     if (saidas) return `${saidas === 1 ? "1 conta saindo de uso ainda não devolvida" : `${saidas} contas saindo de uso ainda não devolvidas`} ao cofre`;
     // a troca esperando memória: nada de atualização, publicação ou `claude update` agora
     if (this.esperaMemoria?.esperando) return "troca de conta esperando memória livre";
@@ -3919,9 +3946,14 @@ export class Agente {
         // pedindo login). Livre, a cópia mais nova do cofre vem antes da troca. Sem rede para conferir, segue o pedido.
         if (this.comNuvem && this.posse && this.estado.contas[id]!.contaId && id !== this.estado.ativa) {
           const livre = await this.posse.com(id, "leitura", async () => true).catch((e: Error) => {
+            // parou no meio da conferência: a posse já venceu na nuvem, e a conta pode ser de outro computador agora
+            if (e instanceof ForaDoPrazo) return e;
             this.d.log.info(`[troca] não conferi com a nuvem se ${email} está livre (${e.message}); troco porque foi pedido com --local`);
             return true;
           });
+          if (livre instanceof ForaDoPrazo) {
+            return { status: 409, corpo: { ok: false, erro: `a conferência de ${email} com a nuvem não terminou; tente de novo daqui a pouco` } };
+          }
           if (livre !== true) {
             return { status: 409, corpo: { ok: false, erro: `${email} está com outro computador: trocar aqui faria os dois renovarem o mesmo login, e um deles ficaria sem login` } };
           }
