@@ -109,6 +109,7 @@ export async function importarContasAgy(o: {
       if (existente) {
         await o.cred.gravar(existente.pasta, blob);
         existente.tokenExpiraEm = expiraEmDe(blob, "agy") || existente.tokenExpiraEm;
+        Object.assign(existente, { precisaLogin: false, erro: null }); // o login é outro
         rel.contas.push({ arquivo: nome, email, id: existente.id, resultado: "atualizada" });
         continue;
       }

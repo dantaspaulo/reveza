@@ -262,6 +262,8 @@ export class Agente {
   /** Os episódios de aviso/sem-livre do ciclo do agy, separados dos do Claude (o texto não se mistura). */
   private avisoAgy: string | null = null;
   private semLivreAgy: string | null = null;
+  /** A conta em uso do agy cuja posse a nuvem não deu, já avisada. Um aviso não apaga o do outro (0.33.6). */
+  private semPosseAgy: string | null = null;
   /** Por rotina (REVEZA_ROTINA), as sessões que o agente já viu e quando viu cada uma pela primeira vez. */
   private rotinas = new Map<string, Map<string, number>>();
   /** A continuação ao OpenBot que está saindo agora, e quando saiu a última (uma por vez, espaçadas). */
@@ -2184,9 +2186,10 @@ export class Agente {
     if (this.estado.nuvem.atribuicaoContaAgy && this.estado.nuvem.atribuicaoContaAgy !== c.contaId) return;
     const r = await this.posseAgy.pegar(ativa, "uso");
     if (r.ok) {
+      this.semPosseAgy = null;
       await this.posseAgy.conferirCopiaDaAtiva(ativa);
-    } else if (this.semLivreAgy !== `posse:${ativa}`) {
-      this.semLivreAgy = `posse:${ativa}`;
+    } else if (this.semPosseAgy !== ativa) {
+      this.semPosseAgy = ativa;
       this.trocadorAgy.evento("alerta", `${c.email} (agy) está em uso aqui, mas a nuvem não deu a posse (${r.erro ?? "sem motivo"}).`, { conta: ativa });
     }
   }
@@ -3577,7 +3580,10 @@ export class Agente {
       const { cred } = pecasAgy(this.d.exec ?? executorReal, this.d.c);
       const rel = await importarContasAgy({ de: dir, estado: this.estado, trocador: this.trocadorAgy, cred, salvar: () => this.salvar() });
       const c = rel.contas[0];
-      return c ? { id: c.id, email: c.email } : null;
+      if (!c) return null;
+      // a parada do agy nunca lida não teria quem tirasse a marca de quem pede login (0.33.6)
+      Object.assign(this.estado.contas[c.id]!, { precisaLogin: false, erro: null });
+      return { id: c.id, email: c.email };
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
