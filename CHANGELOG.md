@@ -7,6 +7,33 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.33.2 · 25/12/2026
+
+Conserto de um defeito antigo que podia trocar o login bom de uma conta por um velho. Mudam o programa dos computadores, os
+prazos do instalador e os da nuvem. A regra de quem fica com cada conta, o painel e o banco da nuvem são os mesmos.
+
+### O que muda
+
+- **Se o cofre de senhas do computador não responder, o login guardado aqui não é mais trocado pelo da nuvem.** O Reveza
+  entendia o silêncio como "não há login" e gravava por cima. Se o da nuvem fosse o de antes, a conta pedia para entrar de
+  novo. Agora ele não mexe em nada e tenta outra vez: em cerca de 1 minuto numa troca, em 5 na leitura de uma conta parada.
+- **O silêncio também não vira mais "entre de novo nesta conta".** Isso valia na troca, na leitura de uso e na conta que chega
+  da nuvem pela primeira vez. E ele não apaga mais nenhum login na arrumação das pastas nem na conta que chega da nuvem.
+- **Um erro nessa hora não deixa mais a conta presa ao computador.** Ela é solta e pode ir para outro. A cópia que não se
+  conferiu não sobe para a nuvem. Se o login foi renovado aqui e ainda não subiu, o Reveza manda o novo antes de soltar.
+- **Trocar com `--local` e o botão Corrigir dizem o motivo** quando o login guardado não se leu, em vez de dizer que a conta
+  está com outro computador.
+- **A cópia do login que o Reveza guarda à parte some quando já não faz falta.** Ela é feita quando você entra em outra conta
+  por fora e o cofre de senhas não responde. O Reveza só a apaga depois de reler a pasta da conta e achar lá o mesmo login,
+  ou um mais novo. Nos outros casos, ela fica.
+- **O instalador, os avisos e a atualização da nuvem não ficam mais esperando sem fim** um endereço de fora que aceita a
+  conexão e não responde. O botão que testa um aviso também.
+
+### Quem precisa fazer alguma coisa
+
+- Ninguém: os computadores e a nuvem se atualizam sozinhos. A exceção é a da 0.33.1: o computador que parou de se atualizar
+  sozinho precisa de um clique em Atualizar, em Computadores, no painel.
+
 ## 0.33.1 · 24/12/2026
 
 Conserto de um defeito que deixava um computador sem se atualizar sozinho. Muda só o programa dos computadores. A regra de

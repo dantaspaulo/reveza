@@ -105,7 +105,17 @@ The refresh token rotates on every use. Two computers with the same copy burn ea
 - When the account was replaced outside the agent, the folder of the previous one is read strictly before anything changes
   (0.33.1). A keychain that does not answer holds the change for up to 3 minutes, with the login last seen already kept as
   a separate copy, so it cannot overwrite a newer one it could not read. Meanwhile the account now signed in is neither
-  read nor refreshed from its folder: the running sessions hold its live login.
+  read nor refreshed from its folder: the running sessions hold its live login. The separate copy is removed once a new
+  strict read shows that login, or a later one, in the folder (0.33.2); when in doubt, it stays.
+- Comparing the login on this computer with the one in the vault also takes a strict read (0.33.2). With a keychain that did
+  not answer, the folder looked empty and the vault copy, sometimes one that no longer refreshes, replaced the only good one.
+  Now nothing is written or uploaded: the account is let go in memory and in the cloud, and the switch or the release tries
+  again in 1 minute. The account in use is not let go in the cloud, because the running sessions hold its login; nor is one
+  that something here is still using or refreshing, or whose refreshed login has not reached the vault yet: that one goes to
+  the release list, which checks again first. Holding, switching, reading usage, tidying the folders and the login guard all
+  use the same read (`lerPasta`): silence never means "no login" there, so nothing is deleted or replaced, and nobody is asked
+  to sign in again because of it. The installer and the cloud functions also got deadlines that do not depend on the request
+  obeying the abort signal.
 
 ## 6. Decision (in the cloud)
 

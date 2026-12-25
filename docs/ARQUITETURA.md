@@ -166,11 +166,29 @@ O token de renovação gira a cada uso. Dois computadores com a mesma cópia que
   principal é de outra) e a troca fica adiada. O login visto vai logo para uma cópia em `copias/`, porque o agente pode parar
   no meio, e em 3 min sem resposta (`PASTA_MUDA_S`) a mudança segue. O que está lá e não é um login (`EntradaIlegivel`) não
   é silêncio: o visto entra na hora. Nessa espera, a conta que entrou consta como parada, mas as sessões já usam o login
-  dela: `entrouPorFora` impede ler, renovar ou levar a um projeto a cópia da pasta, que queimaria o das sessões.
+  dela: `entrouPorFora` impede ler, renovar ou levar a um projeto a cópia da pasta, que queimaria o das sessões. A cópia de
+  `copias/` sai quando uma leitura estrita nova mostra na pasta o mesmo login, ou um emitido depois (0.33.2, `tirarCopia`);
+  na dúvida, ela fica.
+- Comparar o login daqui com o do cofre (`sincronizar`) também pede a leitura estrita (0.33.2). Com o chaveiro mudo, a pasta
+  parecia vazia e a cópia do cofre, às vezes a que já não renova, entrava por cima da única que valia. Sem resposta, ou se a
+  gravação falha, `sincronizar` lança `CopiaNaoConferida`, e quem a chamou larga a conta sem subir nada (`soltarSemSubir`): a
+  posse sai da memória e é solta na nuvem. Se a nuvem também não responde, a conta vai para a lista de saída, que confere de
+  novo antes de devolver. Vai para lá também, sem ser solta, a que alguém daqui ainda usa ou renova (outra posse curta, a trava
+  da conta) e a que tem aqui um login renovado que não subiu: solta, ela iria a outro computador com o login que já não
+  renova. Antes, a posse ficava lembrada como boa, e a devolução seguinte mandava ao cofre a cópia não conferida. Vale na leitura das contas paradas, na saída, na troca da conta do computador e do agy, no projeto, no `--local`
+  e na guarda do login; a troca e a saída tentam de novo em 1 minuto. A conta em uso não é solta na nuvem: as sessões usam o
+  login dela, e a busca seguinte pede a posse de novo. Pasta vazia, ou com algo que não é um login, recebe a cópia do cofre.
+- Na posse, na troca, na leitura de uso, na varredura das pastas e na guarda do login, a pasta de uma conta se lê com
+  `lerPasta` (0.33.2): null só quando não há login lá, erro quando ela não respondeu. Sem resposta, a troca não põe a conta em uso nem pede para entrar de novo, a leitura de uso espera a seguinte,
+  a varredura das pastas sem dono não apaga nenhuma, e a guarda do login para a volta. A conta que chega do cofre pela primeira
+  vez e renova sem a pasta se ler fica com o login vivo na pasta nova: a tentativa seguinte começa por ela, e `arrumarPastas` a
+  adota quando ela responder. Pasta repetida com um login mais novo que o da conta em uso sai com uma cópia dele em `copias/`.
 - A renovação confere a posse também antes da segunda tentativa (0.33.1): o computador pode ter dormido na primeira. No
   prazo, ela derruba a árvore inteira do programa que ainda roda, e não só ele: o filho seguiria usando aquele login.
 - Os pedidos do agente fora da nuvem (perfil, uso, versões, pacote, ponte) voltam no prazo mesmo que não obedeçam ao corte
   (0.33.1, `comPrazo`). O `AbortSignal.timeout` só corta quem o escuta, e o Node pode recolher esse sinal antes da hora.
+  O instalador (`lib/rede.mjs`) e as funções da nuvem (`_comum/comum.ts`) seguem a mesma regra, com o corpo da resposta lido
+  dentro do prazo (0.33.2).
 - Toda chamada à nuvem tem prazo de 30 s, do pedido ao fim da resposta (0.31.0, `buscarComPrazo`). Sem ele, a conexão
   aceita e sem resposta segurava a busca pelos 5 min do Node a cada chamada: as posses (2 min) venciam no meio.
 
