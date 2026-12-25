@@ -185,6 +185,8 @@ describe("grupo", () => { test("quebra #1 no meio", () => assert.equal(1, 2)); t
       assert.ok(falhas.some((f) => f.startsWith("quebra #1 no meio")), `${saida}: ${falhas.join(" | ")}`);
       assert.ok(falhas.some((f) => f.includes("dois.test.mjs")), `${saida}: ${falhas.join(" | ")}`);
       assert.ok(!falhas.some((f) => /passa|pulado|verde|por fazer/.test(f)), `${saida}: ${falhas.join(" | ")}`);
+      // a saída TAP diz qual falha é só o grupo repetindo a de um teste de dentro
+      if (saida === "tap") assert.ok(!falhas.some((f) => /^grupo\b/.test(f)), falhas.join(" | "));
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

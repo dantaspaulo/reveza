@@ -560,10 +560,10 @@ describe("leitura de uso", () => {
     test("a linha da pasta partida entre dois pedaços, ou sem a quebra de linha no fim, é lida inteira", async () => {
       m = await montar();
       const pasta = { type: "user", sessionId: S5, cwd: m.c.base, entrypoint: "sdk-ts" };
-      for (const falta of [1, 20, 60, 120]) {
+      for (const [falta, fim] of [1, 20, 60, 120].flatMap((f) => [[f, ""], [f, "\n"]] as const)) {
         // a linha da pasta começa `falta` bytes antes do fim do primeiro pedaço
         const enche = JSON.stringify({ type: "x", c: "" });
-        longe([JSON.stringify({ type: "x", c: "a".repeat(256 * 1024 - falta - 1 - enche.length) })], [pasta], "");
+        longe([JSON.stringify({ type: "x", c: "a".repeat(256 * 1024 - falta - 1 - enche.length) })], [pasta], fim);
         assert.deepEqual(lerSessao(m.c.projetos, S5, m.c.home), { cwd: m.c.base, programa: "sdk-ts" }, `a ${falta} bytes do fim`);
       }
     });
