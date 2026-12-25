@@ -297,6 +297,14 @@ describe("enquanto um login do agy espera", () => {
     assert.equal(naConta(NOVA), "N1");
   });
 
+  test("sem falha nenhuma, o login feito agora entra, mesmo com o da conta vencendo depois", async () => {
+    await preparar();
+    await conta(NOVA, "V1", 9);
+    const l = await entrar(login("N1", NOVA));
+    assert.match(l.mensagem, /conectada/);
+    assert.equal(naConta(NOVA), "N1");
+  });
+
   test("a que pede login recebe o novo, mesmo com o de antes vencendo depois", async () => {
     await preparar();
     const id = await conta(NOVA, "V1", 9);
@@ -488,30 +496,34 @@ describe("enquanto um login do agy espera", () => {
 });
 
 describe("o arquivo novo do agy não sai do lugar (no Windows, outro programa com ele aberto)", () => {
-  test("nada é gravado por cima dele; o ciclo do agy e outro login esperam, e tudo se acerta quando ele solta", async () => {
-    await preparar();
-    let preso!: ReturnType<typeof falhar>;
-    let mudo!: ReturnType<typeof calar>;
-    const l = await entrar(login("N1", NOVA), {
-      antes: () => {
-        mudo = calar(ativo());
-        preso = falhar("renameSync", (de, para) => de === ativo() || para === ativo(), "EBUSY");
-      },
+  for (const [como, naoMuda] of [
+    ["não sai nem se troca", (de: string, para: string) => de === ativo() || para === ativo()],
+    ["só não sai", (de: string) => de === ativo()],
+  ] as const)
+    test(`nada é gravado por cima dele (${como}); o ciclo do agy e outro login esperam, e tudo se acerta quando ele solta`, async () => {
+      await preparar();
+      let preso!: ReturnType<typeof falhar>;
+      let mudo!: ReturnType<typeof calar>;
+      const l = await entrar(login("N1", NOVA), {
+        antes: () => {
+          mudo = calar(ativo());
+          preso = falhar("renameSync", naoMuda, "EBUSY");
+        },
+      });
+      await minutos(3);
+      assert.equal(tokenEm(ativo()), "N1", "o novo segue onde está");
+      assert.equal(m.agente.loginsAgy.emAndamento(), true, "o arquivo ativo não é da conta A: ninguém o trata como dela");
+      assert.match((await m.agente.loginsAgy.obstaculo()) ?? "", /login do agy/);
+      assert.equal(eventos(/Não consegui restaurar/).length, 1);
+      preso.soltar();
+      await minutos(1);
+      assert.equal(tokenEm(ativo()), "A1");
+      assert.equal(m.agente.loginsAgy.emAndamento(), false);
+      mudo.soltar();
+      await minutos(1);
+      assert.equal(naConta(NOVA), "N1");
+      assert.equal(l.estado, "ok");
     });
-    await minutos(3);
-    assert.equal(tokenEm(ativo()), "N1", "o novo segue onde está");
-    assert.equal(m.agente.loginsAgy.emAndamento(), true, "o arquivo ativo não é da conta A: ninguém o trata como dela");
-    assert.match((await m.agente.loginsAgy.obstaculo()) ?? "", /login do agy/);
-    assert.equal(eventos(/Não consegui restaurar/).length, 1);
-    preso.soltar();
-    await minutos(1);
-    assert.equal(tokenEm(ativo()), "A1");
-    assert.equal(m.agente.loginsAgy.emAndamento(), false);
-    mudo.soltar();
-    await minutos(1);
-    assert.equal(naConta(NOVA), "N1");
-    assert.equal(l.estado, "ok");
-  });
 
   test("entrou, e só o de antes não volta: ele não se perde, e volta depois", async () => {
     await preparar();
@@ -526,6 +538,24 @@ describe("o arquivo novo do agy não sai do lugar (no Windows, outro programa co
     assert.equal(tokenEm(ativo()), "A1");
     assert.deepEqual(esperam(), []);
     assert.equal(eventos(/nova@exemplo\.com.*conectada/).length, 1);
+  });
+
+  test("o novo já está guardado, o de antes não volta, e a pessoa entra à mão em outra conta: o guardado é que vale", async () => {
+    await preparar();
+    let preso!: ReturnType<typeof falhar>;
+    await entrar(login("N1", NOVA), {
+      antes: () => {
+        calar(ativo(), 1);
+        preso = falhar("renameSync", (_de, para) => para === ativo(), "EPERM");
+      },
+    });
+    assert.equal(fs.existsSync(ativo()), false);
+    gravou(login("X1", "outra@exemplo.com"));
+    preso.soltar();
+    await minutos(1);
+    assert.equal(naConta(NOVA), "N1");
+    assert.equal(contaDe("outra@exemplo.com"), undefined);
+    assert.equal(tokenEm(ativo()), "A1");
   });
 
   test("o recusado que não sai do disco não entra depois, nem com o agente religando", async () => {
@@ -615,21 +645,25 @@ describe("o agente para no meio de um login do agy", () => {
     assert.equal(naConta(NOVA), "N1");
   });
 
-  test("com o pedido estragado: a de antes volta, e o novo fica guardado, com um aviso, sem entrar", async () => {
-    await morrer(login("N1", NOVA));
-    const [pasta] = esperam();
-    fs.writeFileSync(path.join(pasta!, "pedido.json"), "{");
-    await minutos(1);
-    assert.equal(tokenEm(ativo()), "A1", "a de antes não espera");
-    assert.equal(eventos(/o pedido dele não abre/).length, 0);
-    await minutos(8);
-    assert.equal(tokenEm(ativo()), "A1");
-    assert.equal(tokenEm(path.join(pasta!, ARQUIVO_TOKEN_AGY)), "N1");
-    assert.equal(Object.values(e().contas).length, 1);
-    assert.equal(eventos(/o pedido dele não abre/).length, 1);
-    assert.equal(m.agente.loginsAgy.emAndamento(), false);
-    assert.equal(m.agente.loginsAgy.esperando(), false, "não há o que perguntar à nuvem a cada minuto por ele");
-  });
+  for (const [como, pedido] of [
+    ["não é um JSON", "{"],
+    ["o e-mail pela metade", JSON.stringify({ email: "nova@", contaId: null, iniciadaEm: T0, encerrado: false })],
+  ] as const)
+    test(`com o pedido estragado (${como}): a de antes volta, e o novo fica guardado, com um aviso, sem entrar`, async () => {
+      await morrer(login("N1", NOVA));
+      const [pasta] = esperam();
+      fs.writeFileSync(path.join(pasta!, "pedido.json"), pedido);
+      await minutos(1);
+      assert.equal(tokenEm(ativo()), "A1", "a de antes não espera");
+      assert.equal(eventos(/o pedido dele não abre/).length, 0);
+      await minutos(8);
+      assert.equal(tokenEm(ativo()), "A1");
+      assert.equal(tokenEm(path.join(pasta!, ARQUIVO_TOKEN_AGY)), "N1");
+      assert.equal(Object.values(e().contas).length, 1);
+      assert.equal(eventos(/o pedido dele não abre/).length, 1);
+      assert.equal(m.agente.loginsAgy.emAndamento(), false);
+      assert.equal(m.agente.loginsAgy.esperando(), false, "não há o que perguntar à nuvem a cada minuto por ele");
+    });
 
   test("o pedido não abre só naquela hora: a de antes volta já, e o login entra no minuto seguinte, sem aviso", async () => {
     await morrer(login("N1", NOVA));
@@ -716,6 +750,7 @@ describe("o começo do login do agy", () => {
       await l.concluido;
       await minutos(1);
       assert.equal(tokenEm(ativo()), "A1");
+      if (process.platform !== "win32") assert.equal(fs.statSync(m.c.principalAgyDir).mode & 0o777, 0o700, "e só abre para o dono");
       assert.equal(m.agente.loginsAgy.emAndamento(), false);
     });
 });
