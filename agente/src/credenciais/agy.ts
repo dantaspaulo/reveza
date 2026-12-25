@@ -9,7 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { gravarJson, igualJson, lerJson } from "../util/arquivos.js";
-import type { Blob } from "./blob.js";
+import { blobDoTexto, type Blob } from "./blob.js";
 import { PRINCIPAL, type Credenciais } from "./tipos.js";
 
 /** O nome do arquivo de token do agy, na pasta ativa e na de cada conta. */
@@ -37,9 +37,7 @@ export class CredenciaisAgyArquivo implements Credenciais {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw e;
     }
-    const v = JSON.parse(texto);
-    if (!v || typeof v !== "object") throw new Error(`arquivo ilegível (${this.nome(entrada)})`);
-    return v as Blob;
+    return blobDoTexto(texto, this.nome(entrada));
   }
 
   async gravar(entrada: string, blob: Blob): Promise<void> {

@@ -45,6 +45,7 @@ import {
   type Blob,
   type Oauth,
   type Provedor,
+  EntradaIlegivel,
 } from "./credenciais/blob.js";
 import { PRINCIPAL, type Credenciais } from "./credenciais/tipos.js";
 import { estadoDaConta, gatilhoDeTroca, pctEfetivo, vistaDoProvedor } from "./decisao.js";
@@ -88,6 +89,10 @@ export const ERRO_LOGIN_MORTO = "o login venceu e não renova mais";
 export const ERRO_LOGIN_VENCIDO = "o login desta conta venceu e não renovou agora; tento de novo em 10 minutos (depois de 3 horas assim, ela passa a pedir login)";
 /** Depois de uma renovação que tropeçou, a próxima tentativa. */
 export const RECUO_RENOVAR_S = 1800;
+/** A leitura de uso que passa disto não vale por cima de outra que terminou no meio (0.33.1). */
+const LEITURA_LONGA_S = 120;
+/** Quanto a mudança da conta em uso por fora espera a pasta da conta de antes responder (0.33.1). */
+export const PASTA_MUDA_S = 180;
 /** Tropeçando sem parar por este tempo, a conta passa a pedir login. */
 export const PEDIR_LOGIN_APOS_S = 3 * 3600;
 
@@ -518,11 +523,24 @@ export class Trocador {
 
   /** Quem está na principal? Adota conta nova e corrige `ativa` se alguém trocou por fora. Chamar com `geral`. */
   async conferirPrincipalDentro(): Promise<string | null> {
+    const id = await this.conferirDentro();
+    return id === undefined ? this.ativaAtual : id;
+  }
+
+  /** `undefined`: a conta mudou por fora, e a de antes ainda não se pôde guardar. Nada mudou, e a próxima vez recomeça. */
+  private async conferirDentro(): Promise<string | null | undefined> {
     const blob = await this.cred.ler(PRINCIPAL);
     this.anotarPrincipal(blob);
-    if (!blob) return null;
+    if (!blob) {
+      // vazia de verdade, nenhuma sessão usa mais por aqui a conta que entrou, e ela volta a ser uma parada
+      if (this.pastaMuda && (await this.principalVazia())) this.pastaMuda.entrou = undefined;
+      return null;
+    }
     const perfil = await this.identidade(blob);
-    if (!perfil) return this.ativaAtual;
+    if (!perfil) {
+      if (this.pastaMuda && !this.hashP(blob)) this.pastaMuda.entrou = undefined; // a entrada ficou lá, sem o login: o mesmo caso
+      return this.ativaAtual;
+    }
     let id: string | null;
     if (this.provedor === "agy" && !perfil.email) {
       // O /usage do agy 1.5.x não devolve e-mail (provado no servidor em 30/11/2026): sem e-mail, a identidade
@@ -541,6 +559,16 @@ export class Trocador {
     } else {
       id = this.contaDoPerfil(perfil);
     }
+    const anterior = this.ativaAtual;
+    // A principal tinha o token mais novo da conta que saiu; sem isto ele se perderia. A pasta que já tem um login mais novo
+    // que o último visto fica como está: a troca que não firmou copiou para lá o que a sessão renovou (0.33.0). Vem antes de
+    // qualquer mudança: a conta nova só entra com a de antes guardada.
+    if (anterior !== id) {
+      if (!(await this.guardarUltimaPrincipal(anterior, id))) return undefined;
+    } else if (this.pastaMuda && this.principalMorta) {
+      // quem espera a pasta é a troca que tira daqui o login morto (`trocarDentro`): o prazo dela segue correndo
+      this.pastaMuda.entrou = undefined;
+    } else this.pastaMuda = null;
     const nova = !id;
     if (!id) {
       const pasta = this.novaPasta();
@@ -552,10 +580,6 @@ export class Trocador {
       });
     }
     if (this.ativaAtual !== id) {
-      const anterior = this.ativaAtual;
-      // A principal tinha o token mais novo da conta que saiu; sem isto ele se perderia. A pasta que já tem um login mais
-      // novo que o último visto fica como está: a troca que não firmou copiou para lá o que a sessão renovou (0.33.0).
-      await this.guardarUltimaPrincipal(anterior);
       if (anterior) {
         this.evento("info", `A conta em uso mudou por fora do agente: agora é ${this.estado.contas[id]!.email}.`, {
           de: anterior,
@@ -563,6 +587,7 @@ export class Trocador {
         });
       }
       this.ativaAtual = id;
+      this.pastaMuda = null;
       this.marcarLinha(id, this.agora());
       this.versaoAtual += 1;
       this.trocadaEmAtual = this.agora();
@@ -622,8 +647,9 @@ export class Trocador {
     // em uso (antes ia, e apagava o login guardado dela), e "já está nela" não vale (a principal seguia vazia). O último
     // login visto dessa conta na principal, se for mais novo que o guardado, fica guardado (12/10/2026).
     const anterior = this.ativaAtual;
-    if (semConta) await this.guardarUltimaPrincipal(anterior);
-    const de = semConta ? null : await this.conferirPrincipalDentro();
+    const guardada = !semConta || (await this.guardarUltimaPrincipal(anterior));
+    const de = semConta ? null : await this.conferirDentro();
+    if (!guardada || de === undefined) return { ok: false, erro: "o login guardado da conta que saiu de uso não se leu; troca adiada" };
     if (de === destino) return { ok: true, de };
     // No agy, a leitura de uso é a da credencial ativa (o /usage só responde por ela): a última leitura de
     // verdade da conta que sai é AGORA, enquanto ela ainda é a ativa — depois da troca o número dela congela
@@ -660,6 +686,7 @@ export class Trocador {
     await this.copiarConta(this.claudeJsonDa(alvo), this.c.claudeJson);
     const t = this.agora();
     this.ativaAtual = destino;
+    this.pastaMuda = null;
     this.marcarLinha(destino, t);
     this.proximaAtual = null;
     this.versaoAtual += 1;
@@ -782,26 +809,75 @@ export class Trocador {
   /**
    * A principal ficou sem a conta `id` (o assistente saiu dela): o último login dela visto na principal vai para a pasta
    * dela quando é mais novo que o guardado, a mesma regra de quando a conta muda por fora. Sem isso ele se perderia.
+   * `false`: a pasta não respondeu, e quem chama não muda nada e tenta de novo na próxima vez (0.33.1). `entrou`: a conta
+   * que está na principal agora (null, uma que o Reveza ainda não conhece); sem ela, a principal só ficou sem a de antes.
    */
-  private async guardarUltimaPrincipal(id: string | null): Promise<void> {
-    if (!id || !this.estado.contas[id] || !this.ultimaPrincipal || this.ultimaPrincipal[0] !== id) return;
+  private async guardarUltimaPrincipal(id: string | null, entrou?: string | null): Promise<boolean> {
+    if (!id || !this.estado.contas[id] || !this.ultimaPrincipal || this.ultimaPrincipal[0] !== id) return true;
     const pasta = this.estado.contas[id]!.pasta;
-    const guardada = await this.cred.ler(pasta);
     const visto = this.ultimaPrincipal[1];
-    if (this.hashP(visto) === this.hashP(guardada) || this.expiraP(visto) < this.expiraP(guardada)) return;
+    let guardada: Blob | null = null;
+    try {
+      // a leitura comum diz "vazio" também quando o chaveiro não respondeu, e o vazio perde para qualquer login
+      guardada = this.cred.lerEstrito ? await this.cred.lerEstrito(pasta) : await this.cred.ler(pasta);
+    } catch (e) {
+      // o que está lá e não é um login perde para o visto, como uma pasta vazia
+      if (!(e instanceof EntradaIlegivel)) return this.esperouPasta(id, visto, entrou);
+    }
+    this.pastaMuda = null;
+    if (this.hashP(visto) === this.hashP(guardada) || this.expiraP(visto) < this.expiraP(guardada)) return true;
     await this.cred.gravar(pasta, this.paraPasta(guardada, visto));
+    return true;
   }
 
-  /** Cópia do login que sai daqui sem ter dono no Reveza: nada se perde, mesmo login morto. */
-  guardarCopiaDaPrincipal(atual: Blob): void {
+  /** A conta em uso mudou por fora, e a pasta da de antes não responde: desde quando, e quem entrou (`guardarUltimaPrincipal`). */
+  private pastaMuda: { desde: number; copiada: boolean; seguiu: boolean; entrou: string | null | undefined } | null = null;
+
+  /**
+   * Esta conta entrou na principal por fora, e a mudança ainda espera a pasta da outra. Para o agente ela consta como parada,
+   * mas as sessões já usam o login dela: a cópia da pasta não se lê nem se renova, porque queimaria o delas.
+   */
+  entrouPorFora(id: string): boolean {
+    return this.pastaMuda?.entrou === id;
+  }
+
+  /** A leitura comum da principal diz "vazio" também quando o chaveiro não respondeu: aqui, só o vazio de verdade. */
+  private async principalVazia(): Promise<boolean> {
+    if (!this.cred.lerEstrito) return true;
+    return this.cred.lerEstrito(PRINCIPAL).then((b) => !b, (e) => e instanceof EntradaIlegivel);
+  }
+
+  /**
+   * Sem saber o que está na pasta, gravar poderia pôr um login velho por cima do novo, e seguir soltaria a conta com o velho:
+   * espera. O último login visto fica já numa cópia à parte, porque o agente pode parar no meio. Uma pasta que não responde
+   * nunca não pode segurar a conta em uso para sempre: passado o prazo, a mudança segue.
+   */
+  private esperouPasta(id: string, visto: Blob, entrou: string | null | undefined): boolean {
+    const t = this.agora();
+    const email = this.estado.contas[id]!.email;
+    if (!this.pastaMuda) this.log.erro(`a conta em uso mudou, e o login guardado de ${email} não se leu (o chaveiro não respondeu): espero ele responder`);
+    const muda = (this.pastaMuda ??= { desde: t, copiada: false, seguiu: false, entrou });
+    muda.entrou = entrou;
+    muda.copiada ||= this.guardarCopiaDaPrincipal(visto);
+    if (t - muda.desde < PASTA_MUDA_S) return false;
+    if (!muda.seguiu) this.log.erro(`o login guardado de ${email} não se lê há ${Math.floor((t - muda.desde) / 60)} min: sigo sem ele`);
+    muda.seguiu = true;
+    return true;
+  }
+
+  /** Cópia do login que sai daqui sem ter dono no Reveza: nada se perde, mesmo login morto. `false`: não gravou. */
+  guardarCopiaDaPrincipal(atual: Blob): boolean {
     try {
       const pasta = path.join(this.c.base, "copias");
       fs.mkdirSync(pasta, { recursive: true, mode: 0o700 });
-      const arq = path.join(pasta, `principal-${this.agora()}.json`);
+      let arq = path.join(pasta, `principal-${this.agora()}.json`);
+      for (let n = 2; fs.existsSync(arq); n++) arq = path.join(pasta, `principal-${this.agora()}-${n}.json`); // duas no mesmo segundo
       fs.writeFileSync(arq, JSON.stringify(this.soLoginP(atual)), { mode: 0o600 });
       this.log.info(`login antigo da principal guardado em ${arq}`);
+      return true;
     } catch (e) {
       this.log.erro(`cópia do login antigo da principal: ${(e as Error).message}`);
+      return false;
     }
   }
 
@@ -860,7 +936,7 @@ export class Trocador {
     return this.geral.com(async () => {
       const alvo = this.estado.contas[destino];
       if (!alvo) return { ok: false, erro: "conta desconhecida" };
-      if (destino === this.ativaAtual) return { ok: false, erro: "a conta está em uso na principal" };
+      if (destino === this.ativaAtual || this.entrouPorFora(destino)) return { ok: false, erro: "a conta está em uso na principal" };
       const outra = this.trilhaDe(destino);
       if (outra && outra.empresa !== t.empresa) return { ok: false, erro: "a conta está na trilha de outro projeto" };
       if (t.conta === destino) return { ok: true, de: null };
@@ -1016,7 +1092,7 @@ export class Trocador {
   async renovarDentro(id: string, principalSemConta = false): Promise<ResultadoRenovar> {
     const c = this.estado.contas[id];
     if (!c) return false;
-    if (id === this.ativaAtual && !principalSemConta) return "bloqueado";
+    if ((id === this.ativaAtual && !principalSemConta) || this.entrouPorFora(id)) return "bloqueado";
     // na trilha de uma empresa, as sessões de lá renovam: a cópia da pasta queimaria o login delas
     if (this.trilhaDe(id)) return "bloqueado";
     if (this.sombra) {
@@ -1029,6 +1105,8 @@ export class Trocador {
     let vivo = false;
     const motivos: string[] = [];
     for (const tentativa of [0, 1] as const) {
+      // o computador pode ter dormido na primeira: com a posse vencida, a conta já pode ser de outro (0.33.1)
+      if (tentativa && !this.ganchos.podeRenovar(id)) return "bloqueado";
       let r: Resultado | void;
       try {
         r = await this.cli.renovar(c.pasta, tentativa);
@@ -1095,6 +1173,8 @@ export class Trocador {
     if (!c) return;
     if ((this.recuo[id] ?? 0) > t && !forcar) return;
     const ativa = id === this.ativaAtual;
+    // a principal já é de outra conta: o número dela não é o desta, e a que entrou não é uma parada (`entrouPorFora`)
+    if (ativa ? this.pastaMuda?.entrou !== undefined : this.entrouPorFora(id)) return;
     // Conta estacionada do agy: a leitura dela é LOCAL, sem chamar o programa (lerUsoEstacionadaAgy). Pela API,
     // o /usage responderia os números da ativa e eles seriam gravados nela — foi o que a prova no servidor
     // mostrou (docs/AGY.md). A do Claude estacionada segue lendo pela API, com o token dela, como sempre.
@@ -1153,7 +1233,10 @@ export class Trocador {
       o = this.oauthP(novo);
       exp = this.expiraP(novo);
     }
+    const lidaAntes = this.ultimaLeitura[id];
     const { status, janelas } = await this.api.uso(o.accessToken!);
+    // esta demorou (foi largada pelo caminho), e outra leitura terminou no meio: o número de lá é o mais novo
+    if (this.agora() - t > LEITURA_LONGA_S && this.ultimaLeitura[id] !== lidaAntes) return;
     this.ultimaLeitura[id] = t;
     if (id === this.ativaAtual && !ativa) return; // virou a ativa durante a leitura; o número é de antes da troca
     if (!trilha && this.trilhaDe(id)) return; // entrou numa trilha durante a leitura

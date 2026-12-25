@@ -7,7 +7,7 @@
 import * as os from "node:os";
 import type { Executor } from "../util/executor.js";
 import { igualJson } from "../util/arquivos.js";
-import { SERVICO_PRINCIPAL, servicoDaPasta, type Blob } from "./blob.js";
+import { blobDoTexto, SERVICO_PRINCIPAL, servicoDaPasta, type Blob } from "./blob.js";
 import { PRINCIPAL, type Credenciais } from "./tipos.js";
 
 export const LIMITE_LINHA = 4000;
@@ -57,11 +57,7 @@ export class ChaveiroMac implements Credenciais {
     const r = await this.exec.rodar(["security", "find-generic-password", "-s", servico, "-w"], { timeoutMs: 20_000 });
     if (r.codigo === 44) return null; // errSecItemNotFound: não existe mesmo
     if (r.codigo !== 0) throw new Error(`o chaveiro não respondeu (${servico})`);
-    const texto = decodificarSaida(r.saida);
-    if (texto === null) throw new Error(`entrada ilegível no chaveiro (${servico})`);
-    const v = JSON.parse(texto);
-    if (!v || typeof v !== "object") throw new Error(`entrada ilegível no chaveiro (${servico})`);
-    return v as Blob;
+    return blobDoTexto(decodificarSaida(r.saida), servico);
   }
 
   async gravarTexto(servico: string, valor: string): Promise<void> {

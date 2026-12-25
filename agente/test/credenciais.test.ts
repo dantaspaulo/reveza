@@ -6,10 +6,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { ChaveiroMac, comandoGravar, decodificarSaida, LIMITE_LINHA } from "../src/credenciais/macos.js";
+import { CredenciaisAgyArquivo } from "../src/credenciais/agy.js";
 import { CredenciaisArquivo } from "../src/credenciais/arquivo.js";
 import { CredenciaisSombra } from "../src/credenciais/sombra.js";
 import { CredenciaisFalsas } from "../src/credenciais/falsa.js";
-import { comLogin, servicoDaPasta, soLogin, SERVICO_PRINCIPAL } from "../src/credenciais/blob.js";
+import { comLogin, EntradaIlegivel, servicoDaPasta, soLogin, SERVICO_PRINCIPAL } from "../src/credenciais/blob.js";
 import { PRINCIPAL } from "../src/credenciais/tipos.js";
 import { LogMemoria } from "../src/util/log.js";
 import { ExecutorFalso, blob } from "./falsos.js";
@@ -91,6 +92,27 @@ describe("chaveiro do macOS", () => {
     await assert.rejects(ch.lerEstrito(PRINCIPAL), /não respondeu/);
     exec.responder = () => ({ codigo: 0, saida: JSON.stringify(blob("A1")), erro: "" });
     assert.equal((await ch.lerEstrito(PRINCIPAL))?.claudeAiOauth?.accessToken, "A1");
+  });
+
+  test("leitura estrita: o que está lá e não é um login se distingue de quem não respondeu (0.33.1)", async () => {
+    const exec = new ExecutorFalso();
+    const ch = new ChaveiroMac(exec, "eu");
+    for (const saida of ["", "cortado {", "7"]) {
+      exec.responder = () => ({ codigo: 0, saida, erro: "" });
+      await assert.rejects(ch.lerEstrito(PRINCIPAL), (e: Error) => e instanceof EntradaIlegivel && !e.message.includes("cortado"));
+    }
+    exec.responder = () => ({ codigo: 51, saida: "", erro: "" });
+    await assert.rejects(ch.lerEstrito(PRINCIPAL), (e: Error) => !(e instanceof EntradaIlegivel));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reveza-cred-"));
+    try {
+      for (const [cr, arquivo] of [[new CredenciaisArquivo(dir), ".credentials.json"], [new CredenciaisAgyArquivo(dir), "antigravity-oauth-token"]] as const) {
+        assert.equal(await cr.lerEstrito(PRINCIPAL), null);
+        fs.writeFileSync(path.join(dir, arquivo), "");
+        await assert.rejects(cr.lerEstrito(PRINCIPAL), EntradaIlegivel);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("gravação que não volta igual é erro", async () => {

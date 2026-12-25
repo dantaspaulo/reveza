@@ -15,6 +15,20 @@ export interface Oauth {
 
 export type Blob = Record<string, unknown> & { claudeAiOauth?: Oauth; organizationUuid?: string };
 
+/** A entrada respondeu e o que está nela não é um login (arquivo cortado ou vazio): ler de novo não muda nada (0.33.1). */
+export class EntradaIlegivel extends Error {}
+
+/** O texto de uma entrada que existe, para a leitura estrita. */
+export function blobDoTexto(texto: string | null, onde: string): Blob {
+  try {
+    const v: unknown = JSON.parse(texto ?? "");
+    if (v && typeof v === "object") return v as Blob;
+  } catch {
+    // o erro de baixo diz onde, e nunca o conteúdo
+  }
+  throw new EntradaIlegivel(`entrada ilegível (${onde})`);
+}
+
 /**
  * O provedor de uma conta: qual assistente usa o login dela. Conta gravada antes do agy (sem o campo no estado)
  * é do Claude, o provedor de sempre.
