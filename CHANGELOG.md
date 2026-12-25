@@ -7,6 +7,22 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.33.4 · 25/12/2026
+
+Um comando do Claude Code deixa de esperar conta à toa. Muda uma palavra no lançador (o arquivo que abre o Claude Code nos
+computadores que separam as contas por projeto). O agente, o painel e a nuvem são os mesmos.
+
+### O que muda
+
+- **O `claude accept-program` roda na hora, também numa pasta de projeto sem conta livre.** Ele só libera um programa que foi
+  movido ou instalado agora, e não abre conversa. O Reveza o tratava como conversa: podia esperar até 12 minutos por uma conta
+  do projeto e, sem ela, sair sem rodar.
+
+### Quem precisa fazer alguma coisa
+
+- Ninguém: os computadores se atualizam sozinhos. A exceção é a da 0.33.1: o computador que parou de se atualizar sozinho
+  precisa de um clique em Atualizar, em Computadores, no painel.
+
 ## 0.33.3 · 25/12/2026
 
 Conserto de um defeito antigo no fim do login. Mudam o programa dos computadores e um detalhe do painel, que no Entrar de novo

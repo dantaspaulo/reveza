@@ -557,7 +557,7 @@ Quem abre uma trilha precisa da linha do projeto: ou entra antes, e o apagar rec
   chamada, e as chamadas a `agente_segurar_principal` vão uma por vez (a que não volta segura a próxima até 20 s), porque a
   nuvem guarda a última lista que chega. A pergunta usa a pasta física (`realpath`), o instalador troca o lançador por
   rename (quem espera não lê um arquivo pela metade), e o comando que não conversa (`COMANDOS_SEM_CONVERSA`: `--version`,
-  `doctor`, `mcp`, `config` e afins) pergunta sem o processo e nunca espera; `auth` e `setup-token`
+  `doctor`, `mcp`, `config`, `accept-program` e afins) pergunta sem o processo e nunca espera; `auth` e `setup-token`
   (`COMANDOS_DE_CONTA`) nem perguntam e abrem fora da trilha (quem já nasceu numa trilha segue nela, como todo comando,
   pela marca `REVEZA_TRILHA` no ambiente). Um teste confere que todo comando do `claude --help`
   está em uma das três listas. Na primeira pergunta, o agente que não responde leva mais 2 tentativas; seguindo assim, a
