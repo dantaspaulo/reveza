@@ -7,6 +7,40 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.33.3 · 25/12/2026
+
+Conserto de um defeito antigo no fim do login. Mudam o programa dos computadores e um detalhe do painel, que no Entrar de novo
+passa a dizer também qual é a conta. A regra de quem fica com cada conta e o banco da nuvem são os mesmos.
+
+### O que muda
+
+- **Entrar numa conta não se perde mais quando o cofre de senhas do computador não responde na hora.** O Reveza dizia "o login
+  não terminou" e apagava a pasta, às vezes com o login dentro. Agora ele diz que o cofre não respondeu, guarda tudo e confere
+  sozinho a cada minuto. Se o login deu certo, a conta aparece, mesmo que o Reveza religue no meio.
+- **O Reveza que para no meio de um login também não esquece o que foi pedido.** Ao religar, ele confere a mesma conta. Antes,
+  um login feito só para aquele computador podia entrar como o comum, e uma conta errada podia entrar no lugar da pedida.
+- **No Mac, o Reveza lê o login também onde o Claude Code o guarda quando o chaveiro está trancado:** um arquivo na pasta da
+  conta. Antes ele só olhava o chaveiro, e um login que tinha dado certo parecia não existir.
+- **A conferência que ficou para depois segue as mesmas regras.** Se a pessoa entrou com outro e-mail, a conta errada não
+  entra. O login feito só para aquele computador continua só dele. Isso vale também quando a internet falha bem na hora de
+  saber de quem é o login: antes, essa conta entrava sem a conferência do e-mail. Um login cancelado, ou de uma conta
+  removida no painel, não volta sozinho depois. A exceção é a conta que só existia na nuvem e foi pedida pelo Conectar, com
+  o e-mail digitado.
+- **Se o login vence enquanto espera, o Reveza o renova antes de usar.** Se não conseguir, avisa uma vez que é preciso entrar
+  de novo, sem apagar nada. E, numa conta que já está neste computador, ele não toma o lugar de um login mais novo feito em
+  outro.
+- **O login antigo de uma conta só sai quando o novo está guardado de verdade.** O Reveza relê o novo antes de trocar.
+- **A conta parada do Antigravity não pede mais para entrar de novo** quando o arquivo dela só não abriu naquele momento.
+- **Um arquivo de login cortado não segura mais a conta no computador.** Ele era tratado como falta de resposta, e a conta
+  nunca terminava de sair.
+- **O registro diz uma vez que o cofre de senhas não respondeu**, e não uma vez por tentativa, na leitura das contas e na
+  troca pedida pela nuvem.
+
+### Quem precisa fazer alguma coisa
+
+- Ninguém: os computadores se atualizam sozinhos. A exceção é a da 0.33.1: o computador que parou de se atualizar sozinho
+  precisa de um clique em Atualizar, em Computadores, no painel.
+
 ## 0.33.2 · 25/12/2026
 
 Conserto de um defeito antigo que podia trocar o login bom de uma conta por um velho. Mudam o programa dos computadores, os

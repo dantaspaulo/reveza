@@ -116,6 +116,23 @@ The refresh token rotates on every use. Two computers with the same copy burn ea
   use the same read (`lerPasta`): silence never means "no login" there, so nothing is deleted or replaced, and nobody is asked
   to sign in again because of it. The installer and the cloud functions also got deadlines that do not depend on the request
   obeying the abort signal.
+- The end of a sign-in uses that strict read too (0.33.3). When the keychain does not answer, or the API cannot say whose
+  login it is, the folder stays and the check runs again every minute. The request is noted in the folder from the start of the
+  sign-in (`.login-a-conferir`: the account and email asked for, whether the login belongs to this computer only and whether it
+  was canceled, never the login itself), so an agent that stopped halfway picks it up; one whose sign-in was still open gets the
+  rest of its 15 minutes. Tidying the folders leaves those alone: it does not know which account was asked for. A waiting login
+  leaves in six ways only: it entered; the keychain answered and there is no login; it belongs to another account; the account
+  got a newer one here; someone canceled it or removed the account; it was for this computer only, and the account went into use
+  here through the shared login. If its folder cannot be deleted, the removal is noted too and runs again every minute. Removing
+  an account this computer does not have matches by the `conta_id` the panel sends when signing in again. The limit: connecting
+  has only the typed email, so an account that exists in the cloud, is not here and is removed during the wait comes back as a
+  new one. An account only moves to the new folder after a second strict read, because the old folder goes away right after. An access that
+  expired while waiting is refreshed first. For an account this computer already has, a login that waited goes up only while the
+  agent holds the account, after a comparison with the one in the vault: the one that expires later stays.
+- On macOS, an account folder is read the way Claude Code reads it (0.33.3): the keychain and, when it answers that there is
+  nothing, the `.credentials.json` in the folder. With a locked keychain, the sign-in ends with "Login successful" and the
+  login goes to that file; on the next refresh Claude Code moves it to the keychain. The main entry is left out: an old file in
+  `~/.claude` does not belong to Reveza.
 
 ## 6. Decision (in the cloud)
 

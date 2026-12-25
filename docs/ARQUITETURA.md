@@ -183,6 +183,29 @@ O token de renovação gira a cada uso. Dois computadores com a mesma cópia que
   a varredura das pastas sem dono não apaga nenhuma, e a guarda do login para a volta. A conta que chega do cofre pela primeira
   vez e renova sem a pasta se ler fica com o login vivo na pasta nova: a tentativa seguinte começa por ela, e `arrumarPastas` a
   adota quando ela responder. Pasta repetida com um login mais novo que o da conta em uso sai com uma cópia dele em `copias/`.
+- O fim de um login (`Logins.finalizar`) também se lê com `lerPasta` (0.33.3). Sem resposta, ou sem a API dizer de quem é o
+  login, a pasta fica, e o ciclo repete a conferência a cada minuto (`conferirDeNovo`). O pedido fica anotado na pasta desde o
+  começo do login (`.login-a-conferir`: a conta e o e-mail pedidos, se é login próprio e se foi cancelado, nunca o login): o
+  agente que parou no meio o retoma ao religar, e o que ainda esperava a pessoa no navegador tem o resto dos 15 min dele. Do
+  começo do login até `finalizar` acabar, só ele mexe na pasta. `arrumarPastas` não toca na que tem a anotação, mesmo que ela
+  não se leia: a varredura não sabe que conta foi pedida, e poria a errada no rodízio, ou um login próprio no cofre comum.
+- O login à espera só sai de seis jeitos: entrou; o cofre respondeu e não há login; é de outra conta; a conta ganhou aqui um
+  emitido depois; a pessoa cancelou, ou o dono removeu a conta no painel; era próprio, e a conta entrou em uso aqui pelo login
+  comum. O resto espera. Se a pasta não sair do disco (no Windows, um arquivo aberto), o descarte fica anotado e se repete a
+  cada minuto. A remoção de uma conta que não está neste computador se casa pelo `conta_id` que o painel manda no Entrar de
+  novo. O limite: o Conectar só tem o e-mail digitado; se a conta já existe na nuvem, não está aqui e é removida durante a
+  espera, esse login a conecta como conta nova. A conta só passa à pasta nova depois de uma segunda leitura estrita, feita na trava (`impedimento`): a pasta
+  antiga sai em seguida, e o login novo tem de estar guardado. O acesso que venceu na espera se renova antes
+  (`renovarNaEspera`), porque sem essa prova um login morto tomaria o lugar do bom; se não renovar em 3 horas, sai um aviso, e
+  nada é apagado. O login que esperou, numa conta que já está neste computador, só vai à nuvem com a posse curta dela, que o
+  compara com o do cofre: fica o que vence depois. Uma versão de antes ignora a anotação, e a varredura dela adota a pasta como
+  adotava.
+- No macOS, a pasta de uma conta se lê como o Claude Code a lê (0.33.3): o chaveiro e, se ele responde que não há nada, o
+  `.credentials.json` da pasta. Com o chaveiro trancado, o login termina com "Login successful" e vai para esse arquivo (medido
+  no 2.1.358); na renovação seguinte, o Claude Code o passa ao chaveiro e apaga o arquivo. `ChaveiroMac.gravar` (que confere no
+  chaveiro) e `apagar` também tiram o arquivo, e quem entra na conta já o passa ao chaveiro (`recolher`). A entrada principal fica de fora: um arquivo antigo em `~/.claude` não é do Reveza.
+- Arquivo de login cortado não é silêncio (0.33.3): na saída e na faxina da partida, `lerCopia` o trata como falta de login, e
+  a conta é solta com o cofre como está.
 - A renovação confere a posse também antes da segunda tentativa (0.33.1): o computador pode ter dormido na primeira. No
   prazo, ela derruba a árvore inteira do programa que ainda roda, e não só ele: o filho seguiria usando aquele login.
 - Os pedidos do agente fora da nuvem (perfil, uso, versões, pacote, ponte) voltam no prazo mesmo que não obedeçam ao corte
