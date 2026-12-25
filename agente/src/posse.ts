@@ -319,14 +319,12 @@ export class PosseCofre {
     return voltaram;
   }
 
-  /** A cópia do login que esta conta tem aqui; undefined quando a leitura falhou (chaveiro sem resposta). */
-  private async lerCopia(id: string): Promise<Blob | null | undefined> {
-    const entrada = this.trocador.entradaDe(id);
-    try {
-      return this.cred.lerEstrito ? await this.cred.lerEstrito(entrada) : await this.cred.ler(entrada);
-    } catch {
-      return undefined;
-    }
+  /**
+   * A cópia do login que esta conta tem aqui; undefined quando a leitura falhou (chaveiro sem resposta). Um arquivo cortado não
+   * é silêncio: não há login nele, e esperar por ele segurava a conta aqui sem fim (0.33.3).
+   */
+  private lerCopia(id: string): Promise<Blob | null | undefined> {
+    return lerPasta(this.cred, this.trocador.entradaDe(id)).catch(() => undefined);
   }
 
   porContaId(contaId: string): string | null {

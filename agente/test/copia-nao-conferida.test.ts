@@ -414,11 +414,24 @@ describe("a conta do agy que a nuvem mandou", () => {
     assert.ok(m.log.linhas.some((l) => /a troca do agy para .* não firmou: o login guardado neste computador não se conferiu/.test(l)));
     await voltas(3);
     assert.equal(chamadas("pegarPosse", y.contaId), 1, "não tenta a cada busca");
+    // 0.33.3: tenta a cada minuto, e o registro diz uma vez por episódio
+    const linhas = () => m.log.linhas.filter((l) => /a troca do agy para .* não firmou/.test(l)).length;
+    await voltas(3, 61);
+    assert.ok(chamadas("pegarPosse", y.contaId) >= 3, "tentou de novo");
+    assert.equal(linhas(), 1);
     fs.rmdirSync(arquivo);
     await cred.gravar(pasta(y.id), blobAgy("Y1"));
-    await voltas(2);
+    await voltas(2, 61);
     assert.equal(e().ativaAgy, y.id);
     assert.equal(oauthDe(await cred.ler(PRINCIPAL), "agy").accessToken, "Y1");
+    banco.atribuirAgy("pc-1", x.contaId, "volta");
+    await voltas(2, 61);
+    assert.equal(e().ativaAgy, x.id);
+    fs.rmSync(arquivo);
+    fs.mkdirSync(arquivo);
+    banco.atribuirAgy("pc-1", y.contaId, "a outra tem mais folga");
+    await voltas(3, 61);
+    assert.equal(linhas(), 2, "respondeu e parou de novo: outro episódio");
   });
 });
 
