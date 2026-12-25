@@ -9,6 +9,7 @@
 import { cifrar, decifrar } from "./cofre/cifra.js";
 import { compararVersao } from "./doctor.js";
 import { idiomaAtual, t as traduzir } from "./i18n.js";
+import { comPrazo } from "./util/prazo.js";
 
 export type NomeToken = "supabase" | "vercel";
 export interface Tokens {
@@ -77,7 +78,7 @@ export async function conferirTokens(
 ): Promise<{ ok: true } | { ok: false; erro: string }> {
   const pedir = async (url: string, token: string) => {
     try {
-      const r = await f(url, { headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(20_000) });
+      const r = await comPrazo(20_000, (corte) => f(url, { headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: corte }));
       return r.status;
     } catch {
       return 0;

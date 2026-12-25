@@ -14,6 +14,7 @@ import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
+import { comPrazo } from "./util/prazo.js";
 
 /** A chave local da ponte: criada uma vez (64 hex, arquivo 600) e lida pelo mod e pela linha de comando. */
 export function chaveDaPonte(arquivo: string, criar = true): string | null {
@@ -256,18 +257,20 @@ export async function pedirPonte(
 ): Promise<Resposta | null> {
   try {
     const cab = cabecalhosDaPonte(chave, metodo, caminho.split("?")[0] ?? "");
-    const r = await fetch(`http://127.0.0.1:${porta}${caminho}`, {
-      method: metodo,
-      headers: { "Content-Type": "application/json", "X-Reveza": "1", ...cab },
-      body: corpo === undefined ? undefined : JSON.stringify(corpo),
-      signal: AbortSignal.timeout(esperaMs),
+    return await comPrazo(esperaMs, async (corte) => {
+      const r = await fetch(`http://127.0.0.1:${porta}${caminho}`, {
+        method: metodo,
+        headers: { "Content-Type": "application/json", "X-Reveza": "1", ...cab },
+        body: corpo === undefined ? undefined : JSON.stringify(corpo),
+        signal: corte,
+      });
+      // resposta de sucesso só vale com a prova do agente (outro programa na porta não sabe a chave)
+      if (chave && r.ok) {
+        const certa = provaDoServidor(chave, cab["X-Reveza-Nonce"]!);
+        if (!chaveConfere(r.headers.get("x-reveza-servidor"), certa)) return null;
+      }
+      return { status: r.status, corpo: await r.json() };
     });
-    // resposta de sucesso só vale com a prova do agente (outro programa na porta não sabe a chave)
-    if (chave && r.ok) {
-      const certa = provaDoServidor(chave, cab["X-Reveza-Nonce"]!);
-      if (!chaveConfere(r.headers.get("x-reveza-servidor"), certa)) return null;
-    }
-    return { status: r.status, corpo: await r.json() };
   } catch {
     return null;
   }

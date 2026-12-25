@@ -22,6 +22,7 @@ import type { Sistema } from "./config.js";
 import { compararVersao } from "./doctor.js";
 import { aspasWindows, conhost, usuarioWindows, xmlTexto } from "./servico.js";
 import type { Executor } from "./util/executor.js";
+import { comPrazo } from "./util/prazo.js";
 
 export const REPOSITORIO = "dantaspaulo/reveza";
 export const URL_VERSOES = `https://api.github.com/repos/${REPOSITORIO}/releases?per_page=30`;
@@ -153,15 +154,20 @@ export class GithubOficial implements FonteVersoes {
   }
 
   async publicadas(): Promise<string[]> {
-    const r = await this.f(URL_VERSOES, { headers: this.cabecalhos(), redirect: "error", signal: AbortSignal.timeout(20_000) });
-    if (!r.ok) throw new Error(`o GitHub respondeu ${r.status} à lista de versões`);
-    return versoesPublicadas(await r.json());
+    return comPrazo(20_000, async (corte) => {
+      const r = await this.f(URL_VERSOES, { headers: this.cabecalhos(), redirect: "error", signal: corte });
+      if (!r.ok) throw new Error(`o GitHub respondeu ${r.status} à lista de versões`);
+      return versoesPublicadas(await r.json());
+    });
   }
 
   async baixar(versao: string, arquivo: string): Promise<void> {
     let url = urlDoPacote(versao);
     for (let i = 0; i < 5; i++) {
-      const r = await this.f(url, { headers: this.cabecalhos(), redirect: "manual", signal: AbortSignal.timeout(120_000) });
+      const { r, pacote } = await comPrazo(120_000, async (corte) => {
+        const r = await this.f(url, { headers: this.cabecalhos(), redirect: "manual", signal: corte });
+        return { r, pacote: r.ok ? await lerComLimite(r, PACOTE_MAXIMO) : null };
+      });
       if (r.status >= 300 && r.status < 400) {
         const proximo = new URL(r.headers.get("location") ?? "", url);
         if (proximo.protocol !== "https:" || !HOSTS_DO_PACOTE.has(proximo.hostname)) throw new Error("o download do pacote foi mandado para fora do GitHub");
@@ -170,8 +176,8 @@ export class GithubOficial implements FonteVersoes {
         url = proximo.toString();
         continue;
       }
-      if (!r.ok) throw new Error(`o GitHub respondeu ${r.status} ao pacote da ${versao}`);
-      fs.writeFileSync(arquivo, await lerComLimite(r, PACOTE_MAXIMO), { mode: 0o600 });
+      if (!pacote) throw new Error(`o GitHub respondeu ${r.status} ao pacote da ${versao}`);
+      fs.writeFileSync(arquivo, pacote, { mode: 0o600 });
       return;
     }
     throw new Error("redirecionamentos demais no download do pacote");

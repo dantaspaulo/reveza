@@ -85,7 +85,8 @@ export class AgyCli implements Cli {
       tentativa === 0
         ? [this.bin, "-p", "/usage", "--output-format", "json"]
         : [this.bin, "-p", "--output-format", "json", "Responda apenas: ok"];
-    return this.exec.rodar(argv, { cwd: pasta, env: ambienteAgy(pasta), timeoutMs: RENOVAR_PASSO_S * 1000 });
+    // `arvore`: o prazo vencido não deixa para trás um programa que ainda renovaria este login
+    return this.exec.rodar(argv, { cwd: pasta, env: ambienteAgy(pasta), timeoutMs: RENOVAR_PASSO_S * 1000, arvore: true });
   }
 
   /**

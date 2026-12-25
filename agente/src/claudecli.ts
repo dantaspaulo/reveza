@@ -101,7 +101,8 @@ export class ClaudeCli implements Cli {
       tentativa === 0
         ? [this.bin, "auth", "status", "--json"]
         : [this.bin, "-p", "--model", "haiku", "--max-turns", "1", "--strict-mcp-config", "--output-format", "json", "Responda apenas: ok"];
-    return this.exec.rodar(argv, { cwd: pasta, env: envDaPasta(pasta), timeoutMs: RENOVAR_PASSO_S * 1000 });
+    // `arvore`: o prazo vencido não deixa para trás um programa que ainda renovaria este login
+    return this.exec.rodar(argv, { cwd: pasta, env: envDaPasta(pasta), timeoutMs: RENOVAR_PASSO_S * 1000, arvore: true });
   }
 
   /**

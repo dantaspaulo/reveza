@@ -1,6 +1,7 @@
 // Os dois endereços de conta que o agente lê com o token de acesso: perfil (de quem é o login) e uso (as janelas).
 // São os mesmos que o assistente lê no /usage. Nenhum deles gira o token: ler não queima login.
 
+import { comPrazo } from "./util/prazo.js";
 import { isoParaEpoch } from "./util/tempo.js";
 
 /** As janelas da conta toda: são elas que decidem a troca. */
@@ -57,21 +58,24 @@ export class ApiAnthropic implements ApiContas {
     private versaoCli = "2.1.293",
     private base = "https://api.anthropic.com",
     private f: typeof fetch = fetch,
+    private prazoMs = 20_000,
   ) {}
 
   private async get(caminho: string, token: string): Promise<{ status: number; j: unknown }> {
     try {
-      const r = await this.f(this.base + caminho, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "anthropic-beta": BETA,
-          "User-Agent": `claude-code/${this.versaoCli}`,
-          "Content-Type": "application/json",
-        },
-        signal: AbortSignal.timeout(20_000),
+      return await comPrazo(this.prazoMs, async (corte) => {
+        const r = await this.f(this.base + caminho, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "anthropic-beta": BETA,
+            "User-Agent": `claude-code/${this.versaoCli}`,
+            "Content-Type": "application/json",
+          },
+          signal: corte,
+        });
+        if (r.status !== 200) return { status: r.status, j: null };
+        return { status: 200, j: (await r.json()) as unknown };
       });
-      if (r.status !== 200) return { status: r.status, j: null };
-      return { status: 200, j: await r.json() };
     } catch {
       return { status: 0, j: null };
     }

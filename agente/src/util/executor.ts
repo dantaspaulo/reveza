@@ -3,6 +3,12 @@
 
 import { execFileSync, spawn } from "node:child_process";
 
+/**
+ * Vencido o prazo, o programa tem isto para fechar a saída dele. Quem abriu outro programa e saiu (ou foi morto) deixa a
+ * saída aberta com ele, e o fim nunca chegava: o prazo de 1 s virava o tempo que o neto quisesse (medido em 24/12/2026).
+ */
+const FECHAR_SAIDA_MS = 5_000;
+
 export interface Resultado {
   codigo: number;
   saida: string;
@@ -120,18 +126,31 @@ export const executorReal: Executor = {
       } catch (e) {
         return resolve({ codigo: 127, saida: "", erro: String(e) });
       }
+      let saiu: number | null = null;
+      let fechar: NodeJS.Timeout | undefined;
       const limite = setTimeout(() => {
-        if (op.arvore && filho.pid) matarArvore(filho.pid);
-        else filho.kill("SIGKILL");
+        // o que já saiu não se mata pelo número: ele pode ser de outro programa agora
+        const roda = filho.exitCode === null && filho.signalCode === null;
+        if (roda && op.arvore && filho.pid) matarArvore(filho.pid);
+        else if (roda) filho.kill("SIGKILL");
+        // o neto não é do agente: segue com a saída aberta, e o agente segue sem ele
+        fechar = setTimeout(() => {
+          for (const s of [filho.stdout, filho.stderr]) (s.removeAllListeners("data").resume() as { unref?: () => void }).unref?.();
+          filho.unref();
+          resolve({ codigo: saiu ?? 1, saida, erro });
+        }, FECHAR_SAIDA_MS);
       }, op.timeoutMs ?? 20_000);
+      filho.on("exit", (codigo) => (saiu = codigo));
       filho.stdout.on("data", (d: Buffer) => (saida += d.toString("utf8")));
       filho.stderr.on("data", (d: Buffer) => (erro += d.toString("utf8")));
       filho.on("error", (e) => {
         clearTimeout(limite);
+        clearTimeout(fechar);
         resolve({ codigo: 127, saida, erro: erro + String(e) });
       });
       filho.on("close", (codigo) => {
         clearTimeout(limite);
+        clearTimeout(fechar);
         resolve({ codigo: codigo ?? 1, saida, erro });
       });
       filho.stdin.on("error", () => undefined);

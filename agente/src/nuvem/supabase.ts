@@ -4,6 +4,7 @@
 import { randomBytes } from "node:crypto";
 import type { Guarda } from "../cofre/guarda.js";
 import { SEGREDO_COMPUTADOR } from "../cofre/guarda.js";
+import { comPrazo } from "../util/prazo.js";
 import type { Rpc } from "./rpc.js";
 import { ErroNuvem } from "./tipos.js";
 
@@ -98,10 +99,7 @@ export async function rpcSupabase(id: IdentidadeComputador, manterSessao = true,
     },
     async horaDoServidor() {
       try {
-        const r = await fetch(`${id.url}/auth/v1/health`, {
-          headers: { apikey: id.chavePublica },
-          signal: AbortSignal.timeout(10_000),
-        });
+        const r = await comPrazo(10_000, (corte) => fetch(`${id.url}/auth/v1/health`, { headers: { apikey: id.chavePublica }, signal: corte }));
         const data = r.headers.get("date");
         return data ? Math.floor(Date.parse(data) / 1000) : null;
       } catch {
