@@ -9,6 +9,8 @@
 // trava `pg_advisory_xact_lock` e o registro conferido de novo lá dentro: duas rodadas juntas não aplicam a mesma duas
 // vezes, e uma que falha não deixa nada pela metade.
 
+import { comPrazo } from "../_comum/comum.ts";
+
 export const REPOSITORIO = "dantaspaulo/reveza";
 export const URL_VERSOES = `https://api.github.com/repos/${REPOSITORIO}/releases?per_page=30`;
 /** A página que o GitHub redireciona para a versão publicada mais nova (sem a API, que limita 60 pedidos por hora). */
@@ -74,22 +76,21 @@ const CABECALHOS = { "User-Agent": "reveza-nuvem", Accept: "application/vnd.gith
 export async function versaoMaisNova(f: typeof fetch): Promise<string> {
   let motivo = "";
   try {
-    const r = await f(URL_VERSOES, { headers: CABECALHOS, redirect: "error", signal: AbortSignal.timeout(20_000) });
-    if (r.ok) {
-      const v = versoesPublicadas(await r.json())[0];
-      if (v) return v;
-      motivo = "a lista de versões veio vazia";
-    } else motivo = `a API do GitHub respondeu ${r.status}`;
+    const { status, versoes } = await comPrazo(20_000, async (signal) => {
+      const r = await f(URL_VERSOES, { headers: CABECALHOS, redirect: "error", signal });
+      return { status: r.status, versoes: r.ok ? versoesPublicadas(await r.json()) : null };
+    });
+    if (versoes?.[0]) return versoes[0];
+    motivo = versoes ? "a lista de versões veio vazia" : `a API do GitHub respondeu ${status}`;
   } catch (e) {
     motivo = `a API do GitHub não respondeu (${(e as Error).message})`;
   }
-  const r = await f(URL_MAIS_NOVA, { headers: { "User-Agent": "reveza-nuvem" }, redirect: "manual", signal: AbortSignal.timeout(20_000) });
+  const r = await comPrazo(20_000, (signal) => f(URL_MAIS_NOVA, { headers: { "User-Agent": "reveza-nuvem" }, redirect: "manual", signal }));
   const v = r.status >= 300 && r.status < 400 ? versaoDoRedirecionamento(r.headers.get("location")) : null;
   if (!v) throw new Error(`não consegui ler a versão publicada (${motivo}; a página da mais nova respondeu ${r.status})`);
   return v;
 }
 
-/** O pacote da tag, pelo endereço montado aqui; o redirecionamento só segue para o GitHub. */
 /** O corpo inteiro, parando no limite (o codeload manda sem content-length: o limite vale enquanto chega). */
 export async function lerComLimite(r: Response, maximo: number): Promise<Uint8Array> {
   if (!r.body) return new Uint8Array(0);
@@ -115,22 +116,28 @@ export async function lerComLimite(r: Response, maximo: number): Promise<Uint8Ar
   return dados;
 }
 
+/** O pacote da tag, pelo endereço montado aqui; o redirecionamento só segue para o GitHub. */
 export async function baixarPacote(f: typeof fetch, versao: string): Promise<Uint8Array> {
   let url = urlDoPacote(versao);
-  for (let i = 0; i < 5; i++) {
-    const r = await f(url, { headers: { "User-Agent": "reveza-nuvem" }, redirect: "manual", signal: AbortSignal.timeout(60_000) });
+  /** O pacote, ou o endereço para onde o GitHub mandou. */
+  const pedir = async (signal: AbortSignal): Promise<Uint8Array | string> => {
+    const r = await f(url, { headers: { "User-Agent": "reveza-nuvem" }, redirect: "manual", signal });
     if (r.status >= 300 && r.status < 400) {
       const proximo = new URL(r.headers.get("location") ?? "", url);
       if (proximo.protocol !== "https:" || !HOSTS_DO_PACOTE.has(proximo.hostname)) throw new Error("o download do pacote foi mandado para fora do GitHub");
       // e só dentro do repositório oficial (um repositório renomeado ou transferido não leva o download para outro)
       if (!proximo.pathname.toLowerCase().startsWith(`/${REPOSITORIO.toLowerCase()}/`)) throw new Error("o download do pacote foi mandado para fora do repositório oficial");
-      url = proximo.toString();
-      continue;
+      return proximo.toString();
     }
     if (!r.ok) throw new Error(`o GitHub respondeu ${r.status} ao pacote da ${versao}`);
     const tamanho = Number(r.headers.get("content-length") ?? "0");
     if (tamanho > PACOTE_MAXIMO) throw new Error("o pacote é grande demais");
     return await lerComLimite(r, PACOTE_MAXIMO);
+  };
+  for (let i = 0; i < 5; i++) {
+    const veio = await comPrazo(60_000, pedir);
+    if (typeof veio !== "string") return veio;
+    url = veio;
   }
   throw new Error("redirecionamentos demais no download do pacote");
 }

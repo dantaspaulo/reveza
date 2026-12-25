@@ -348,6 +348,82 @@ test("CORS: toda função que o painel chama passa pelo comCors", async () => {
   }
 });
 
+/** Anda o relógio de mentira até a promessa terminar (o que vem antes do pedido, como a assinatura, não usa relógio). */
+async function comRelogio(t, passoMs, promessa) {
+  let fim = null;
+  promessa.then((v) => (fim = { v }), (erro) => (fim = { erro }));
+  for (let i = 0; i < 200 && !fim; i++) {
+    await new Promise((r) => setImmediate(r));
+    if (i % 20 === 19) t.mock.timers.tick(passoMs);
+  }
+  assert.ok(fim, "terminou no prazo");
+  if (fim.erro) throw fim.erro;
+  return fim.v;
+}
+
+test("0.33.2: o prazo vale mesmo se quem é esperado não obedece ao corte, e a conexão fecha na volta", async (t) => {
+  const { comPrazo } = await import("../_comum/comum.ts");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let corte;
+  const nunca = (s) => ((corte = s), new Promise(() => undefined));
+  await assert.rejects(comRelogio(t, 5000, comPrazo(5000, nunca)), /sem resposta em 5 s/);
+  assert.equal(corte.aborted, true, "e o pedido é avisado");
+  assert.equal(await comPrazo(5000, async (s) => ((corte = s), "resposta")), "resposta");
+  assert.equal(corte.aborted, true, "o corpo que ninguém leu não fica aberto");
+  await assert.rejects(comPrazo(5000, async () => { throw new Error("recusado"); }), /recusado/);
+});
+
+test("0.33.2, alertas: o destino que não responde nem obedece ao corte não segura os outros", async (t) => {
+  const vapid = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const env = new Map([
+    ["VAPID_PUBLICA", Buffer.from(vapid.publicKey.export({ format: "jwk" }).x, "base64url").toString("base64url")],
+    ["VAPID_PRIVADA", JSON.stringify(vapid.privateKey.export({ format: "jwk" }))],
+  ]);
+  globalThis.Deno = { env: { get: (k) => env.get(k) } };
+  t.after(() => delete globalThis.Deno);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const canal = (id, canal, destino) => ({ id, canal, destino, tem_segredo: true, eventos: ["troca"] });
+  const { amb } = supabaseFalso([
+    ["rpc/alertas_pendentes", {
+      eventos: [{ id: 1, tipo: "troca", texto: "um", dados: {} }],
+      canais: [canal("c1", "telegram", { chat_id: "1" }), canal("c2", "email", { de: "a@exemplo.com", para: "b@exemplo.com" }),
+        canal("c3", "webhook", { url: "https://mudo.exemplo.com/x" }), canal("c4", "push", {}), canal("c5", "webhook", { url: "https://bom.exemplo.com/x" })],
+      webhooks: [{ id: "w1", url: "https://mudo.exemplo.com/w", eventos: ["*"] }, { id: "w2", url: "https://bom.exemplo.com/w", eventos: ["*"] }],
+    }],
+    ["servico_segredo_webhook", "s"],
+    ["servico_segredo_alerta", "s"],
+    ["/rest/v1/push_inscricoes?select", [{ id: "i1", endpoint: "https://mudo.exemplo.com/aparelho" }]],
+  ]);
+  const mudos = [], recebidos = [];
+  const f = async (url, init = {}) => {
+    if (/bom\.exemplo\.com/.test(url)) return recebidos.push(url), new Response("ok");
+    if (/mudo\.exemplo\.com|api\.telegram\.org|api\.resend\.com/.test(url)) return mudos.push(url), new Promise(() => undefined);
+    return amb.fetch(url, init);
+  };
+  const r = await comRelogio(t, alertas.ESPERA_ENVIO_MS, alertas.enviarPendentes({ ...amb, fetch: f }, f));
+  assert.equal(mudos.length, 5, "os cinco jeitos de mandar passaram por um destino mudo");
+  assert.deepEqual(recebidos, ["https://bom.exemplo.com/x", "https://bom.exemplo.com/w"]);
+  assert.equal(r.envios, 2);
+});
+
+test("0.33.2, alertas: o teste de um webhook que não responde diz que não deu, em vez de esperar sem fim", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const token = jwt({ sub: "u", aal: "aal2" });
+  const { amb } = supabaseFalso([
+    ["/auth/v1/user", { id: "u", email: "dono@exemplo.com" }],
+    ["servico_papel", "admin"],
+    ["servico_webhook", { id: "w1", url: "https://mudo.exemplo.com/w", eventos: ["*"], ativo: true, tem_segredo: true }],
+    ["servico_segredo_webhook", "s"],
+  ]);
+  let pediu = 0;
+  const f = (url, init) => (/mudo\.exemplo/.test(url) ? (pediu++, new Promise(() => undefined)) : amb.fetch(url, init));
+  const pedido = req("https://x", { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ acao: "testar_webhook", webhook_id: "w1" }) });
+  const r = await comRelogio(t, alertas.ESPERA_ENVIO_MS, alertas.tratar(pedido, { ...amb, fetch: f }, "c".repeat(64)));
+  assert.equal(pediu, 1);
+  assert.equal(r.status, 502);
+  assert.deepEqual(await r.json(), { ok: false, status: null });
+});
+
 test("alertas: um destino que cai não derruba os outros nem o resto do lote", async () => {
   const recebidos = [];
   const { amb } = supabaseFalso([

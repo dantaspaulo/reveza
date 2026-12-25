@@ -2,7 +2,7 @@
 // segredo do cron. O administrador chama {acao: "testar", alerta_id} para mandar uma mensagem de teste.
 // Canais: telegram, e-mail (Resend), webhook (assinado) e notificação no celular (Web Push com VAPID e o texto cifrado
 // para cada aparelho, RFC 8291). O ntfy saiu em 12/10/2026 (migração 0017).
-import { ambiente, bearer, comCors, duasEtapasOk, hex, iguais, resposta, rpc, urlExterna, usuario, type Ambiente } from "../_comum/comum.ts";
+import { ambiente, bearer, comCors, comPrazo, duasEtapasOk, hex, iguais, resposta, rpc, urlExterna, usuario, type Ambiente } from "../_comum/comum.ts";
 import { idiomaDe, textoDoEvento, textos } from "../_comum/i18n.ts";
 
 export interface Evento { id: number; tipo: string; texto: string; dados: Record<string, any> }
@@ -115,7 +115,8 @@ async function segredo(amb: Ambiente, c: Canal): Promise<string> {
 // Um destino que cai (DNS, conexão recusada, demora) não derruba os outros nem o resto do lote: o cursor dos alertas já
 // andou quando o lote sai do banco, então um erro solto aqui perdia todos os eventos seguintes (auditoria, 11/10/2026).
 export const ESPERA_ENVIO_MS = 10_000;
-const prazo = () => AbortSignal.timeout(ESPERA_ENVIO_MS);
+const enviar = (f: typeof fetch, url: string, opcoes: RequestInit): Promise<Response> =>
+  comPrazo(ESPERA_ENVIO_MS, (signal) => f(url, { ...opcoes, signal }));
 
 export async function tentar(envio: () => Promise<boolean>): Promise<boolean> {
   try {
@@ -129,21 +130,21 @@ export async function enviarCanal(amb: Ambiente, c: Canal, titulo: string, texto
   const s = await segredo(amb, c);
   let r: Response | null = null;
   if (c.canal === "telegram") {
-    r = await f(`https://api.telegram.org/bot${s}/sendMessage`, {
+    r = await enviar(f, `https://api.telegram.org/bot${s}/sendMessage`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: c.destino.chat_id, text: `${titulo}\n${texto}` }), signal: prazo(),
+      body: JSON.stringify({ chat_id: c.destino.chat_id, text: `${titulo}\n${texto}` }),
     });
   } else if (c.canal === "email") {
-    r = await f("https://api.resend.com/emails", {
+    r = await enviar(f, "https://api.resend.com/emails", {
       method: "POST", headers: { Authorization: `Bearer ${s}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: c.destino.de, to: [c.destino.para], subject: titulo, text: texto }), signal: prazo(),
+      body: JSON.stringify({ from: c.destino.de, to: [c.destino.para], subject: titulo, text: texto }),
     });
   } else if (c.canal === "webhook") {
     if (!urlExterna(String(c.destino.url ?? ""))) return false;
     const corpo = JSON.stringify({ titulo, texto, em: new Date().toISOString() });
-    r = await f(String(c.destino.url), {
+    r = await enviar(f, String(c.destino.url), {
       method: "POST", headers: { "Content-Type": "application/json", "X-Reveza-Assinatura": await assinatura(corpo, s) }, body: corpo,
-      redirect: "manual", signal: prazo(),
+      redirect: "manual",
     });
   } else if (c.canal === "push") {
     return (await enviarPush(amb, f, titulo, texto)) > 0;
@@ -179,7 +180,7 @@ export async function enviarPush(amb: Ambiente, f: typeof fetch = fetch, titulo 
         cab["Content-Encoding"] = "aes128gcm";
         cab["Content-Type"] = "application/octet-stream";
       }
-      const r = await f(i.endpoint, { method: "POST", headers: cab, body: corpo, redirect: "manual", signal: prazo() });
+      const r = await enviar(f, i.endpoint, { method: "POST", headers: cab, body: corpo, redirect: "manual" });
       if (r.status === 404 || r.status === 410) {
         await f(`${amb.url}/rest/v1/push_inscricoes?id=eq.${encodeURIComponent(i.id)}`, {
           method: "DELETE", headers: { apikey: amb.servico, Authorization: `Bearer ${amb.servico}` },
@@ -209,9 +210,9 @@ export async function enviarPendentes(amb: Ambiente, f: typeof fetch = fetch): P
       const enviado = await tentar(async () => {
         const s = String(await rpc(amb, "servico_segredo_webhook", { p_webhook: w.id }) ?? "");
         const corpo = JSON.stringify({ evento: chave, tipo: e.tipo, texto, dados: e.dados, id: e.id });
-        const r = await f(w.url, {
+        const r = await enviar(f, w.url, {
           method: "POST", headers: { "Content-Type": "application/json", "X-Reveza-Assinatura": await assinatura(corpo, s) }, body: corpo,
-          redirect: "manual", signal: prazo(),
+          redirect: "manual",
         });
         return r.ok;
       });
@@ -294,7 +295,7 @@ export async function tratar(req: Request, amb: Ambiente, segredoCron: string): 
     if (!urlExterna(w.url)) return resposta({ ok: false, erro: "o endereço precisa ser https e público" }, 400);
     const s = String(await rpc(amb, "servico_segredo_webhook", { p_webhook: w.id }) ?? "");
     const texto = JSON.stringify({ evento: "teste", tipo: "teste", texto: textos(await idiomaDaInstalacao(amb)).testeWebhook, dados: {}, id: 0 });
-    const r = await (amb.fetch ?? fetch)(w.url, {
+    const r = await enviar(amb.fetch ?? fetch, w.url, {
       method: "POST", headers: { "Content-Type": "application/json", "X-Reveza-Assinatura": await assinatura(texto, s) }, body: texto,
       redirect: "manual",
     }).catch(() => null);

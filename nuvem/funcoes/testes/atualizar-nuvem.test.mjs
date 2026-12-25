@@ -2,7 +2,7 @@
 // .tar.gz feito aqui, com os arquivos de verdade do repositório), o plano das migrações (o mesmo do instalador) e a
 // atualização inteira contra um Postgres de verdade (PGlite), com as migrações rodando como um papel que NÃO é
 // superusuário, como a conexão que o Supabase dá às funções.
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -134,6 +134,32 @@ test("a versão mais nova: pela API; com a API recusando (limite por endereço),
   await assert.rejects(L.versaoMaisNova(github({ versoes: [], apiStatus: 403, latest: "https://exemplo.com/releases/tag/v9.9.9" }).f), /não consegui ler a versão publicada/);
 });
 
+test("0.33.2: o GitHub que não responde, ou para no meio, não segura a função: cada espera tem o seu prazo", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const nunca = () => new Promise(() => undefined);
+  /** Anda o relógio de mentira até a promessa terminar. */
+  const andar = async (promessa) => {
+    let fim = null;
+    promessa.then((v) => (fim = { v }), (erro) => (fim = { erro }));
+    for (let i = 0; i < 60 && !fim; i++) {
+      await new Promise((r) => setImmediate(r));
+      if (i % 10 === 9) t.mock.timers.tick(20_000);
+    }
+    assert.ok(fim, "terminou no prazo");
+    if (fim.erro) throw fim.erro;
+    return fim.v;
+  };
+  const pagina = new Response(null, { status: 302, headers: { location: `https://github.com/${L.REPOSITORIO}/releases/tag/v0.3.2` } });
+  // a API muda, ou que começa a lista e para: vale a página da mais nova
+  for (const api of [nunca, async () => ({ ok: true, status: 200, json: nunca })]) {
+    assert.equal(await andar(L.versaoMaisNova((url) => (url === L.URL_VERSOES ? api() : Promise.resolve(pagina)))), "0.3.2");
+  }
+  await assert.rejects(andar(L.versaoMaisNova(nunca)), /sem resposta em 20 s/);
+  await assert.rejects(andar(L.baixarPacote(nunca, "0.3.0")), /sem resposta em 60 s/);
+  const pelaMetade = async () => new Response(new ReadableStream({ start: (c) => c.enqueue(new Uint8Array(10)) }), { status: 200 });
+  await assert.rejects(andar(L.baixarPacote(pelaMetade, "0.3.0")), /sem resposta em 60 s/);
+});
+
 test("o pacote: segue só para o GitHub, tem tamanho máximo; o .tar recusa link e caminho para fora", async () => {
   const fora = async () => new Response(null, { status: 302, headers: { location: "https://exemplo.com/pacote.tar.gz" } });
   await assert.rejects(L.baixarPacote(fora, "0.3.0"), /para fora do GitHub/);
@@ -254,8 +280,15 @@ const DONO = "reveza_dono";
  * superusuário, só tem o que o papel postgres do Supabase tem (criar no public, referenciar auth.users, as funções do
  * Auth, do Vault e do pg_cron).
  */
+// fecha no fim de cada teste, como em nuvem/testes/apoio.mjs
+const abertos = [];
+afterEach(async () => {
+  for (const db of abertos.splice(0)) await db.close();
+});
+
 async function postgresComDono() {
   const db = new PGlite();
+  abertos.push(db);
   await db.exec(readFileSync(path.join(RAIZ, "nuvem", "testes", "supabase-falso.sql"), "utf8"));
   await db.exec(`
     create schema if not exists cron;

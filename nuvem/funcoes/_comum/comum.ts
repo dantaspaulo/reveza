@@ -40,6 +40,29 @@ export function comCors(tratar: (req: Request) => Promise<Response>, site: strin
   };
 }
 
+/**
+ * O resultado de `pedir`, ou erro em `prazoMs`, como o `comPrazo` do agente (util/prazo.ts). O relógio é um `setTimeout`
+ * nosso: o `AbortSignal.timeout` só corta quem o escuta, e um pedido que não obedecesse ao corte segurava a função inteira
+ * (0.33.2). O corpo da resposta se lê dentro de `pedir`: o prazo vale até o fim dela, e na volta a conexão fecha.
+ */
+export async function comPrazo<T>(prazoMs: number, pedir: (corte: AbortSignal) => Promise<T>): Promise<T> {
+  const corte = new AbortController();
+  let relogio: ReturnType<typeof setTimeout> | undefined;
+  const vencido = new Promise<never>((_, falha) => {
+    relogio = setTimeout(() => {
+      const erro = new Error(`sem resposta em ${Math.round(prazoMs / 1000)} s`);
+      falha(erro);
+      corte.abort(erro);
+    }, prazoMs);
+  });
+  try {
+    return await Promise.race([pedir(corte.signal), vencido]);
+  } finally {
+    clearTimeout(relogio);
+    corte.abort();
+  }
+}
+
 export function hex(bytes: ArrayBuffer | Uint8Array): string {
   return Array.from(new Uint8Array(bytes)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
