@@ -99,7 +99,7 @@ async function preparar({ quais = [A, B], uso = 20 }: { quais?: string[]; uso?: 
     rodar: async (argv): Promise<Resultado> => {
       if (argv[0] === "pgrep") return sessaoAberta ? { codigo: 0, saida: "4242\n", erro: "" } : { codigo: 1, saida: "", erro: "" };
       if (argv[0] === "tasklist") return { codigo: 0, saida: sessaoAberta ? `"${argv[2]!.split(" ").pop()}","4242","Console","1","9 K"\r\n` : "INFO: No tasks are running which match the specified criteria.\r\n", erro: "" };
-      const extra = noUso?.() ?? {};
+      const extra = (await noUso?.()) ?? {};
       const buckets = [{ id: "gemini-5h", remaining_fraction: 1 - uso / 100 }, { id: "gemini-weekly", remaining_fraction: 0.9 }];
       return { codigo: 0, saida: JSON.stringify({ groups: [{ name: "gemini", buckets }], ...(extra as object) }), erro: "" };
     },
@@ -374,6 +374,8 @@ describe("a pessoa entrou à mão no agy", () => {
       assert.equal(contaDe(email), undefined);
       assert.equal(banco.chamadas.filter((c) => c.fn === "registrarConta" && c.args[0] === email).length, 0);
       assert.deepEqual({ a: naConta(A), copias: copias() }, { a: "A1", copias: ["Z1"] });
+      const dir = path.join(m.c.base, "copias");
+      assert.match(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]!), "utf8"), /"id_token_email":"[^"]*z@conta\.exemplo/, "a cópia diz de quem é");
       assert.equal(eventos(/lista de contas deste computador/).length, 1);
     });
 
@@ -701,6 +703,18 @@ describe("um agy que diz o e-mail no /usage", () => {
     assert.equal(naConta(Z), "Z1");
     assert.equal(contasDe(Z).length, 1);
   });
+
+  test("a pessoa entrou numa conta daqui no meio da resposta: o login de antes não vai para a pasta dela", async () => {
+    await preparar();
+    let vezes = 0;
+    noUso = () => {
+      if (vezes++ === 0) gravou(login("B9", B, 2));
+      return { email: B };
+    };
+    gravou(login("X1", null, 9));
+    await minutos(8); // a nuvem manda a A de volta, e a B volta ao cofre
+    assert.deepEqual({ emUso: emUso(), a: naConta(A), b: naConta(B), cofreB: noCofre(B) }, { emUso: A, a: "A1", b: "B9", cofreB: "B9" });
+  });
 });
 
 describe("entrar de novo na conta em uso do agy", () => {
@@ -761,6 +775,16 @@ describe("entrar de novo na conta em uso do agy", () => {
     await minutos(1);
     assert.equal(tokenEm(ativo()), "A2");
     assert.equal(noCofre(A), "A2");
+  });
+
+  test("a pessoa estava à mão em outra conta, e o login esperou: ela segue nessa, e o novo fica na pasta e no cofre", async () => {
+    await preparar();
+    gravou(login("X1", null));
+    await minutos(1);
+    let vezes = 0;
+    await entrar(login("A2", A, 2), A, () => falhar("readFileSync", (p) => p === ativo() && ++vezes <= 1));
+    await minutos(2);
+    assert.deepEqual({ ativo: tokenEm(ativo()), a: naConta(A), copias: copias() }, { ativo: "X1", a: "A2", copias: [] });
   });
 
   test("a pessoa estava à mão em outra conta: o login feito agora vale, e o que estava lá fica numa cópia", async () => {
@@ -848,13 +872,16 @@ describe("entrar de novo na conta em uso do agy", () => {
 
 describe("a troca do agy com um login aberto pelo painel", () => {
   const abrir = () => m.agente.loginsAgy.iniciar(Z);
+  /** Tempo de sobra para o login pedido tirar o arquivo do lugar, se ninguém o segurar. */
+  const folga = () => new Promise((r) => setTimeout(r, 50));
 
   test("o ciclo espera a leitura de uso, e o login pedido no meio só mexe no arquivo depois dela", async () => {
     await preparar({ uso: 99 });
     let pedido: Promise<LoginAgy> | null = null;
     let arquivo: string | null = "não olhou";
-    noUso = () => {
+    noUso = async () => {
       pedido ??= abrir();
+      await folga();
       arquivo = tokenEm(ativo());
       return {};
     };
@@ -878,8 +905,9 @@ describe("a troca do agy com um login aberto pelo painel", () => {
     await preparar();
     let pedido: Promise<LoginAgy> | null = null;
     let arquivo: string | null = null;
-    noUso = () => {
+    noUso = async () => {
       pedido ??= abrir();
+      await folga();
       arquivo = tokenEm(ativo());
     };
     await m.agente.lerUsoConta(contaDe(A)!.id, true);
@@ -916,6 +944,37 @@ describe("a troca do agy com um login aberto pelo painel", () => {
     assert.match(String((r[1] as PromiseRejectedResult).reason), /já há um login do agy em andamento/);
     proc.fim(0);
     await (r[0] as PromiseFulfilledResult<LoginAgy>).value.concluido;
+    assert.equal(tokenEm(ativo()), "A1");
+  });
+
+  test("o rodízio que venceu nesse meio não perde a vez: sai quando o login termina", async () => {
+    await preparar();
+    banco.atribuirAgy("pc-1", null);
+    e().nuvem.atribuicaoContaAgy = null;
+    e().config.modo = "rodizio";
+    const venceu = (e().proximoRodizioAgyEm = m.relogio.agora() - 1);
+    const l = await abrir();
+    await m.agente.agirAgy();
+    assert.equal(e().proximoRodizioAgyEm, venceu);
+    m.agente.loginsAgy.cancelar(l.id);
+    await l.concluido;
+    await m.agente.agirAgy();
+    assert.equal(emUso(), B);
+  });
+
+  test("com ele aberto, o login guardado não entra no arquivo; e o ciclo não o põe onde a pessoa saiu da conta", async () => {
+    await preparar();
+    const valer = (quando: "agora" | "ciclo") => tr().geral.com(() => tr().valerDaPasta(contaDe(A)!.id, quando));
+    const l = await abrir();
+    await valer("agora");
+    assert.equal(tokenEm(ativo()), null);
+    m.agente.loginsAgy.cancelar(l.id);
+    await l.concluido;
+    assert.equal(tokenEm(ativo()), "A1");
+    fs.rmSync(ativo());
+    await valer("ciclo");
+    assert.equal(tokenEm(ativo()), null);
+    await valer("agora");
     assert.equal(tokenEm(ativo()), "A1");
   });
 
@@ -1035,15 +1094,16 @@ describe("conta do agy removida no painel", () => {
 });
 
 describe("os avisos do agy", () => {
-  test("entrar de novo numa conta parada que nunca teve leitura: ela deixa de pedir login", async () => {
-    await preparar();
-    Object.assign(contaDe(B)!, { precisaLogin: true, erro: "sem login guardado", janelas: [], lidoEm: null });
-    await entrar(login("B2", B, 2), B);
-    await minutos(1);
-    assert.equal(contaDe(B)!.precisaLogin, false);
-    assert.equal(contaDe(B)!.erro, null);
-    assert.equal(tokenEm(ativo()), "A1", "e a em uso é a mesma");
-  });
+  for (const renovacao of ["rB2", "rB1"])
+    test(`entrar de novo numa conta parada que nunca teve leitura (${renovacao === "rB1" ? "com o mesmo login" : "com um login novo"}): ela deixa de pedir login`, async () => {
+      await preparar();
+      Object.assign(contaDe(B)!, { precisaLogin: true, erro: "sem login guardado", janelas: [], lidoEm: null });
+      await entrar(login("B2", B, 2, renovacao), B);
+      await minutos(1);
+      assert.equal(contaDe(B)!.precisaLogin, false);
+      assert.equal(contaDe(B)!.erro, null);
+      assert.equal(tokenEm(ativo()), "A1", "e a em uso é a mesma");
+    });
 
   test("importar de novo o login de uma conta que pedia login: ela deixa de pedir", async () => {
     await preparar();

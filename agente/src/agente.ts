@@ -1063,7 +1063,6 @@ export class Agente {
     const tr = this.trocadorAgy;
     const relatar: string[] = [];
     await tr.geral.com(async () => {
-      if (this.loginsAgy.emAndamento()) return; // aberto enquanto se esperava a vez (0.33.6)
       const t = this.d.relogio.agora();
       if (this.estado.config.modo === "rodizio" && !this.estado.proximoRodizioAgyEm) {
         const vista = vistaDoProvedor(this.estado, "agy");
