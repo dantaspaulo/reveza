@@ -20,7 +20,7 @@ painel e o banco da nuvem são os mesmos.
   de antes, por cima do dela, e ele ia assim para o cofre. Agora, quando dá para saber de que conta é, ela entra no rodízio como
   no Claude, e a troca que a nuvem mandar segue valendo. Na dúvida, o Reveza não grava por cima de ninguém, guarda uma cópia do
   login antes de pôr outra conta no lugar e avisa uma vez, no `reveza status`. Vale também para uma sessão antiga, que ficou
-  aberta e regravou o login dela: ele não toma o lugar do de outra conta, nem do novo.
+  aberta e regravou o login dela: ele não toma o lugar do de outra conta, nem do novo, e o da conta em uso volta sozinho.
 - **Entrar de novo na conta em uso passa a valer na hora.** Antes, o login velho voltava para o lugar, e a troca seguinte ainda o
   gravava por cima do novo.
 - **Com um login do Antigravity aberto pelo painel, a troca de conta espera ele terminar**, mesmo quando ele começa no meio dela.

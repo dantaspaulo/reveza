@@ -3671,20 +3671,10 @@ export class Agente {
     const conta = this.estado.contas[id];
     const posse = conta && provedorDe(conta) === "agy" ? this.posseAgy : this.posse;
     if (!posse) return false;
-    const ok = await posse.registrarNaNuvem(id).catch((e) => {
+    return posse.registrarNaNuvem(id).catch((e) => {
       this.d.log.erro(`registrar conta na nuvem: ${(e as Error).message}`);
       return false;
     });
-    if (posse === this.posseAgy) await this.juntarSemNome(id);
-    return ok;
-  }
-
-  /** A conta do agy que chegou do cofre sem nome (até a 0.33.5) e a que entrou agora com ele são a mesma: fica a que tem nome. */
-  private async juntarSemNome(id: string): Promise<void> {
-    const c = this.estado.contas[id];
-    const outra = c?.email && c.contaId ? Object.values(this.estado.contas).find((x) => provedorDe(x) === "agy" && !x.email && x.contaId === c.contaId) : undefined;
-    if (!outra) return;
-    if (await this.trocadorAgy.esquecer(outra.id, `A conta ${c!.email} do agy constava duas vezes neste computador, uma delas sem nome; ficou só a do login mais novo.`)) this.posseAgy!.esquecer(outra.id);
   }
 
   // ------------------------------------------------------------------------------------------------ relatos

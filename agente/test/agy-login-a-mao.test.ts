@@ -20,6 +20,10 @@ import type { Executor, Resultado } from "../src/util/executor.js";
 import { novoTrocadorAgy } from "../src/montagem-agy.js";
 import { BancoFalso, contaEstacionada, montar, NuvemFalsa, ProcessoFalso, T0, type Montado } from "./falsos.js";
 
+// sem esperar o disco a cada gravação: os testes são muitos, e o arquivo inteiro tem um minuto para acabar
+fsMutavel.fsyncSync = () => undefined;
+syncBuiltinESMExports();
+
 const H = 3600;
 const [A, B, Z] = ["a@conta.exemplo", "b@conta.exemplo", "z@conta.exemplo"];
 let m: Montado;
@@ -276,6 +280,14 @@ describe("a pessoa entrou à mão no agy", () => {
     assert.deepEqual(copias(), ["X1"]);
   });
 
+  test("sem se saber de quem é, ele segue no arquivo até a troca, mesmo que o da conta em uso vença depois", async () => {
+    await preparar();
+    await entrar(login("A5", A, 5), A);
+    gravou(login("X1", null, 2));
+    await minutos(3);
+    assert.deepEqual({ ativo: tokenEm(ativo()), a: naConta(A) }, { ativo: "X1", a: "A5" });
+  });
+
   test("a cópia ficou guardada e a troca falhou: a próxima tentativa não faz outra", async () => {
     await preparar();
     gravou(login("X1", null));
@@ -422,6 +434,22 @@ describe("a pessoa entrou à mão no agy", () => {
     await minutos(1);
     await trocarPara(B);
     assert.deepEqual({ a: naConta(A), copias: copias() }, { a: "A1", copias: ["Z1"] });
+    gravou(login("Z2", B, 9, "rZ1")); // a sessão da Z, ainda aberta, renova o login dela
+    await minutos(2);
+    assert.deepEqual({ ativo: tokenEm(ativo()), b: naConta(B), cofreB: noCofre(B) }, { ativo: "B1", b: "B1", cofreB: "B1" });
+    assert.equal(eventos(/não sabe de que conta/).length, 1, "o aviso é o da primeira vez");
+  });
+
+  test("um computador que vem da 0.33.5 com o arquivo vazio: os logins guardados contam como vistos desde a primeira troca", async () => {
+    await preparar();
+    fs.rmSync(ativo());
+    e().principalAgy = e().loginsAgy = undefined;
+    religar();
+    await trocarPara(B);
+    await entrar(login("A5", A, 2), A);
+    gravou(login("A2", B, 9, "rA1")); // uma sessão antiga da A
+    await minutos(5);
+    assert.deepEqual({ emUso: emUso(), a: naConta(A), b: naConta(B), cofreA: noCofre(A), cofreB: noCofre(B) }, { emUso: B, a: "A5", b: "B1", cofreA: "A5", cofreB: "B1" });
   });
 
   test("o disco encheu bem na hora de guardar a conta nova: nada pela metade, e ela entra depois", async () => {
@@ -503,20 +531,17 @@ describe("a pessoa entrou à mão no agy", () => {
     assert.equal(noCofre(B), "B9");
   });
 
-  test("numa conta parada que chegou do cofre sem nome (0.33.5): fica uma só, a do login novo", async () => {
+  test("numa conta parada que chegou do cofre sem nome (0.33.5): ela não entra duas vezes, e o login é dela quando a nuvem a manda", async () => {
     await preparar();
-    banco.atribuirAgy("pc-1", null);
-    const { id, pasta } = contaDe(B)!;
-    e().contas[id]!.email = "";
+    contaDe(B)!.email = "";
     gravou(login("B9", B, 3));
     await minutos(3);
-    assert.equal(emUso(), B);
-    assert.equal(e().contas[id], undefined);
-    assert.equal(fs.existsSync(pasta), false);
-    assert.equal(Object.keys(e().contas).length, 2);
-    assert.equal(noCofre(B), "B9");
-    assert.equal(eventos(/constava duas vezes/).length, 1);
-    assert.equal(eventos(/saiu do Reveza pelo painel/).length, 0);
+    assert.deepEqual({ contas: Object.keys(e().contas).length, a: naConta(A), avisos: eventos(/não sabe de que conta/).length }, { contas: 2, a: "A1", avisos: 1 });
+    await trocarPara(B);
+    assert.deepEqual({ emUso: emUso(), ativo: tokenEm(ativo()), pasta: naConta(B), cofre: noCofre(B) }, { emUso: B, ativo: "B9", pasta: "B9", cofre: "B9" });
+    gravou(login("Z1", Z));
+    await minutos(1);
+    assert.equal(emUso(), Z, "com todas de nome sabido, a nova entra");
   });
 });
 
@@ -535,10 +560,16 @@ describe("uma sessão do agy que ficou aberta regravou o login dela no arquivo a
       assert.equal(contaDe(B), undefined, "preparo");
       regravou(email);
       await minutos(3);
-      assert.deepEqual({ a: naConta(A), cofreA: noCofre(A), contas: Object.keys(e().contas).length }, { a: "A1", cofreA: "A1", contas: 1 });
-      assert.equal(eventos(/não sabe de que conta/).length, 1);
+      assert.deepEqual(
+        { ativo: tokenEm(ativo()), a: naConta(A), cofreA: noCofre(A), contas: Object.keys(e().contas).length, copias: copias() },
+        { ativo: "A1", a: "A1", cofreA: "A1", contas: 1, copias: ["B2"] },
+      );
+      regravou(email);
+      await minutos(1);
+      assert.deepEqual({ ativo: tokenEm(ativo()), copias: copias(), avisos: eventos(/entrou à mão|já vale/).length }, { ativo: "A1", copias: ["B2"], avisos: 0 });
+      regravou(email);
       await entrar(login("A5", A, 1), A);
-      assert.deepEqual({ ativo: tokenEm(ativo()), copias: copias() }, { ativo: "A5", copias: ["B2"] });
+      assert.equal(tokenEm(ativo()), "A5");
     });
 
   test("de uma conta removida que voltou à lista com o mesmo login: é dela", async () => {
@@ -558,13 +589,11 @@ describe("uma sessão do agy que ficou aberta regravou o login dela no arquivo a
 
   test("um login anotado enquanto a lista dos vistos se monta não some dela", async () => {
     await preparar();
-    const { loginsAgy, contas } = e();
     e().loginsAgy = undefined;
     const lendo = tr()["loginsVistos"]();
     e().loginsAgy = { outro: contaDe(B)!.id };
-    assert.deepEqual(await lendo, { ...loginsAgy, outro: contaDe(B)!.id });
-    assert.equal(e().loginsAgy, await lendo);
-    assert.equal(Object.keys(contas).length, 2);
+    assert.equal(await lendo, e().loginsAgy);
+    assert.deepEqual(Object.values(e().loginsAgy!), [contaDe(B)!.id, contaDe(A)!.id, contaDe(B)!.id]);
   });
 
   for (const email of [A, B])
@@ -590,7 +619,43 @@ describe("uma sessão do agy que ficou aberta regravou o login dela no arquivo a
     await minutos(1);
     muda.soltar();
     await minutos(4);
-    assert.deepEqual({ a: naConta(A), b: naConta(B), cofreA: noCofre(A) }, { a: "A1", b: "B2", cofreA: "A1" });
+    assert.deepEqual({ emUso: emUso(), a: naConta(A), b: naConta(B), cofreA: noCofre(A) }, { emUso: A, a: "A1", b: "B2", cofreA: "A1" });
+  });
+
+  test("de uma conta parada que ganhou outro login, com a pasta que não se lê agora: o novo não se perde", async () => {
+    await preparar();
+    await trocarPara(B);
+    await trocarPara(A);
+    await entrar(login("B5", B, 2), B);
+    const muda = falhar("readFileSync", (p) => p === path.join(contaDe(B)!.pasta, ARQUIVO_TOKEN_AGY));
+    regravou(A);
+    await minutos(1);
+    muda.soltar();
+    await minutos(4);
+    assert.deepEqual({ emUso: emUso(), a: naConta(A), b: naConta(B), cofreB: noCofre(B) }, { emUso: A, a: "A1", b: "B5", cofreB: "B5" });
+  });
+
+  test("da própria conta em uso, com a pasta que não se lê agora: quando ela abre, ele volta a valer", async () => {
+    await preparar({ quais: [A] });
+    const muda = falhar("readFileSync", (p) => p === path.join(contaDe(A)!.pasta, ARQUIVO_TOKEN_AGY));
+    e().principalAgy = undefined;
+    gravou(login("A2", A, 9, "rA1"));
+    await minutos(1);
+    const ehDela = async () => tr().principalEhDe(contaDe(A)!.id, await cred.ler(PRINCIPAL));
+    assert.equal(await ehDela(), false, "sem a pasta, não se sabe se há outro mais novo");
+    muda.soltar();
+    await minutos(1);
+    assert.equal(await ehDela(), true);
+  });
+
+  test("de uma conta parada com a pasta vazia: o login volta para ela", async () => {
+    await preparar();
+    await trocarPara(B);
+    await trocarPara(A);
+    fs.rmSync(path.join(contaDe(B)!.pasta, ARQUIVO_TOKEN_AGY));
+    regravou(A);
+    await minutos(5);
+    assert.deepEqual({ emUso: emUso(), a: naConta(A), b: naConta(B) }, { emUso: A, a: "A1", b: "B2" });
   });
 
   test("da própria conta em uso, refeita há pouco: o novo volta ao arquivo, e segue no cofre", async () => {
