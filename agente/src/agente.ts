@@ -31,7 +31,7 @@ import { carregarEstadoDoAgente, provedorDe, salvarCopiaBoa, salvarEstado, type 
 import { idiomaAtual, t, t as t_ } from "./i18n.js";
 import { aplicarAutoUpdater, ASSISTENTE_CONFERIR_S, autoDesligado, erroDoUpdate, modoAssistente, type ModoAssistente } from "./assistente.js";
 import { conferirCodigo, entregarChave, impressaoDaChave, LIGACAO_DUPLA } from "./ligar.js";
-import { Logins, EMAIL_VALIDO, type Login } from "./logins.js";
+import { Logins, EMAIL_VALIDO, type Bloqueio, type Login } from "./logins.js";
 import { LoginsAgy, type LoginAgy } from "./logins-agy.js";
 import { importarContasAgy } from "./importar-agy.js";
 import { ARQUIVO_TOKEN_AGY } from "./credenciais/agy.js";
@@ -442,7 +442,7 @@ export class Agente {
     });
     this.contador = new Contador(d.c.registro, d.c.projetos, (ts, sessao) => this.trocador.contaEm(ts, sessao), () => d.relogio.agora(), this.pastas);
     this.outros = new ContadorOutros(d.c.registro, locaisOutros(d.c, d.sistema), () => d.relogio.agora(), this.pastas);
-    this.logins = new Logins(this.trocador, this.cred, d.cli, d.relogio, (login, id) => this.loginTerminou(login, id));
+    this.logins = new Logins(this.trocador, this.cred, d.cli, d.relogio, (login, id) => this.loginTerminou(login, id), (id) => this.bloqueioProprio(id));
     // Os logins do agy pelo painel (v4): as peças dele (as mesmas da posseAgy, que são sem estado), o caminho
     // de importação de um token só e o término espelhando o do Claude. Enquanto um login destes está aberto,
     // o arquivo ativo do agy não é de conta nenhuma: o ciclo dele, a posse da ativa dele e a atribuição da
@@ -807,6 +807,8 @@ export class Agente {
         if (t - this.pastasEm >= 60) {
           this.pastasEm = t;
           await this.trocador.arrumarPastas(this.logins.pastas());
+          // solto: ele pede a trava que esta volta tem, e fala com a internet. Em sombra, o login à espera é do outro agente
+          if (!this.d.sombra) this.fundo(this.conferirLogins());
         }
         this.trocador.registrarHistorico(t);
         this.vigiarCriticas(t);
@@ -895,6 +897,17 @@ export class Agente {
     });
   }
 
+  /**
+   * O que não se leu no cofre de senhas e já está no registro (quem lia, e de que conta): uma linha por episódio, e não uma por
+   * tentativa (0.33.3). O texto do erro não serve para comparar: a conta que chega do cofre ganha uma pasta nova a cada vez.
+   */
+  private semResposta = new Map<string, string>();
+
+  private dizerMuda(quem: string, conta: string, dizer: () => void): void {
+    if (this.semResposta.get(quem) !== conta) dizer();
+    this.semResposta.set(quem, conta);
+  }
+
   /** A leitura que não terminou segurou o ciclo: a próxima da conta parada espera meia hora; a em uso não pode esperar. */
   private lidaSemTerminar(id: string): void {
     this.trocador.ultimaLeitura[id] = this.d.relogio.agora() + (id === this.estado.ativa ? 0 : RECUO_RENOVAR_S - LER_ESTACIONADA_S);
@@ -920,6 +933,7 @@ export class Agente {
     const motivo = blob && expiraEm(blob) > this.d.relogio.agora() + VENCIDO_EM_S + 60 ? "leitura" : "renovacao";
     let etapa = "a leitura de uso";
     let largada = false;
+    let muda = false;
     const r = await this.posse
       .com(id, motivo, async () => {
         await this.trocador.lerUso(id, true);
@@ -933,9 +947,13 @@ export class Agente {
       }, { etapa: () => etapa })
       .catch((e) => {
         largada = e instanceof ForaDoPrazo; // a linha dela já saiu (posse.ts)
-        if (!largada) this.d.log.erro(`leitura de ${c.email} com posse: ${(e as Error).message}`);
+        muda = e instanceof CopiaNaoConferida;
+        const linha = `leitura de ${c.email} com posse: ${(e as Error).message}`;
+        if (muda) this.dizerMuda(id, id, () => this.d.log.erro(linha));
+        else if (!largada) this.d.log.erro(linha);
         return null;
       });
+    if (!muda) this.semResposta.delete(id);
     if (largada) this.lidaSemTerminar(id);
     else if (r === null) this.trocador.ultimaLeitura[id] = this.d.relogio.agora();
   }
@@ -1662,18 +1680,28 @@ export class Agente {
    * Contas removidas pelo painel (0.12.0): o login delas que este computador guarda é apagado. De 5 em 5 minutos, para
    * o computador que estava desligado na hora também limpar; a conta em uso fica até a troca que a nuvem fez antes.
    */
-  async esquecerRemovidas(): Promise<void> {
+  async esquecerRemovidas(ja = false): Promise<void> {
     const nuvem = this.d.nuvem;
     const t = this.d.relogio.agora();
-    if (!nuvem || !this.posse || t - this.removidasLidasEm < REMOVIDAS_S) return;
+    if (!nuvem || !this.posse || this.d.sombra || (!ja && t - this.removidasLidasEm < REMOVIDAS_S)) return;
     this.removidasLidasEm = t;
     // nuvem de antes da 0031 não tem a função: fica para a próxima volta
     const lista = await nuvem.contasRemovidas().catch(() => null);
     for (const r of lista ?? []) {
       const id = this.posse.porContaId(r.conta_id);
-      if (!id || id === this.estado.ativa) continue;
-      if (await this.trocador.esquecer(id)) this.posse.esquecer(id);
+      if (id && id === this.estado.ativa) continue;
+      // o login que espera por ela sai também: senão a conta removida voltaria sozinha, minutos ou horas depois (0.33.3)
+      const espera = this.logins.daConta(id, r.conta_id);
+      if (id && !(await this.trocador.esquecer(id))) continue;
+      if (id) this.posse.esquecer(id);
+      for (const l of espera) this.logins.cancelar(l.id);
     }
+  }
+
+  /** Os logins à espera (0.33.3). As contas removidas vêm antes: a que saiu há um minuto não volta por um deles. */
+  private async conferirLogins(): Promise<void> {
+    if (this.logins.esperando()) await this.esquecerRemovidas(true);
+    await this.logins.conferirDeNovo();
   }
 
   /** O settings.json do usuário no assistente: onde o agente escreve o resumo, o modelo e a atualização automática. */
@@ -2234,6 +2262,7 @@ export class Agente {
       this.estado.nuvem.atribuicaoVersao = Math.max(this.estado.nuvem.atribuicaoVersao, a.versao);
       this.estado.nuvem.atribuicaoConta = a.conta_id;
       this.trocaQueNaoSai = null;
+      this.semResposta.delete("a atribuída");
       this.esperaMemoria = null;
       return { ok: true };
     }
@@ -2287,7 +2316,8 @@ export class Agente {
       const deNovo = this.d.relogio.agora() + 60;
       this.falhaAtribuicao.set(chave, deNovo);
       if (repor) this.reposta.set(contaId, deNovo);
-      this.d.log.info(`a conta atribuída (${a.email ?? a.conta_id}) não entrou: ${erro}; tento de novo em 1 min`);
+      const linha = `a conta atribuída (${a.email ?? a.conta_id}) não entrou: ${erro}; tento de novo em 1 min`;
+      this.dizerMuda("a atribuída", contaId, () => this.d.log.info(linha));
       return this.falhouAtribuir(a, principalSemConta, erro);
     };
     let id = destino;
@@ -2310,6 +2340,7 @@ export class Agente {
         return naoConferiu(erro);
       }
     }
+    this.semResposta.delete("a atribuída");
     const ja = this.posse!.motivoNaMao(id);
     this.posse!.naMao(id, "uso", pedidaEm);
     const res = await this.trocador.trocar(id, repor ? "o assistente estava sem login" : a.motivo || "decisão da nuvem").catch(async (x) => {
@@ -2425,7 +2456,7 @@ export class Agente {
     this.estado.nuvem.atribuicaoContaAgy = a.conta_id;
     const tr = this.trocadorAgy;
     const destino = this.posseAgy.porContaId(a.conta_id);
-    if (destino && destino === tr.ativaAtual) return;
+    if (destino && destino === tr.ativaAtual) return void this.semResposta.delete("a do agy");
     if (this.d.sombra) {
       const email = destino ? this.estado.contas[destino]!.email : a.conta_id;
       this.d.log.faria(`pegar a posse e trocar o agy para ${email} (${a.motivo || "atribuição da nuvem"})`);
@@ -2444,7 +2475,8 @@ export class Agente {
     }
     const naoConferiu = (erro: string) => {
       falhou();
-      this.d.log.erro(`a troca do agy para ${a.email ?? a.conta_id} não firmou: ${erro}; tento de novo em 1 minuto`);
+      const linha = `a troca do agy para ${a.email ?? a.conta_id} não firmou: ${erro}; tento de novo em 1 minuto`;
+      this.dizerMuda("a do agy", chave, () => this.d.log.erro(linha));
     };
     let id = destino;
     if (!id) {
@@ -2466,6 +2498,7 @@ export class Agente {
         return naoConferiu(erro);
       }
     }
+    this.semResposta.delete("a do agy");
     const ja = this.posseAgy.motivoNaMao(id);
     this.posseAgy.naMao(id, "uso", pedidaEm);
     const res = await tr.trocar(id, a.motivo || "decisão da nuvem").catch(async (x) => {
@@ -3353,7 +3386,9 @@ export class Agente {
         if (!EMAIL_VALIDO.test(email)) return recusa(400, "e-mail inválido");
         const lista = this.permitidas();
         if (lista && !lista.has(email)) return recusa(403, "este computador só conecta as contas da lista dele (contas-permitidas.txt)");
-        const l = this.logins.iniciar(email);
+        // uma conta de mesmo e-mail que já foi removida sai antes: depois, este login pareceria ser dela
+        this.fundo(this.esquecerRemovidas(true));
+        const l = this.logins.iniciar(email, null, cmd.acao === "entrar_de_novo" && UUID_VALIDO.test(String(corpo.conta_id)) ? String(corpo.conta_id) : null);
         await this.logins.aguardarEndereco(l);
         return { status: 200, corpo: { ok: true, login_id: l.id, url: l.url, janela: l.janela, estado: l.estado, mensagem: l.mensagem } };
       }
@@ -3369,7 +3404,7 @@ export class Agente {
         if (!this.d.nuvem?.gravarLoginProprio || !this.chave) return recusa(409, "este computador não guarda login próprio (sem nuvem ou sem a chave do cofre)");
         const local = this.posse?.porContaId(contaId);
         const bloqueio = local ? this.bloqueioProprio(local) : null;
-        if (bloqueio) return recusa(409, bloqueio);
+        if (bloqueio) return recusa(409, bloqueio.motivo);
         const organizacaoId = typeof corpo.organizacao_id === "string" && corpo.organizacao_id ? corpo.organizacao_id : null;
         const l = this.logins.iniciar(email, { contaId, organizacaoId, bloqueio: (id) => this.bloqueioProprio(id) });
         await this.logins.aguardarEndereco(l);
@@ -3550,7 +3585,13 @@ export class Agente {
     if (!id) return;
     this.salvar();
     await this.loginGuardado?.entrou(id).catch((e) => this.d.log.erro(`login guardado: ${(e as Error).message}`));
-    await this.registrarNaNuvem(id);
+    // o login que esperou pode ser mais velho que o do cofre (0.33.3), e o registro grava sem comparar: antes, a posse curta
+    // deixa na pasta e no cofre o que vence depois
+    const c = this.estado.contas[id];
+    // (sem a posse, não há registro: a conta está com outro computador, ou foi removida e voltaria com outro número)
+    const comparar = login.esperou && c?.contaId && !c.proprio && this.posse;
+    const pode = !comparar || (await this.posse!.com(id, "login", async () => true).catch((e) => void this.d.log.erro(`login que esperou: ${(e as Error).message}`)));
+    if (pode) await this.registrarNaNuvem(id);
     await this.lerUsoConta(id, true);
     this.salvar();
   }
@@ -3560,13 +3601,14 @@ export class Agente {
    * novo dela). Com o login comum em uso aqui (a principal, uma trilha, posse, saída ou posse curta), não: o login novo
    * tomaria o lugar do comum que a nuvem acha que está aqui, e o cofre comum ficaria com uma cópia que ninguém renova.
    */
-  bloqueioProprio(id: string): string | null {
+  bloqueioProprio(id: string): Bloqueio | null {
     const c = this.estado.contas[id];
+    const nao = (motivo: string, passageiro = false) => ({ motivo, passageiro });
     if (!c || c.proprio) return null;
-    if (provedorDe(c) !== "claude") return "o login próprio é só para contas do Claude";
-    if (id === this.estado.ativa) return "a conta está em uso aqui pelo login comum: este computador já tem o login dela";
-    if (this.trocador.trilhaDe(id)) return "a conta está numa sessão de projeto deste computador: feche a sessão antes";
-    if (this.posse?.ocupada(id)) return "a conta está na mão deste computador agora: tente de novo em alguns minutos";
+    if (provedorDe(c) !== "claude") return nao("o login próprio é só para contas do Claude");
+    if (id === this.estado.ativa) return nao("a conta está em uso aqui pelo login comum: este computador já tem o login dela");
+    if (this.trocador.trilhaDe(id)) return nao("a conta está numa sessão de projeto deste computador: feche a sessão antes");
+    if (this.posse?.ocupada(id)) return nao("a conta está na mão deste computador agora: tente de novo em alguns minutos", true);
     return null;
   }
 
@@ -4012,6 +4054,7 @@ export class Agente {
         if (this.d.sombra) return { status: 409, corpo: { ok: false, erro: "modo sombra: o agente não conecta conta" } };
         const email = typeof corpo.email === "string" && corpo.email.trim() ? corpo.email.trim().toLowerCase() : null;
         if (email !== null && !EMAIL_VALIDO.test(email)) return { status: 400, corpo: { ok: false, erro: "e-mail inválido" } };
+        this.fundo(this.esquecerRemovidas(true)); // como no pedido do painel
         const l = this.logins.iniciar(email);
         return { status: 200, corpo: { ok: true, id: l.id } };
       },

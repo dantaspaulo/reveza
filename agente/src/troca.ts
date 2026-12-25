@@ -64,6 +64,8 @@ export const LOGIN_LIDO_HA_POUCO_S = 10 * 60;
 
 /** O login da pasta que vence mais que isto depois do da cópia à parte foi emitido depois dele, e não é um arredondamento. */
 const FOLGA_COPIA_S = 60;
+/** O erro da conta parada do agy cujo arquivo não abriu; sai quando ele abre. */
+const NAO_SE_LEU = "o login guardado não se leu agora";
 
 /** Um login guardado num arquivo de `copias/`, fora da pasta da conta. */
 export interface CopiaAParte {
@@ -90,6 +92,9 @@ export interface Ganchos {
  * `"vivo"`: não renovou, mas o assistente acabou de usar o login (0.31.0): a conta não pede login.
  */
 export type ResultadoRenovar = true | false | "bloqueado" | "momentaneo" | "vivo";
+/** O pedido de um login que acabou e não se conferiu na hora, anotado na pasta dele (0.33.3, logins.ts). */
+export const LOGIN_A_CONFERIR = ".login-a-conferir";
+
 /** O que o assistente diz quando o login morreu de fato. */
 export const LOGIN_MORTO = /\/login\b|invalid_grant|revoked|not logged in|"loggedIn"\s*:\s*false|invalid authentication|authentication_error|session expired and could not be refreshed/i;
 /** A troca não pôs a conta: o login dela venceu e o assistente disse que ele morreu (a conta fica pedindo login). */
@@ -1338,7 +1343,12 @@ export class Trocador {
   private async lerUsoEstacionadaAgy(id: string, t: number): Promise<void> {
     const c = this.estado.contas[id]!;
     this.ultimaLeitura[id] = t;
-    const blob = await this.cred.ler(c.pasta);
+    const blob = await lerPasta(this.cred, c.pasta).catch(() => undefined);
+    if (blob === undefined) {
+      c.erro = NAO_SE_LEU; // e a leitura de antes não ganha hora nova (0.33.3)
+      return;
+    }
+    if (c.erro === NAO_SE_LEU) c.erro = null;
     if (!this.oauthP(blob).accessToken) {
       c.precisaLogin = true;
       c.erro = "sem login guardado";
@@ -1564,6 +1574,15 @@ export class Trocador {
 
   // ------------------------------------------------------------------------------------------------ pastas
 
+  /** As pastas de conta que existem neste computador, na lista ou não. */
+  pastasNoDisco(): string[] {
+    try {
+      return fs.readdirSync(this.pastaBase()).sort().map((nome) => path.join(this.pastaBase(), nome));
+    } catch {
+      return [];
+    }
+  }
+
   /** Pasta de conta que ninguém acompanha: login terminado sem ninguém olhando, ou login largado. */
   async arrumarPastas(acompanhadas: Set<string>): Promise<void> {
     if (!fs.existsSync(this.pastaBase())) return;
@@ -1579,6 +1598,8 @@ export class Trocador {
         continue;
       }
       if (!st.isDirectory()) continue;
+      // um login à espera de se conferir (0.33.3): aqui não se sabe que conta foi pedida, nem se o login é só deste computador
+      if (fs.existsSync(path.join(pasta, LOGIN_A_CONFERIR))) continue;
       let blob: Blob | null;
       try {
         blob = await lerPasta(this.cred, pasta);
@@ -1615,12 +1636,13 @@ export class Trocador {
       }
       const c = this.estado.contas[existente]!;
       if (c.pasta === pasta) continue; // entrou na lista enquanto esta volta perguntava de quem ela é
-      let daLista: Blob | null = null;
+      let naPasta: Blob | null;
       try {
-        if (!c.precisaLogin) daLista = await lerPasta(this.cred, c.pasta);
+        naPasta = await lerPasta(this.cred, c.pasta);
       } catch {
-        continue; // sem saber o que a lista guarda, nenhuma das duas pastas sai (0.33.2)
+        continue; // sem saber o que a lista guarda, nenhuma das duas pastas sai (0.33.2; a que pede login também, 0.33.3)
       }
+      const daLista = c.precisaLogin ? null : naPasta;
       // a achada tem um login emitido depois (a conta que chegou do cofre e não se leu, um login que ninguém acompanhou)
       const maisNova = !c.proprio && this.temRenovP(blob) && this.expiraP(blob) > this.expiraP(daLista) + FOLGA_COPIA_S;
       if (
@@ -1634,6 +1656,9 @@ export class Trocador {
           this.log.faria(`trocar a pasta de ${c.email} pela do login novo`);
           continue;
         }
+        // o que sai vence depois do que entra: a conta pedia login, mas nada aqui prova que ele não vale (0.33.3)
+        const saiMaisNovo = this.temRenovP(naPasta) && this.expiraP(naPasta) > this.expiraP(blob) + FOLGA_COPIA_S;
+        if (saiMaisNovo && !this.guardarCopiaDaPrincipal(naPasta!)) continue;
         await this.cred.apagar(c.pasta);
         Object.assign(c, { pasta, precisaLogin: false, erro: null });
         this.evento("conexao", `${perfil.email} entrou de novo.`, { conta: existente });
