@@ -785,6 +785,8 @@ describe("entrar de novo na conta em uso do agy", () => {
     await entrar(login("A2", A, 2), A, () => falhar("readFileSync", (p) => p === ativo() && ++vezes <= 1));
     await minutos(2);
     assert.deepEqual({ ativo: tokenEm(ativo()), a: naConta(A), copias: copias() }, { ativo: "X1", a: "A2", copias: [] });
+    await trocarPara(B, 6);
+    assert.deepEqual({ a: naConta(A), cofreA: noCofre(A), copias: copias() }, { a: "A2", cofreA: "A2", copias: ["X1"] });
   });
 
   test("a pessoa estava à mão em outra conta: o login feito agora vale, e o que estava lá fica numa cópia", async () => {
@@ -1094,11 +1096,11 @@ describe("conta do agy removida no painel", () => {
 });
 
 describe("os avisos do agy", () => {
-  for (const renovacao of ["rB2", "rB1"])
-    test(`entrar de novo numa conta parada que nunca teve leitura (${renovacao === "rB1" ? "com o mesmo login" : "com um login novo"}): ela deixa de pedir login`, async () => {
+  for (const tok of ["B2", "B1"])
+    test(`entrar de novo numa conta parada que nunca teve leitura (${tok === "B1" ? "com o mesmo login" : "com um login novo"}): ela deixa de pedir login`, async () => {
       await preparar();
       Object.assign(contaDe(B)!, { precisaLogin: true, erro: "sem login guardado", janelas: [], lidoEm: null });
-      await entrar(login("B2", B, 2, renovacao), B);
+      await entrar(login(tok, B, 2), B);
       await minutos(1);
       assert.equal(contaDe(B)!.precisaLogin, false);
       assert.equal(contaDe(B)!.erro, null);

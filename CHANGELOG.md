@@ -7,7 +7,7 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
-## 0.33.6 · 26/12/2026
+## 0.33.6 · 25/12/2026
 
 Conserto da troca de conta no Antigravity (o segundo assistente que o Reveza atende): o login de uma conta não vai mais para o
 lugar do de outra. Muda só o programa dos computadores. A troca do Claude, a regra de quem fica com cada conta, o lançador, o
