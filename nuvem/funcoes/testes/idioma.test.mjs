@@ -84,6 +84,25 @@ test("em inglês: limite, sem conta livre, computador parado e conta que precisa
     "An account needs to sign in again.");
 });
 
+test("0.34.0, em inglês: o login perto de acabar, uma conta ou várias", () => {
+  const aviso = (contas) => textoDoEvento({ tipo: "alerta", texto: "x", dados: { motivo: "login_vence", contas } }, "en");
+  const a = { conta: "1", email: "a@exemplo.com", prazo: 1, situacao: "antes", desde_txt: "28/12 09:05", ate_txt: "31/12 09:05" };
+  assert.equal(aviso([a]),
+    "The sign-in for a@exemplo.com is about to expire: it may stop working from Dec 28, 09:05 on, and it ends on Dec 31, 09:05. Sign in to it again under Accounts.");
+  assert.match(aviso([{ ...a, situacao: "ja" }]), /it may stop working at any time, and it ends on Dec 31, 09:05\./);
+  assert.match(aviso([{ ...a, situacao: "passou" }]), /its date passed on Dec 31, 09:05, and it may stop working at any time\./);
+  assert.equal(aviso([{ ...a, situacao: "ja" }, { ...a, email: "b@exemplo.com" }, { ...a, email: "c@exemplo.com", situacao: "passou" }]),
+    "The sign-ins for 3 accounts are about to expire. Sign in to them again under Accounts. When each may stop working:\n"
+    + "a@exemplo.com: at any time now (ends on Dec 31, 09:05)\nb@exemplo.com: from Dec 28, 09:05 on\nc@exemplo.com: at any time (its date passed on Dec 31, 09:05)");
+  const demais = textoDoEvento({ tipo: "alerta", texto: "x", dados: { motivo: "login_vence", total: 9, contas: [a] } }, "en");
+  assert.match(demais, /^The sign-ins for 9 accounts are about to expire\. .*:\na@exemplo\.com: from Dec 28, 09:05 on\nand 8 more$/s);
+  for (const torto of [undefined, null, [], "x", [null], [{ email: "a@exemplo.com" }]]) {
+    assert.equal(aviso(torto), "An account's sign-in is about to expire. Sign in to it again under Accounts.");
+  }
+  // em português, o texto da nuvem sai como ela escreveu
+  assert.equal(textoDoEvento({ tipo: "alerta", texto: "O login de…", dados: { motivo: "login_vence", contas: [a] } }, "pt-BR"), "O login de…");
+});
+
 test("0.28.1, em inglês: as conversas de projeto fora da conta dele e a troca pedida que não saiu", async () => {
   const { readFileSync } = await import("node:fs");
   const ler = (nome) => readFileSync(new URL(`../../migracoes/${nome}`, import.meta.url), "utf8");

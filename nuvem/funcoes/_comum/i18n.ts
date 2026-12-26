@@ -106,6 +106,25 @@ function emIngles(e: EventoTexto): string | null {
       const m = /^(.+) precisa entrar de novo\.$/s.exec(texto);
       return m ? `${m[1]} needs to sign in again.` : "An account needs to sign in again.";
     }
+    case "login_vence": {
+      // 0078: até quando vale o login de cada conta; as datas vêm prontas, no fuso da instalação
+      const ok = (v: unknown): v is string => typeof v === "string" && v !== "";
+      const contas = (Array.isArray(d.contas) ? d.contas : []).filter((c: any) => c && ok(c.email) && ok(c.desde_txt) && ok(c.ate_txt));
+      if (!contas.length) return "An account's sign-in is about to expire. Sign in to it again under Accounts.";
+      const frase = (c: any) => c.situacao === "passou"
+        ? `its date passed on ${dataEmIngles(c.ate_txt)}, and it may stop working at any time`
+        : c.situacao === "ja"
+          ? `it may stop working at any time, and it ends on ${dataEmIngles(c.ate_txt)}`
+          : `it may stop working from ${dataEmIngles(c.desde_txt)} on, and it ends on ${dataEmIngles(c.ate_txt)}`;
+      const curta = (c: any) => c.situacao === "passou"
+        ? `at any time (its date passed on ${dataEmIngles(c.ate_txt)})`
+        : c.situacao === "ja" ? `at any time now (ends on ${dataEmIngles(c.ate_txt)})` : `from ${dataEmIngles(c.desde_txt)} on`;
+      const total = typeof d.total === "number" && d.total > contas.length ? d.total : contas.length;
+      const faltam = total > contas.length ? `\nand ${total - contas.length} more` : "";
+      return total === 1
+        ? `The sign-in for ${contas[0].email} is about to expire: ${frase(contas[0])}. Sign in to it again under Accounts.`
+        : `The sign-ins for ${total} accounts are about to expire. Sign in to them again under Accounts. When each may stop working:\n${contas.map((c: any) => `${c.email}: ${curta(c)}`).join("\n")}${faltam}`;
+    }
     case "uso_estranho": {
       const fora = "It may be use outside Reveza (website, app or another computer without it).";
       const ok = (v: unknown) => typeof v === "string" && v !== "";
