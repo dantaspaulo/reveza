@@ -271,6 +271,11 @@ export interface Nuvem {
   relatarTokens(linhas: LinhaTokens[], sessoes: SessaoNuvem[]): Promise<{ ok: boolean }>;
   /** O uso da OpenAI e do Gemini (0.30.0, nuvem 0074). A nuvem de antes não tem a função: PGRST202/42883. */
   relatarUsoProvedores(linhas: LinhaUsoProvedor[]): Promise<{ ok: boolean }>;
+  /**
+   * Até quando vale o login de cada conta (0.34.0, nuvem 0078): só a data, com a versão do cofre de onde ela foi lida. A nuvem
+   * de antes não tem a função: PGRST202/42883.
+   */
+  loginAte?(lista: { conta_id: string; versao: string; ate: string }[]): Promise<{ ok: boolean }>;
   /** Os agentes do OpenBot deste computador (0.17.0): o painel liga a pasta de cada um a uma empresa pelo título. */
   relatarAgentes(lista: AgenteNuvem[]): Promise<{ ok: boolean }>;
   /** As pastas da barra do OpenBot deste computador (0.22.0): a lista inteira troca a que a nuvem tinha. */

@@ -705,6 +705,29 @@ describe("login guardado: /login, troca e login próprio (A6)", () => {
     assert.equal(g()!.marca, "de_pe");
   });
 
+  test("o Entrar de novo do painel (0.34.0): o login novo vira o guardado, as sessões ganham só o acesso, e a troca seguinte não o perde", async () => {
+    await preparar();
+    await guardarTudo();
+    const l = m.agente.logins.iniciar("a@exemplo.com");
+    vivos.set("A", "r-A9");
+    serie = 9;
+    m.cred.d.set(l.pasta, blob("A9", true, 8 * 3600, m.relogio.agora()));
+    m.cli.logins.at(-1)!.proc.fim(0);
+    await l.concluido;
+    await m.agente.esperar();
+    assert.equal(l.estado, "ok");
+    assert.equal(contaA().pasta, l.pasta);
+    assert.equal(renovacaoDe(principal()), null, "a renovação segue só com o agente");
+    await busca(ESPERA_SESSAO_S);
+    assert.equal(renovacaoDe(principal()), null);
+    assert.equal(renovacaoDe(naPasta()), vivos.get("A"));
+    assert.equal(m.cred.token("principal"), naPasta()!.claudeAiOauth!.accessToken);
+    assert.equal(renovacaoDe(await abrirCofre(contaA().contaId!)), vivos.get("A"));
+    const b = contaEstacionada(m, "B", 10);
+    assert.equal((await m.agente.trocador.trocar(b, "teste")).ok, true);
+    assert.equal(renovacaoDe(naPasta()), vivos.get("A"));
+  });
+
   test("com a marca de pé, nenhum outro caminho do agente renova a conta, nem com a posse na mão: só depois de baixar", async () => {
     await preparar();
     await guardarTudo();

@@ -26,6 +26,7 @@ import type { Credenciais } from "./credenciais/tipos.js";
 import { agendarRodizio, aplicarVistaDoProvedor, candidata, decidir, esgotada, gatilhoDeTroca, horasDoAproveitar, pctEfetivo, sorteioReal, vistaDoProvedor } from "./decisao.js";
 import { folgaAbaixo, GATILHO_CRITICAS_PADRAO, gatilhoValido, lembrarCritica, marcarCritica, sessaoCritica, sessaoValida, situacaoCriticas } from "./criticas.js";
 import { esperaPorPrioridade, gatilhoPrioridade, Prioridades } from "./prioridade.js";
+import { PrazoDoLogin } from "./prazo-do-login.js";
 import { UsoDaNuvem } from "./uso-da-nuvem.js";
 import { carregarEstadoDoAgente, provedorDe, salvarCopiaBoa, salvarEstado, type ContaLocal, type EstadoLocal, type ItemFila, type Modo, type Recuperacao, type UltimaAtualizacaoAssistente } from "./estado.js";
 import { idiomaAtual, t, t as t_ } from "./i18n.js";
@@ -334,6 +335,8 @@ export class Agente {
   prioridades: Prioridades | null = null;
   /** A leitura da nuvem das contas que estão com outro computador, só para mostrar (0.25.1); só com nuvem, fora da sombra. */
   usoDaNuvem: UsoDaNuvem | null = null;
+  /** A data em que o login de cada conta acaba, para a nuvem avisar antes (0.34.0). */
+  prazoDoLogin: PrazoDoLogin | null = null;
   /** A pasta de cada cwd como a nuvem guarda (o contador e as trilhas usam a mesma). */
   private pastas: Pastas;
   private agentesConvertidos: { de: AgenteOpenBot[]; lista: AgentePasta[] } | null = null;
@@ -525,6 +528,13 @@ export class Agente {
         const uso = new UsoDaNuvem({ nuvem: () => this.d.nuvem ?? null, relogio: d.relogio, log: d.log });
         this.usoDaNuvem = uso;
         this.trocador.deFora = (contaId) => uso.de(contaId);
+        this.prazoDoLogin = new PrazoDoLogin({
+          nuvem: () => this.d.nuvem ?? null,
+          contas: () => this.estado.contas,
+          login: (c) => this.posse!.loginQueVale(c.id),
+          relogio: d.relogio,
+          log: d.log,
+        });
       }
     }
     if (!d.sombra) {
@@ -1665,6 +1675,8 @@ export class Agente {
       if (this.prioridades) this.fundo(this.prioridades.ler());
       // a leitura da nuvem das contas que estão com outro computador (0.25.1): só para mostrar, solta pelo mesmo motivo
       if (this.usoDaNuvem) this.fundo(this.usoDaNuvem.ler());
+      // a data em que cada login acaba (0.34.0): só lê o chaveiro de conta cujo login mudou, e solta pelo mesmo motivo
+      if (this.prazoDoLogin) this.fundo(this.prazoDoLogin.passo());
       for (const cmd of r.comandos) await this.comando(cmd.id);
       await this.vigiarLigacoes(r.ligacoes ?? []);
       if (!this.d.sombra) await this.esquecerRemovidas();

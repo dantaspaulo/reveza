@@ -274,6 +274,12 @@ export class NuvemRpc implements Nuvem {
     return { projetos: projetos.slice(0, 1000), regras: regrasDe(r.regras) };
   }
 
+  /** A data em que o login de cada conta acaba (0078): só ela, com a versão do cofre de onde saiu. */
+  async loginAte(lista: { conta_id: string; versao: string; ate: string }[]) {
+    const r = await this.chamar("agente_login_ate", { p_lista: lista });
+    return { ok: r.ok === true };
+  }
+
   /** A leitura de uso que a nuvem tem de cada conta (0061). O item fora do formato fica de fora; os outros seguem. */
   async usoDasContas(): Promise<UsoContaNuvem[]> {
     const r = await this.chamar("agente_uso_contas", {});

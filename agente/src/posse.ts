@@ -22,7 +22,9 @@ import { aadConta, aadProprio, aadRegistro, cifrarLoginDe, decifrarLoginDe } fro
 import {
   comLoginDe,
   expiraEmDe,
+  hashRenovacaoDe,
   hashTokenDe,
+  oauth,
   oauthDe,
   type Blob,
   type Provedor,
@@ -30,6 +32,7 @@ import {
 import { lerPasta, type Credenciais } from "./credenciais/tipos.js";
 import { provedorDe, type ContaLocal, type EstadoLocal } from "./estado.js";
 import type { CofreNuvem, MotivoPosse, Nuvem } from "./nuvem/tipos.js";
+import { fimDoLogin } from "./prazo-do-login.js";
 import type { Trocador } from "./troca.js";
 import type { Log } from "./util/log.js";
 import { noPrazo } from "./util/prazo.js";
@@ -510,6 +513,24 @@ export class PosseCofre {
     if (emUso && !(await this.trocador.principalEhDe(id, blob))) return null;
     if (naTrilha && (await this.trocador.loginDeOutraConta(id, blob))) return null;
     return blob;
+  }
+
+  /**
+   * O login desta conta que vale aqui, o mesmo que sobe ao cofre (0.34.0, para a data em que ele acaba). Lança quando não se sabe: não se
+   * leu, ou o que está em uso não é dela ou não é inteiro. A data de outra cópia, no lugar, seria a de um login que já saiu.
+   */
+  async loginQueVale(id: string): Promise<Blob | null> {
+    const c = this.conta(id);
+    if (!c) return null;
+    const entrada = this.trocador.entradaDe(id);
+    const blob = await lerPasta(this.cred, entrada);
+    if (entrada === c.pasta) return oauth(blob).refreshToken ? blob : null;
+    const dela = id === this.trocador.ativaAtual ? await this.trocador.principalEhDe(id, blob) : !(await this.trocador.loginDeOutraConta(id, blob));
+    if (!dela || !oauth(blob).refreshToken) throw new Error("o login em uso não é o desta conta");
+    if (fimDoLogin(blob)) return blob;
+    // o assistente regravou o login em uso sem a data: a da pasta vale, se o login é o mesmo
+    const daPasta = await lerPasta(this.cred, c.pasta);
+    return hashRenovacaoDe(daPasta, "claude") === hashRenovacaoDe(blob, "claude") ? daPasta : blob;
   }
 
   /**

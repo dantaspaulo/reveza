@@ -306,6 +306,21 @@ describe("contra o banco de verdade (PGlite)", { skip: !fs.existsSync(APOIO) || 
     assert.equal(await codigoDaChave({ kty: "EC", crv: "P-256", x: "a".repeat(43), y: "b".repeat(43) }) === codigo, false);
   });
 
+  test("a data em que o login acaba pelo banco (0078): entra a do login de agora, e a de outra versão não", async () => {
+    const apoio = (await import(pathToFileURL(APOIO).href)) as { banco: () => Promise<any> };
+    const db = await apoio.banco();
+    const pc = await db.computador("pc");
+    const [a, b] = [await db.conta(pc, "a@exemplo.com"), await db.conta(pc, "b@exemplo.com")];
+    const n = new NuvemRpc({ chamar: (fn, args) => db.rpc(pc, fn, args), horaDoServidor: async () => null });
+    const ate = new Date(Date.now() + 20 * 86_400_000).toISOString();
+    const [{ versao }] = await db.sql("select versao from public.cofre where conta_id = $1", [a]);
+    assert.deepEqual(await n.loginAte([{ conta_id: a, versao: String(versao), ate }, { conta_id: b, versao: "999", ate }]), { ok: true });
+    const linhas = await db.sql("select id, login_ate from public.contas");
+    const de = (id: string) => linhas.find((l: { id: string }) => l.id === id).login_ate;
+    assert.equal(new Date(de(a)).toISOString(), ate);
+    assert.equal(de(b), null);
+  });
+
   test("frase de emergência pelo banco (computador já ligado que perdeu a chave): a chave chega igual, uma vez", async () => {
     const apoio = (await import(pathToFileURL(APOIO).href)) as { banco: () => Promise<any> };
     const db = await apoio.banco();

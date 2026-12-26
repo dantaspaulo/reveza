@@ -316,6 +316,9 @@ export class BancoFalso {
   /** A leitura de uso que a nuvem tem de cada conta (0.25.1), como o agente_uso_contas devolve; `usoContasErro`: a falha. */
   usoContas: UsoContaNuvem[] = [];
   usoContasErro: ErroNuvem | null = null;
+  /** Até quando vale o login de cada conta (0078), em milissegundos; `loginAteErro`: a falha (a nuvem de antes não tem a função). */
+  loginAte = new Map<string, number>();
+  loginAteErro: Error | null = null;
   /** A conta de cada trilha, por computador e empresa: o teste decide (o agente_trilhas de verdade escolhe). */
   trilhas = new Map<string, Map<string, { conta: string; versao: number; motivo: string }>>();
   /** As empresas pedidas na última chamada de cada computador. */
@@ -481,6 +484,15 @@ export class NuvemFalsa implements Nuvem {
     this.registrarChamada("usoContas");
     if (this.banco.usoContasErro) throw this.banco.usoContasErro;
     return this.banco.usoContas.map((c) => ({ ...c, janelas: c.janelas.map((j) => ({ ...j })) }));
+  }
+
+  // como a agente_login_ate (0078): só a data do login de agora
+  async loginAte(lista: { conta_id: string; versao: string; ate: string }[]) {
+    this.registrarChamada("loginAte", lista.map((l) => ({ ...l })));
+    const b = this.banco;
+    if (b.loginAteErro) throw b.loginAteErro;
+    for (const l of lista) if (String(b.contas.get(l.conta_id)?.cofre?.versao) === l.versao) b.loginAte.set(l.conta_id, Date.parse(l.ate));
+    return { ok: true };
   }
 
   /** A nuvem responde que a conta em uso já não é da unidade (ela decidiu outra antes de o agente saber). */
