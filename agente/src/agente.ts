@@ -259,6 +259,8 @@ export class Agente {
   private emRegistro = false;
   private aviso: string | null = null;
   private semLivre: string | null = null;
+  /** A conta em uso cuja posse a nuvem não deu, já avisada: outra vez que ela falte é outro aviso (0.33.8). */
+  private semPosse: string | null = null;
   /** Os episódios de aviso/sem-livre do ciclo do agy, separados dos do Claude (o texto não se mistura). */
   private avisoAgy: string | null = null;
   private semLivreAgy: string | null = null;
@@ -2166,7 +2168,9 @@ export class Agente {
   private async garantirPosseDaAtiva(): Promise<void> {
     const ativa = this.estado.ativa;
     const c = ativa ? this.estado.contas[ativa] : null;
-    if (!ativa || !c?.contaId || this.posse!.temPosseDeUso(ativa)) return;
+    if (this.semPosse !== ativa) this.semPosse = null; // saiu de uso: se voltar sem a posse, é outro aviso
+    if (!ativa || !c?.contaId) return;
+    if (this.posse!.temPosseDeUso(ativa)) return void (this.semPosse = null);
     // o login próprio (0.28.0) não usa posse: a posse é do login comum, que segue com outro computador
     if (c.proprio) return;
     // A nuvem só dá posse de uso da conta que ela atribuiu a este computador; se atribuiu outra, a troca vem já.
@@ -2175,9 +2179,10 @@ export class Agente {
     if (!this.estado.nuvem.atribuicaoConta && this.loginGuardado?.livre(ativa) === false) return;
     const r = await this.posse!.pegar(ativa, "uso");
     if (r.ok) {
+      this.semPosse = null;
       await this.posse!.conferirCopiaDaAtiva(ativa);
-    } else if (this.semLivre !== `posse:${ativa}`) {
-      this.semLivre = `posse:${ativa}`;
+    } else if (this.semPosse !== ativa) {
+      this.semPosse = ativa;
       this.trocador.evento("alerta", `${c.email} está em uso aqui, mas a nuvem não deu a posse (${r.erro ?? "sem motivo"}).`, { conta: ativa });
     }
   }

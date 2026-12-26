@@ -407,3 +407,40 @@ describe("a faxina da partida", () => {
     assert.equal(banco.donoDaPosse(b.contaId), null);
   });
 });
+
+describe("a conta em uso que a nuvem não deixa na posse deste computador", () => {
+  test("a posse faltou, voltou e faltou de novo: um aviso de cada vez, e nenhum repetido (0.33.8)", async () => {
+    const { aId } = await preparar();
+    const avisos = () => e().eventos.filter((x) => /não deu a posse/.test(x.texto)).length;
+    const buscas = async (n: number) => {
+      for (let i = 0; i < n; i++) {
+        await m.relogio.avancar(5_000);
+        await m.agente.busca();
+        await m.agente.esperar();
+      }
+    };
+    const faltou = async () => {
+      // a nuvem mandou a conta para cá, e o computador de antes ainda não a soltou
+      banco.posse.set(aId, { pc: "pc-2", motivo: "uso", expira: m.relogio.agora() + 60_000 });
+      posse().posses.clear();
+      await buscas(4);
+      return avisos();
+    };
+    assert.equal(await faltou(), 1);
+    // no pedido da própria busca, e logo em seguida ela se perde; e por outro caminho, sem a busca pedir
+    for (const n of [1, 2]) {
+      banco.posse.delete(aId);
+      if (n === 2) await posse().pegar(e().ativa!, "uso");
+      await buscas(1);
+      assert.equal(posse().temPosseDeUso(e().ativa!), true, "preparo: a posse voltou");
+      assert.equal(avisos(), n);
+      assert.equal(await faltou(), n + 1);
+    }
+    // outra conta entrou em uso no meio, e a de antes voltou
+    const a = e().ativa;
+    e().ativa = null;
+    await buscas(1);
+    e().ativa = a;
+    assert.equal(await faltou(), 4);
+  });
+});
