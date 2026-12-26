@@ -2,6 +2,9 @@
 // segura por dias uma conta com folga, e outro computador bate no limite sem conta livre. A nuvem só passa adiante o
 // login que o agente do dono avisou estar guardado fora do alcance das sessões (a marca na linha da atribuição), porque
 // quem acorda com o login à mão o renova antes de falar com a nuvem e derruba o de quem recebeu.
+//
+// E só depois que esse login venceu (0077, 0.33.9): sem notícia, a nuvem não sabe se o computador dorme ou se segue em uso
+// sem falar com ela (o serviço parou, ou a rede até ela caiu). Até o login vencer, as sessões dele ainda podem usá-lo.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { banco } from "./apoio.mjs";
@@ -54,6 +57,11 @@ async function dormir(b, pc, conta, min) {
   await b.sql("delete from public.posse where conta_id = $1", [conta]);
 }
 
+// O login do cofre (o mesmo que as sessões do dono têm) vence daqui a `quando`, ou venceu, com o sinal de menos.
+async function vencer(b, conta, quando) {
+  await b.sql("update public.cofre set expira_em = now() + $2::interval where conta_id = $1", [conta, quando]);
+}
+
 async function semana(b, conta, pct, reset = "3 days") {
   await b.sql(`insert into public.uso_janelas (conta_id, tipo, pct, reset_em, lido_em, fonte)
                values ($1, 'seven_day', $2, now() + $3::interval, now(), 'api')
@@ -70,9 +78,9 @@ async function linha(b, pc) {
   return l ?? null;
 }
 
-// O mini trabalha na "cheia", que encheu; o note guardou o login da "folga" e saiu do ar há `min` minutos.
-async function palco({ ligada = true, min = 20, marcado = true, auto = true, pctFolga = 5 } = {}) {
-  const b = await banco();
+// O mini trabalha na "cheia", que encheu; o note guardou o login da "folga" e saiu do ar há `min` minutos. O login dela venceu.
+async function palco({ ligada = true, min = 20, marcado = true, auto = true, pctFolga = 5, vence = "-30 minutes", ate = null } = {}) {
+  const b = await banco({ ate });
   await b.config("auto", auto);
   await b.config("modo", "limiar");
   if (ligada !== null) await b.config("ceder_dormindo", ligada);
@@ -89,6 +97,7 @@ async function palco({ ligada = true, min = 20, marcado = true, auto = true, pct
   await posse(b, note, folga);
   const resposta = marcado ? await marcar(b, note, folga) : null;
   await dormir(b, note, folga, min);
+  await vencer(b, folga, vence);
   return { b, mini, note, cheia, folga, resposta };
 }
 
@@ -102,7 +111,62 @@ async function nadaMudou({ b, mini, note, cheia, folga }, oque) {
   assert.equal(await b.atribuida(note), folga, oque);
 }
 
-test("o caso de 12/12: fora do ar há 20 min, com o login guardado, cede a conta a quem bateu o limite", async () => {
+test("em uso sem falar com a nuvem (o serviço parou, ou a rede até ela caiu): fica com a conta enquanto o login dela vale", async () => {
+  // a pessoa segue trabalhando no note, e a nuvem não vê nada: a marca já estava de pé, e a última sessão é de antes
+  for (const min of [16, 61, 5 * 60]) {
+    const p = await palco({ min, vence: "2 hours" });
+    await limite(p.b, p.mini, p.cheia);
+    await p.b.sql("select public.decidir()");
+    await nadaMudou(p, `${min} min sem notícia`);
+    assert.notEqual(await marca(p.b, p.note), null, "a marca segue de pé: quem segura é o login que ainda vale");
+    assert.equal(await eventos(p.b, "alerta", "sem_livre"), 1, "quem encheu recebe o aviso de sempre");
+    assert.equal(await eventos(p.b, "aviso", "dormindo_sem_guarda"), 0, "e o painel não culpa a marca, que está de pé");
+  }
+});
+
+test("numa nuvem que já está na 0076, a conta de quem está em uso saía; com a 0077 por cima, fica, e a marca de pé não se perde", async () => {
+  const antes = await palco({ vence: "2 hours", ate: "0076" });
+  await limite(antes.b, antes.mini, antes.cheia);
+  assert.equal(await antes.b.atribuida(antes.mini), antes.folga, "o defeito: a conta saiu da mão de quem trabalhava");
+  assert.equal(await antes.b.atribuida(antes.note), null);
+  const p = await palco({ vence: "2 hours", ate: "0076" });
+  const v = await marca(p.b, p.note);
+  await p.b.migrarDe("0077");
+  assert.equal(await marca(p.b, p.note), v);
+  await limite(p.b, p.mini, p.cheia);
+  await nadaMudou(p, "com a 0077");
+  await vencer(p.b, p.folga, "-16 minutes");
+  await p.b.sql("select public.decidir()");
+  assert.equal(await p.b.atribuida(p.mini), p.folga, "vencido o login, a mesma marca serve");
+});
+
+test("o notebook que dorme há dois dias empresta: o login dele venceu na primeira noite", async () => {
+  const p = await palco({ min: 2 * 24 * 60, vence: "-40 hours" });
+  await limite(p.b, p.mini, p.cheia);
+  assert.equal(await p.b.atribuida(p.mini), p.folga);
+  assert.equal(await p.b.atribuida(p.note), null);
+});
+
+test("o login venceu há 16 min, a conta sai; há 14, ainda não (a folga é da diferença entre os relógios); sem saber quando vence, nunca", async () => {
+  const sim = await palco({ min: 5 * 60, vence: "-16 minutes" });
+  await limite(sim.b, sim.mini, sim.cheia);
+  assert.equal(await sim.b.atribuida(sim.mini), sim.folga);
+  for (const vence of ["-14 minutes", "0 minutes", null]) {
+    const nao = await palco({ min: 5 * 60, vence });
+    await limite(nao.b, nao.mini, nao.cheia);
+    await nadaMudou(nao, `vence: ${vence}`);
+    assert.equal(await eventos(nao.b, "aviso", "dormindo_sem_guarda"), 0);
+  }
+  // e o mesmo computador, na hora em que o login passa da folga, cede na decisão seguinte, sem ninguém pedir
+  const p = await palco({ min: 5 * 60, vence: "1 hour" });
+  await p.b.sql("select public.decidir()");
+  await nadaMudou(p, "falta 1 h");
+  await vencer(p.b, p.folga, "-16 minutes");
+  await p.b.sql("select public.decidir()");
+  assert.equal(await p.b.atribuida(p.mini), p.folga);
+});
+
+test("o caso de 12/12: fora do ar há 20 min, com o login guardado e já vencido, cede a conta a quem bateu o limite", async () => {
   const p = await palco();
   assert.equal(p.resposta.ok, true, JSON.stringify(p.resposta));
   await limite(p.b, p.mini, p.cheia);
@@ -119,7 +183,7 @@ test("o caso de 12/12: fora do ar há 20 min, com o login guardado, cede a conta
   assert.equal(await p.b.atribuida(p.mini), p.folga, "e quem recebeu fica com ela");
 });
 
-test("16 min fora do ar cede; 14 min não", async () => {
+test("com o login vencido, 16 min fora do ar cede; 14 min não", async () => {
   const sim = await palco({ min: 16 });
   await limite(sim.b, sim.mini, sim.cheia);
   assert.equal(await sim.b.atribuida(sim.mini), sim.folga);
@@ -142,6 +206,8 @@ test("desligada (falsa, ausente ou com valor estranho), nada cede e nenhuma marc
     await nadaMudou(p, String(valor));
     assert.equal(await eventos(p.b, "alerta", "sem_livre"), 1);
     assert.equal(await eventos(p.b, "aviso", "dormindo_sem_guarda"), 0, "nem o aviso novo");
+    const [{ pode }] = await p.b.sql("select public.rvz_pode_ceder_dormindo($1, $2, $3, $4) pode", [p.note.pc, p.folga, p.mini.pc, p.cheia]);
+    assert.equal(pode, false, "a condição sozinha também diz não");
   }
 });
 
@@ -165,6 +231,8 @@ test("a configuração nasce desligada, só aceita verdadeiro ou falso, e só o 
 test("quem não pode ceder: cada motivo, sozinho, segura a conta com o dono", async () => {
   const casos = {
     "sem a marca": (p) => p.b.sql("update public.atribuicao set guardado_versao = null where computador_id = $1", [p.note.pc]),
+    "o login do cofre ainda vale": (p) => vencer(p.b, p.folga, "1 minute"),
+    "sem saber quando o login do cofre vence": (p) => vencer(p.b, p.folga, null),
     "marca de outra versão do cofre": (p) => p.b.sql("update public.cofre set versao = versao + 1 where conta_id = $1", [p.folga]),
     "sessão há 45 min": (p) => sessao(p.b, p.note, 45, [p.folga]),
     "limite há 30 min": (p) => p.b.sql(`insert into public.eventos (em, tipo, texto, dados)
@@ -246,6 +314,54 @@ test("sem a marca, avisa no painel por que a conta não veio, uma vez por hora; 
   assert.equal(await eventos(sem.b, "aviso", "dormindo_sem_guarda"), 0, "a conta também não serviria");
 });
 
+test("vale o vencimento que o dono mandou junto com o login novo: renovou, a conta fica; o que ele mandou venceu, sai", async () => {
+  const b64 = (n) => Buffer.alloc(n, 7).toString("base64");
+  for (const [horas, sai] of [[8, false], [-1, true]]) {
+    // o login de antes diz o contrário do novo: quem decidisse por ele erraria nos dois casos
+    const p = await palco({ marcado: false, vence: sai ? "6 hours" : "-3 hours" });
+    await p.b.sql("update public.computadores set visto_em = now() where id = $1", [p.note.pc]);
+    await posse(p.b, p.note, p.folga);
+    const r = await p.b.rpc(p.note, "agente_devolver_cofre", { p_conta: p.folga, p_cifrado: b64(40), p_nonce: b64(12),
+      p_versao_anterior: await versaoDoCofre(p.b, p.folga), p_expira_em: new Date(Date.now() + horas * 3600_000).toISOString() });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal((await marcar(p.b, p.note, p.folga)).ok, true);
+    await dormir(p.b, p.note, p.folga, 20);
+    await limite(p.b, p.mini, p.cheia);
+    assert.equal(await p.b.atribuida(p.mini), sai ? p.folga : p.cheia, `vence em ${horas} h`);
+  }
+});
+
+test("quem bateu o limite e não tenta mais há 5 h não recebe a conta à toa; na tentativa seguinte, recebe na hora", async () => {
+  for (const [ha, recebe] of [["4 hours 30 minutes", true], ["5 hours 30 minutes", false]]) {
+    const p = await palco({ min: 7 * 60, vence: "1 hour" });
+    await usar(p.b, p.mini, p.cheia, "chegou a 99%", "9 hours");
+    await limite(p.b, p.mini, p.cheia);
+    await nadaMudou(p, "o login ainda vale");
+    // as sessões do mini pararam no limite, e o login de quem dorme venceu nesse meio tempo
+    await p.b.sql("delete from public.sessoes where computador_id = $1", [p.mini.pc]);
+    await p.b.sql("update public.eventos set em = now() - $2::interval where tipo = 'limite' and dados ->> 'computador' = $1", [p.mini.pc, ha]);
+    await vencer(p.b, p.folga, "-16 minutes");
+    await p.b.sql("select public.decidir()");
+    assert.equal(await p.b.atribuida(p.mini), recebe ? p.folga : p.cheia, ha);
+    if (recebe) continue;
+    await nadaMudou(p, "ninguém ali pede conta");
+    await limite(p.b, p.mini, p.cheia);
+    assert.equal(await p.b.atribuida(p.mini), p.folga, "a tentativa seguinte");
+  }
+});
+
+test("sem a marca e com o login ainda valendo, não avisa: a conta também não sairia com ela; vencido o login, avisa", async () => {
+  const p = await palco({ marcado: false, vence: "3 hours" });
+  await limite(p.b, p.mini, p.cheia);
+  await p.b.sql("select public.decidir()");
+  await nadaMudou(p, "sem a marca, login valendo");
+  assert.equal(await eventos(p.b, "aviso", "dormindo_sem_guarda"), 0);
+  await vencer(p.b, p.folga, "-16 minutes");
+  await p.b.sql("select public.decidir()");
+  await nadaMudou(p, "sem a marca, login vencido");
+  assert.equal(await eventos(p.b, "aviso", "dormindo_sem_guarda"), 1);
+});
+
 test("o aviso da conta que não foi cedida não cala o de 90% da mesma conta", async () => {
   const p = await palco({ marcado: false });
   await limite(p.b, p.mini, p.cheia);
@@ -269,9 +385,27 @@ test("entre dois fora do ar, sai a conta com mais folga na semana; o outro fica 
   await posse(p.b, air, melhor);
   assert.equal((await marcar(p.b, air, melhor)).ok, true);
   await dormir(p.b, air, melhor, 30);
+  await vencer(p.b, melhor, "-1 hour");
   await limite(p.b, p.mini, p.cheia);
   assert.equal(await p.b.atribuida(p.mini), melhor, "2% da semana ganha de 10%, mesmo com mais uso nas 5 h");
   assert.equal(await p.b.atribuida(p.note), p.folga);
+});
+
+test("entre dois fora do ar, o que pode estar em uso não segura o outro: sai a conta do que tem o login vencido", async () => {
+  const p = await palco();
+  const air = await p.b.computador("air");
+  await versao(p.b, air, "0.33.1");
+  const melhor = await p.b.conta(p.mini, "melhor@exemplo.com", 1);
+  await p.b.sql("delete from public.posse");
+  await usar(p.b, air, melhor);
+  await semana(p.b, melhor, 2);
+  await posse(p.b, air, melhor);
+  assert.equal((await marcar(p.b, air, melhor)).ok, true);
+  await dormir(p.b, air, melhor, 30);
+  await vencer(p.b, melhor, "4 hours");
+  await limite(p.b, p.mini, p.cheia);
+  assert.equal(await p.b.atribuida(p.mini), p.folga);
+  assert.equal(await p.b.atribuida(air), melhor);
 });
 
 test("havendo conta livre ou computador ligado e parado, a de quem está fora do ar não sai", async () => {
