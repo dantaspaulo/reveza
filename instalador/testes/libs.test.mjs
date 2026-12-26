@@ -10,6 +10,7 @@ import { Vercel, listar } from "../lib/vercel.mjs";
 import { criarProjeto, conferirToken, organizacoes, projetos, regiaoSugerida } from "../lib/supabase.mjs";
 import { dnsPronto, dominioPedido, dominioValido, passosCloudflare, passosDns } from "../lib/dominio.mjs";
 import { acharChatTelegram, testar } from "../lib/alertas.mjs";
+import * as programa from "../lib/programa.mjs";
 import { COMANDOS_COM_CONVERSA, COMANDOS_DE_CONTA, COMANDOS_SEM_CONVERSA, copiarEstado, criarLancador, criarLancadorClaude, gravarConfigLocal, gravarInstalacao, lancadorWindows, lerInstalacao, linhaPath, voltarAtualizacao } from "../lib/programa.mjs";
 import { emailValido, senhaForte, t } from "../lib/texto.mjs";
 import { completarRecuperada, dadosDaInstalacao, instalacaoNoDisco, lerArgs, semNuvemPrevisto, soEsteComputador } from "../instalar.mjs";
@@ -511,6 +512,111 @@ test("os comandos de conta (auth, setup-token) nunca abrem na trilha: o login ma
   } finally { limpar(); }
 });
 
+/** As listas da 0.33.7 (vazias numa versão anterior: ali estes testes falham pelo comportamento, e não pela importação). */
+const { OPCOES_ANTES_DO_COMANDO = [], COMANDOS_SO_NO_COMECO = [], COMANDOS_DE_DUAS_PALAVRAS = [], DUAS_PALAVRAS_COM_CONVERSA = [] } = programa;
+const UMA_OPCAO = [["--verbose"], ["--dangerously-skip-permissions"]];
+const COM_OPCAO = [...UMA_OPCAO, ["--verbose", "--dangerously-skip-permissions"], ["--dangerously-skip-permissions", "--verbose", "--verbose"]];
+
+/** O lançador num projeto SEM conta livre e com a espera desligada: comando roda (saída 0), conversa sai 78 sem abrir. */
+function rodarSemConta(l, d, args, input = "") {
+  const antes = l.perguntas().length;
+  const r = spawnSync(SH_DO_TESTE, [l.arq, ...args], { cwd: d, env: { ...l.env, REVEZA_ESPERA_S: "0" }, encoding: "utf8", input, timeout: 20_000 });
+  return { ...r, novas: l.perguntas().slice(antes) };
+}
+
+test("lançador (0.33.7): opção sem valor antes do comando não faz dele uma conversa, e os escondidos também não esperam", { skip: process.platform === "win32" }, () => {
+  const { d, limpar } = pasta();
+  try {
+    const l = montarEspera(d, ["bloqueio"]);
+    const soltos = [["workspace-trust", "--json"], ["edit-hook", "--json"], ["project", "purge"], ["project", "purge", "--dry-run"], ["sandbox", "status"]];
+    const comandos = [
+      ["accept-program"], ["mcp", "list"], ["doctor"], ["update"], ["upgrade"], ["plugin", "list"], ["plugins", "list"], ["purge"], ["auto-mode"],
+      ["import"], ["install"], ["--version"], ["-v"], ["--help"], ["-h"], ...soltos,
+    ];
+    // cada comando com uma das opções (as duas se revezam), e um deles com todas as combinações
+    // o vizinho de um que conversa, e a opção que abre conversa depois do "--", onde é só o texto de outro programa
+    const vizinhos = [["auto-mode", "config"], ["plugin", "install", "eval"], ["mcp", "add", "x", "--", "echo", "--bg"], ["--verbose", "mcp", "add", "x", "--", "echo", "--tmux"], ["mcp", "add", "x", "-e", "A=--bg"]];
+    const casos = [...soltos, ...vizinhos, ...comandos.map((c, i) => [...UMA_OPCAO[i % 2], ...c]), ...COM_OPCAO.map((o) => [...o, "mcp", "list"])];
+    for (const args of casos) {
+      const nome = args.join(" ");
+      const r = rodarSemConta(l, d, args, "entrada do comando");
+      assert.equal(r.status, 0, `${nome}: ${r.stderr}`);
+      assert.equal(r.stdout.trim(), `dir= trilha= args=${nome} entrada=entrada do comando`, `${nome}: os argumentos e a entrada chegam inteiros`);
+      assert.equal(r.novas.length, 1, `${nome}: perguntou uma vez`);
+      assert.match(r.novas[0], /--sem-conversa/, `${nome}: o agente responde pelo que sabe`);
+      assert.doesNotMatch(r.novas[0], /--pid/, `${nome}: sem o processo`);
+    }
+  } finally { limpar(); }
+});
+
+test("lançador (0.33.7): o login feito à mão com uma opção antes também não vai para a pasta da conta do projeto", { skip: process.platform === "win32" }, () => {
+  const { d, limpar } = pasta();
+  try {
+    const l = montarEspera(d, ["trilha"]);
+    for (const args of COM_OPCAO.flatMap((o) => [[...o, "auth", "login"], [...o, "setup-token"]])) {
+      const nome = args.join(" ");
+      const r = rodarSemConta(l, d, args);
+      assert.equal(r.status, 0, `${nome}: ${r.stderr}`);
+      assert.equal(r.stdout.trim(), `dir= trilha= args=${nome} entrada=`, `${nome}: na conta em uso, sem a pasta da trilha`);
+      assert.equal(r.novas.length, 0, `${nome}: nem pergunta ao agente`);
+    }
+  } finally { limpar(); }
+});
+
+test("lançador (0.33.7): na dúvida é conversa: um pedido nunca vira comando e abre fora da conta do projeto", { skip: process.platform === "win32" }, () => {
+  const { d, limpar } = pasta();
+  try {
+    const l = montarEspera(d, ["bloqueio"]);
+    const casos = [
+      // só valem como a primeira palavra: com uma opção antes, o Claude Code os lê como o texto do pedido
+      ["--verbose", "logs", "x"], ["--verbose", "stop", "x"], ["--dangerously-skip-permissions", "rm", "x"], ["--dangerously-skip-permissions", "kill", "x"],
+      // opção com valor, de valor opcional, de vários valores, com "=", desconhecida: a palavra seguinte pode ser o valor dela
+      ["--model", "haiku", "mcp", "list"], ["--debug", "mcp", "list"], ["-d", "auth", "login"], ["--allowedTools", "Bash", "mcp"], ["--resume", "mcp"],
+      ["--verbose", "--debug", "mcp"], ["--verbose", "--model", "haiku", "mcp"], ["--verbose=true", "mcp"], ["--opcao-nova", "mcp"], ["-c", "auth", "status"],
+      // o pedido sem tela e o texto depois de "--"
+      ["-p", "mcp"], ["--verbose", "-p", "mcp"], ["-p", "--verbose", "auth", "login"], ["--verbose", "--print", "auth"], ["--", "mcp", "list"], ["--verbose", "--", "mcp"],
+      // o nome do comando dentro de um texto só, ou depois de outra palavra
+      ["mcp list"], ["--verbose", "mcp list"], ["project purge"], ["project purge", ""], ["--verbose", "sandbox status"], ["--verbose", "oi", "mcp"], ["", "mcp"], ["--verbose", "", "mcp"],
+      // o começo de um pedido
+      ["project"], ["project", "oi"], ["--verbose", "project", "oi"], ["sandbox"], ["sandbox", "oi"], ["purge project"], ["project", "", "purge"],
+      // chamam o modelo, embora a primeira palavra seja de um comando que não conversa
+      ["plugin", "eval"], ["plugin", "eval", "x", "--json"], ["--verbose", "plugins", "eval", "x"], ["auto-mode", "critique"], ["--dangerously-skip-permissions", "auto-mode", "critique"],
+      // uma conversa em segundo plano ou no tmux, com o comando como texto
+      ["mcp", "--bg"], ["--verbose", "mcp", "list", "--bg"], ["doctor", "--background"], ["auth", "status", "--bg"], ["--dangerously-skip-permissions", "auth", "login", "--bg"],
+      ["logs", "--bg"], ["--bg", "mcp"], ["mcp", "list", "--worktree", "x", "--tmux"], ["sandbox", "status", "-w", "x", "--tmux=classic"],
+      // deixaram de ser comando do Claude Code: hoje são o texto de um pedido
+      ["config"], ["config", "list"], ["--verbose", "config"], ["migrate-installer"], ["--dangerously-skip-permissions", "migrate-installer"],
+      // opções sozinhas, como o OpenBot e o terminal abrem uma conversa
+      [], ["--verbose"], ["--dangerously-skip-permissions"], ["--verbose", "--output-format", "stream-json"], ["--output-format", "stream-json", "--verbose"],
+    ];
+    for (const args of casos) {
+      const nome = JSON.stringify(args);
+      const r = rodarSemConta(l, d, args);
+      assert.equal(r.status, 78, `${nome}: ${r.stdout}${r.stderr}`);
+      assert.equal(r.stdout, "", `${nome}: não abriu fora da conta do projeto`);
+      assert.equal(r.novas.length, 1, nome);
+      assert.match(r.novas[0], /--pid \d+$/, `${nome}: pergunta com o processo, como toda conversa`);
+    }
+  } finally { limpar(); }
+});
+
+test("lançador (0.33.7): os argumentos chegam inteiros ao assistente, na mesma ordem", { skip: process.platform === "win32" }, () => {
+  const { d, limpar } = pasta();
+  try {
+    const l = montarEspera(d, ["trilha"]);
+    writeFileSync(path.join(d, "bin-real", "claude"), '#!/bin/sh\nfor x in "$@"; do printf "[%s]" "$x"; done\n', { mode: 0o755 });
+    for (const args of [
+      ["--verbose", "mcp", "add", "x", "--", "um dois", "", "*", "$HOME", "`id`", "a'b\"c", "\\n", "linha 1\nlinha 2"],
+      ["--verbose", "--dangerously-skip-permissions", "auth", "login", "", "x y"], ["kill", "", "a b"], ["project", "purge", "um dois", ""],
+      ["--verbose", "-p", "um  dois", "", "*"], ["--dangerously-skip-permissions", ""],
+    ]) {
+      const r = rodarSemConta(l, d, args);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.stdout, args.map((x) => `[${x}]`).join(""));
+    }
+  } finally { limpar(); }
+});
+
 test("plano B versão 2 (regra 5): número com zero à esquerda vale em decimal, e o passo fica entre 1 e 60 s sem passar do prazo", { skip: process.platform === "win32" }, async () => {
   {
     // 08 é octal inválido no $(( )): a conta derrubava o lançador
@@ -645,11 +751,57 @@ test("plano B versão 2 (regra 4): todo comando da ajuda do Claude Code instalad
   }
   assert.ok(comandos.length >= 5, `achei os comandos: ${comandos.join(", ")}`);
   // "help" fica de fora de propósito (programa.mjs): pode ser o começo de um pedido, e esperar a conta é o lado seguro
-  const classificados = [...COMANDOS_SEM_CONVERSA, ...COMANDOS_DE_CONTA, ...COMANDOS_COM_CONVERSA];
+  const classificados = [...COMANDOS_SEM_CONVERSA, ...COMANDOS_SO_NO_COMECO, ...COMANDOS_DE_CONTA, ...COMANDOS_COM_CONVERSA];
   const faltam = comandos.filter((c) => c !== "help" && !classificados.includes(c));
-  assert.deepEqual(faltam, [], "o Claude Code tem comando novo: decida se conversa e ponha numa das três listas (instalador/lib/programa.mjs)");
+  assert.deepEqual(faltam, [], "o Claude Code tem comando novo: decida se conversa e ponha numa das listas (instalador/lib/programa.mjs)");
   const repetidos = classificados.filter((c, i) => classificados.indexOf(c) !== i);
   assert.deepEqual(repetidos, [], "cada comando numa lista só");
+});
+
+/** Roda o Claude Code de verdade numa casa vazia, sem nada do ambiente da pessoa, seis de cada vez. */
+async function ajudas(real, casa, formas) {
+  const env = { HOME: casa, CLAUDE_CONFIG_DIR: path.join(casa, ".claude"), PATH: process.env.PATH, TMPDIR: casa, LANG: "en_US.UTF-8", DISABLE_AUTOUPDATER: "1" };
+  const uma = (args) => new Promise((ok) => {
+    const p = spawn(real, args, { cwd: casa, env, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    p.stdout.on("data", (b) => (out += b));
+    p.stderr.on("data", (b) => (out += b));
+    const teto = setTimeout(() => p.kill("SIGKILL"), 45_000);
+    p.on("error", (e) => ok(e.message));
+    p.on("close", () => { clearTimeout(teto); ok(out); });
+  });
+  const saidas = [];
+  const fila = formas.map((args, i) => ({ args, i }));
+  await Promise.all(Array.from({ length: 6 }, async () => { for (let x = fila.shift(); x; x = fila.shift()) saidas[x.i] = await uma(x.args); }));
+  return saidas;
+}
+
+test("lançador (0.33.7): cada palavra das listas ainda é comando no Claude Code instalado, e as opções puladas não levam valor", { skip: process.platform === "win32" }, async (t) => {
+  const real = claudeDeVerdade();
+  if (!real) return t.skip("sem o Claude Code neste computador");
+  const { d, limpar } = pasta();
+  try {
+    const versao = /^(\d+)\.(\d+)\.(\d+)/.exec((await ajudas(real, d, [["--version"]]))[0]);
+    if (!versao) return t.skip("a versão do Claude Code não abriu");
+    const [a, b, c] = versao.slice(1).map(Number);
+    if (a < 2 || (a === 2 && (b < 1 || (b === 1 && c < 358)))) return t.skip(`as listas foram revistas no 2.1.358, e aqui está o ${versao[0]}`);
+    assert.ok(OPCOES_ANTES_DO_COMANDO.length && COMANDOS_SO_NO_COMECO.length && COMANDOS_DE_DUAS_PALAVRAS.length, "as listas existem");
+    // "claude <palavra> --help" mostra a ajuda da palavra; se ela não é comando, a ajuda geral ("claude [options] ..."). Nas de duas palavras, a
+    // linha de uso tem de trazer a segunda: "claude project xx --help" mostra a de "project"
+    const palavras = [...COMANDOS_SEM_CONVERSA, ...COMANDOS_DE_CONTA].filter((x) => !x.startsWith("-")).concat(COMANDOS_DE_DUAS_PALAVRAS, DUAS_PALAVRAS_COM_CONVERSA).map((x) => x.split(" "));
+    const formas = [
+      ["--help"], ...palavras.map((x) => [...x, "--help"]), ...palavras.map((x) => [...OPCOES_ANTES_DO_COMANDO, ...x, "--help"]),
+      ...OPCOES_ANTES_DO_COMANDO.map((o) => [o, "mcp", "--help"]), ...COMANDOS_SO_NO_COMECO.map((x) => [x, "--help"]),
+    ];
+    const [geral, ...r] = await ajudas(real, d, formas);
+    assert.match(geral, /^Usage: claude \[options\]/, "a ajuda geral começa como sempre");
+    const nome = (x) => `claude ${x.join(" ")}`;
+    assert.deepEqual(formas.slice(1).filter((_, i) => !r[i]).map(nome), [], "a ajuda não saiu a tempo (45 s): o computador está cheio, rode de novo");
+    const segunda = (x) => [...COMANDOS_DE_DUAS_PALAVRAS, ...DUAS_PALAVRAS_COM_CONVERSA].find((y) => x.join(" ").includes(`${y} --help`))?.split(" ")[1] ?? "";
+    const errados = formas.slice(1).filter((x, i) => !new RegExp(`^Usage: claude [a-z][a-z|-]*${segunda(x) && ` ${segunda(x)}\\b`}`).test(r[i])).map(nome);
+    assert.deepEqual(errados, [], "não é mais comando: hoje é o texto de um pedido, e o lançador o abriria fora da conta do projeto (instalador/lib/programa.mjs)");
+    for (const o of OPCOES_ANTES_DO_COMANDO) assert.match(geral, new RegExp(`^ +${o}(?: {2,}\\S.*)?$`, "m"), `${o} segue sem valor na ajuda`);
+  } finally { limpar(); }
 });
 
 test("Windows: o reveza.cmd roda em UTF-8 (caminho com acento), volta à página de código e devolve a saída do agente", () => {

@@ -274,9 +274,9 @@ function aspasSh(s) {
  * primeira mensagem na entrada), e o sleep da espera roda com wait, para Ctrl+C e sinal de encerrar saírem na hora.
  */
 /**
- * Os comandos do Claude Code pelo primeiro argumento, tirados do `claude --help` (2.1.331, revisto no 2.1.358). Um teste compara com a ajuda
- * do Claude Code instalado e falha com comando novo sem lista: cada um se decide de propósito. "help" fica fora de
- * propósito: pode ser o começo de um pedido, e esperar a conta é o lado seguro.
+ * Os comandos do Claude Code, tirados do `claude --help` (2.1.331, revisto no 2.1.358). Dois testes comparam com o Claude Code instalado: comando
+ * novo na ajuda precisa entrar numa lista, e palavra que deixou de ser comando precisa sair. "help" fica fora de propósito: pode ser o começo de
+ * um pedido, e esperar a conta é o lado seguro.
  *
  * Os que não abrem conversa: o lançador pergunta sem o processo e com `--sem-conversa` (o agente responde pelo que já
  * sabe: não anota, não pede conta à nuvem nem segura a conta em uso) e nunca espera a conta do projeto.
@@ -285,17 +285,41 @@ function aspasSh(s) {
  * conversa e não chama o modelo (visto no 2.1.358, no macOS, sem nada a liberar). Da 0.25.0 à 0.33.3 ficou entre os que
  * conversam. Num Claude Code anterior ao 2.1.337 ele seria o texto de um pedido e abriria sem esperar a conta do projeto:
  * aceito de propósito, porque quem o digita segue o aviso de uma versão que tem o comando.
+ *
+ * "edit-hook" e "workspace-trust" não aparecem na ajuda: quem os chama é a extensão do VS Code (0.33.7). "config" e "migrate-installer" saíram na
+ * 0.33.7: não são mais comandos, e `claude config` é um pedido com esse texto, que abria fora da conta do projeto. Num Claude Code tão antigo que
+ * não tenha um dos que entraram na 0.33.7, vale o mesmo aceite do accept-program.
  */
 export const COMANDOS_SEM_CONVERSA = [
-  "-v", "--version", "-h", "--help", "accept-program", "auto-mode", "config", "doctor", "import", "install", "kill",
-  "logs", "mcp", "migrate-installer", "plugin", "plugins", "purge", "rm", "stop", "update", "upgrade",
+  "-v", "--version", "-h", "--help", "accept-program", "auto-mode", "doctor", "edit-hook", "import", "install",
+  "mcp", "plugin", "plugins", "purge", "update", "upgrade", "workspace-trust",
 ];
+
+/** Também não conversam, mas só como a primeira palavra: em `claude --verbose logs x` o Claude Code lê "logs" como o texto do pedido. */
+export const COMANDOS_SO_NO_COMECO = ["kill", "logs", "rm", "stop"];
+
+/** Fora da ajuda, e só com as duas palavras: "project" e "sandbox" com outra coisa depois ficam como conversa, o lado seguro. */
+export const COMANDOS_DE_DUAS_PALAVRAS = ["project purge", "sandbox status"];
+
+/** Conversam, embora a primeira palavra não: cada caso do `plugin eval` é um Claude inteiro, e o `auto-mode critique` pede a opinião do modelo. */
+export const DUAS_PALAVRAS_COM_CONVERSA = ["plugin eval", "plugins eval", "auto-mode critique"];
+
+/** Antes do "--", em qualquer lugar, fazem de um comando uma conversa em segundo plano ou no tmux: `claude mcp list --bg` abre uma (2.1.358). */
+export const OPCOES_QUE_CONVERSAM = ["--bg", "--background", "--tmux", "--tmux=*"];
 
 /**
  * Os de login: abrem sempre fora da trilha e nem perguntam ao agente. O login feito à mão numa pasta de projeto iria para
  * a pasta de login da conta do projeto, que é do Reveza.
  */
 export const COMANDOS_DE_CONTA = ["auth", "setup-token"];
+
+/**
+ * As opções que o lançador pula antes do comando (0.33.7): `claude --verbose auth login` punha o login feito à mão na pasta da conta do projeto.
+ * São só estas duas, que não levam valor e que se põem num atalho do terminal. Qualquer outra faz do resto uma conversa, de propósito: a palavra
+ * depois de uma opção com valor (`--model x`), de valor opcional (`--debug`) ou de vários (`--allowedTools`) pode ser dela, e um pedido lido como
+ * comando abriria fora da conta do projeto. Para saber mais que isso, o lançador teria de copiar o leitor de opções do Claude Code.
+ */
+export const OPCOES_ANTES_DO_COMANDO = ["--verbose", "--dangerously-skip-permissions"];
 
 /**
  * Os que conversam como o pedido solto (abrem, despacham ou reiniciam sessões, ou gastam a conta, como a revisão na
@@ -335,11 +359,22 @@ export function lancadorClaude(dir, cli, node = process.execPath) {
     '  aqui=$(pwd -P 2>/dev/null || pwd 2>/dev/null || echo "$PWD")',
     // o comando que não conversa (versão, ajuda) pergunta sem o processo: o agente não segura a conta em uso por ele; o
     // de login nem pergunta, e abre fora da trilha (plano B versão 2, regra 4)
+    // (o shift é só da função: os argumentos do assistente seguem inteiros para o exec)
     "  conversa=1",
-    '  case "${1:-}" in',
-    `    ${COMANDOS_SEM_CONVERSA.join("|")}) conversa=0 ;;`,
-    `    ${COMANDOS_DE_CONTA.join("|")}) conversa=conta ;;`,
-    "  esac",
+    "  reveza_tipo() {",
+    `    case "\${1:-}" in ${COMANDOS_SO_NO_COMECO.join("|")}) conversa=0 ;; esac`,
+    `    while :; do case "\${1:-}" in ${OPCOES_ANTES_DO_COMANDO.join("|")}) shift ;; *) break ;; esac; done`,
+    '    case "${1:-}" in',
+    `      ${COMANDOS_SEM_CONVERSA.join("|")}) conversa=0 ;;`,
+    `      ${COMANDOS_DE_CONTA.join("|")}) conversa=conta ;;`,
+    "    esac",
+    '    case "${1:-} ${2:-}" in',
+    `      ${COMANDOS_DE_DUAS_PALAVRAS.map((x) => `"${x}"`).join("|")}) conversa=0 ;;`,
+    `      ${DUAS_PALAVRAS_COM_CONVERSA.map((x) => `"${x}"`).join("|")}) conversa=1 ;;`,
+    "    esac",
+    `    for reveza_a in "$@"; do case "$reveza_a" in --) break ;; ${OPCOES_QUE_CONVERSAM.join("|")}) conversa=1 ;; esac; done`,
+    "  }",
+    '  reveza_tipo "$@"',
     '  if [ "$conversa" = conta ]; then',
     '    saida=""',
     "    rc=0",
