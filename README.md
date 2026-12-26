@@ -240,15 +240,18 @@ uma sessão, digite `/reveza critica` nela (de novo desmarca); em rotinas aberta
 antes do comando; no terminal, `reveza criticas marcar <id da sessão>`. Reservar uma conta não faria isso: a conta vale
 para o computador inteiro, e todas as sessões abertas gastariam dela juntas.
 
-**Computador fora do ar:** desligado de fábrica. Um notebook que dorme segura a conta dele, mesmo com folga. Em **Troca
-automática**, **Mais ajustes**, a chave **Emprestar a conta de um computador fora do ar** deixa outro computador, no
-limite e sem conta livre, receber essa conta depois de 15 minutos sem notícia do dono e 60 sem uso nele. Quando o dono
-volta, recebe outra conta em até um minuto; se não houver nenhuma livre, ele espera, e o painel avisa. Para isso, com a
-chave ligada, o login das sessões perde a parte que se renova, e quem renova é o agente: com o Reveza parado, ou sem
-resposta da nuvem na hora de renovar, as sessões pedem login quando o acesso vence (umas 8 horas), e o `/login` resolve. Um
-computador que sai do ar até uns 3 minutos depois da última resposta não empresta a conta daquela vez. Para devolver o
-login inteiro às sessões, desligue a chave ou rode `reveza login devolver`; a desinstalação e o `reveza servico remover` já
-fazem isso.
+**Computador fora do ar:** desligado de fábrica. Um notebook que dorme segura a conta dele, mesmo com folga. Em
+**Troca automática**, **Mais ajustes**, a chave **Emprestar a conta de um computador fora do ar** deixa outro
+computador, no limite e sem conta livre, receber essa conta. Ela só sai depois que o login guardado do dono vence, em
+geral de 2 a 8 horas depois da última notícia dele: antes disso, ele pode estar em uso sem falar com a nuvem, e quem
+trabalha nele não perde a conta. O computador que acorda sozinho e renova o login empresta mais tarde, ou não
+empresta. Quando o dono volta, recebe outra em até um minuto; se não houver nenhuma livre, ele espera, e o painel
+avisa. Para isso, com a chave ligada, o login das sessões perde a parte que se renova, e quem renova é o agente: com o
+Reveza parado, ou sem resposta da nuvem na hora de renovar, as sessões pedem login quando o acesso vence (umas 8
+horas), e o `/login` resolve; se a conta já tiver sido emprestada, os dois gastam o limite dela juntos até o dono
+voltar a falar com a nuvem. Um computador que sai do ar até uns 3 minutos depois da última resposta não empresta a
+conta daquela vez. Para devolver o login inteiro às sessões, desligue a chave ou rode `reveza login devolver`; a
+desinstalação e o `reveza servico remover` já fazem isso.
 
 **Conectar conta:** o computador abre o login oficial numa **janela anônima** do navegador (Chrome, Edge, Brave,
 Chromium ou Firefox), sem a conta que já estiver aberta nele (quem tem vários perfis do Chrome caía na conta errada).

@@ -7,6 +7,29 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.33.9 · 26/12/2026
+
+Conserto da opção "Emprestar a conta de um computador fora do ar" (Troca automática, Mais ajustes). Muda só a decisão, na nuvem, e
+o texto da opção no painel: o programa dos computadores e o lançador são os mesmos. Com a opção desligada, como ela vem de fábrica,
+nada muda.
+
+### O que muda
+
+- **Quem está trabalhando não perde mais a conta por ficar sem falar com a nuvem.** Se o Reveza parasse num computador, ou só a rede
+  até a nuvem caísse, a nuvem o dava por dormindo depois de 15 minutos a 1 hora, e a conta em uso podia ir para outro. Agora a conta
+  só sai depois que o login guardado daquele computador vence, porque até lá as conversas dele ainda podem usá-la.
+- **O empréstimo demora mais para sair:** em geral de 2 a 8 horas depois da última notícia do computador, e não mais de 15 minutos a
+  1 hora. O notebook que passa a noite ou dias dormindo segue emprestando a conta dele; o que acorda sozinho no meio do sono e, nesse
+  instante, renova o login empresta mais tarde, ou não empresta.
+- **O aviso de que a conta não foi emprestada porque o login não estava guardado** só aparece quando esse é o único motivo: ele também
+  espera o login vencer.
+
+### O que continua igual
+
+- Com o Reveza parado, ou sem a nuvem, as conversas daquele computador pedem login quando o acesso vence, e o `/login` resolve. Se a
+  conta já tiver sido emprestada, os dois computadores gastam o limite dela juntos até ele voltar a falar com a nuvem.
+- Quem bateu o limite e não tentou mais nada por 5 horas não recebe a conta sozinho: a próxima mensagem a pede de novo, na hora.
+
 ## 0.33.8 · 26/12/2026
 
 Consertos pequenos no Antigravity (o segundo assistente que o Reveza atende) e num aviso do Claude. Muda só o programa dos

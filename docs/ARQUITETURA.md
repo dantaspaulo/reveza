@@ -966,9 +966,16 @@ viu, e só se ele avisou, antes de sumir, que estava assim.**
   sem a nuvem não gira até ela responder (0.33.0): a conta pode ter sido dada a outro nesse tempo. Um giro que demora
   muito a responder sem a nuvem conta como sono, e ele também não tenta de novo até ela voltar: é de propósito, porque
   descontar essa demora deixaria passar um computador que dormiu no meio do giro.
-- **Quem cede (0076, `rvz_pode_ceder_dormindo`):** na 0.32.0 ou mais nova (quem voltou para uma de antes não baixa a
-  marca que deixou), sem notícia há mais de 15 min, com a marca de pé na versão do cofre, sem atividade nem limite em 60
-  min, sem login próprio, sem sessão de projeto na conta quando foi visto pela última vez e sem escolha à mão em 24 h.
+- **Só com o login vencido (0077, 0.33.9):** sem notícia, a nuvem não distingue quem dorme de quem está em uso com o
+  serviço parado ou sem o caminho até ela, e a 0076 tirava a conta de quem trabalhava. A prova é o vencimento: com a
+  marca de pé, as sessões do dono só têm o acesso do login que está no cofre, e o agente dele não o gira sem a nuvem
+  confirmar. Depois de `cofre.expira_em`, ninguém ali consegue usá-la, com ou sem o agente. A folga de 15 min é da
+  diferença entre os relógios (a hora é a do computador que renovou), e sem saber quando vence não cede. O preço: a conta
+  sai, em geral, de 2 a 8 h depois da última notícia, e não mais de 15 a 60 min.
+- **Quem cede (0077, `rvz_pode_ceder_dormindo`):** na 0.32.0 ou mais nova (quem voltou para uma de antes não baixa a
+  marca que deixou), sem notícia há mais de 15 min, com a marca de pé na versão do cofre e o login dele vencido, sem
+  atividade nem limite em 60 min, sem login próprio, sem sessão de projeto na conta quando foi visto pela última vez e
+  sem escolha à mão em 24 h.
   Entre vários, a conta com mais folga na semana. O uso é o da última leitura dele (`rvz_pct_dormindo`), com zero na
   janela que já renovou, porque ninguém mais lê uma conta atribuída; as 5 h e a semana precisam ser daquela hora, cada
   uma.
@@ -979,7 +986,8 @@ viu, e só se ele avisou, antes de sumir, que estava assim.**
 - **Desligar é como dormir:** ao receber o sinal de sair, o agente não sobe de novo um login que o cofre já tem
   (`jaSubiu`). A versão do cofre andaria, e a marca deixaria de valer justo com o computador desligado.
 - **Sem a marca, não cede:** o computador que saiu do ar sem ela (até uns 3 min depois da última resposta, agente
-  antigo, queda de energia antes de girar) segue com a conta, e o painel avisa uma vez por hora.
+  antigo, queda de energia antes de girar) segue com a conta, e o painel avisa uma vez por hora, só quando a marca é o
+  único motivo (com o login ainda valendo, a conta não sairia de qualquer jeito).
 - **Se o agente não consegue renovar** (o provedor falha a menos de 30 min do vencimento, ou diz que o login morreu), o
   login volta inteiro às sessões e ele só tenta guardar o da mesma conta de novo 1 h depois.
 - **Desfazer:** desligar a chave devolve o login às sessões na busca seguinte. `reveza login devolver` faz na hora e não
@@ -990,7 +998,12 @@ viu, e só se ele avisou, antes de sumir, que estava assim.**
   um login que ninguém mais tem.
 - **Limites:** provado com o Claude Code 2.1.357, no chaveiro e em arquivo; uma versão que guarde a renovação em outro
   lugar pede nova prova. Entre tirar o token e girá-lo (10 s), quem copiou o login antes ainda o tem: por isso a marca
-  só sobe depois do giro.
+  só sobe depois do giro. Quem entra com `/login` num computador sem contato com a nuvem passa do vencimento: é outro
+  login, que não derruba o de quem recebeu a conta, mas os dois gastam a mesma franquia até ele voltar a falar com ela. O
+  relógio do dono atrasado em mais de 15 min adianta o vencimento que a nuvem vê. O computador que acorda sozinho de
+  tempos em tempos e, nesse instante, renova o login, empurra o vencimento: ele empresta mais tarde, ou não empresta.
+  Como a conta demora a sair, quem a pediu pode já ter parado: o pedido vale por 5 h depois do último limite
+  (`rvz_pede_conta`), e a tentativa seguinte de qualquer sessão pede de novo e a recebe na hora.
 
 ## 7. Nuvem: tabelas (todas com RLS ligado)
 

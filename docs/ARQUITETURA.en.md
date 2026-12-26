@@ -89,7 +89,9 @@ The refresh token rotates on every use. Two computers with the same copy burn ea
   login keeps only the access token; the refresh token stays in the account's folder and only the agent rotates it. Once
   the computer has been idle for 2 minutes and the vault has the newest login, the agent raises a mark in the cloud, and it
   always lowers that mark, with the cloud confirming, before rotating again or giving the login back. The cloud only passes on the
-  account of a computer offline for over 15 min with the mark up, to one at its limit with no other account.
+  account of a computer offline for over 15 min with the mark up, to one at its limit with no other account, and since
+  0.33.9 only once the login in the vault has expired (plus 15 min for clock differences): until then the sessions there
+  may still be using it with the agent stopped or the cloud out of reach. That is usually 2 to 8 h after it was last seen.
   Shutting down normally works like sleeping: a login already in the vault is not uploaded again, so the mark stays valid.
 - The ownership an agent remembers has an end time (0.33.0): two minutes from when it asked, extended only by the poll. Once
   it lapses (after sleeping, or when someone switches the account outside the agent), nothing renews that login before the
