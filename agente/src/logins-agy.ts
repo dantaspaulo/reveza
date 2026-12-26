@@ -128,7 +128,7 @@ export class LoginsAgy {
     /** A pasta de trabalho do processo de login (o token NÃO mora nela: mora no arquivo ativo). */
     private pastaTrabalho: string,
     /** O caminho do `reveza agy importar` para um token só: cadastra e devolve a conta (importar-agy.ts). */
-    private importar: (blob: Blob) => Promise<{ id: string; email: string | null } | null>,
+    private importar: (blob: Blob, pedido: LoginAgy) => Promise<{ id: string; email: string | null } | null>,
     private aoTerminar: (login: LoginAgy, id: string | null) => Promise<void>,
   ) {}
 
@@ -436,6 +436,8 @@ export class LoginsAgy {
     if (typeof imp === "string") {
       if (login.encerrado) return this.sair(login);
       if (imp !== "tem mais novo") return this.adiar(login, imp);
+      // sem o e-mail no arquivo, que ele é desta conta só o pedido disse: não some sem uma cópia
+      if (!declarado && !this.trocador.guardarCopiaDaPrincipal(blob)) return this.adiar(login, textoDoCadastro(login.email));
       login.estado = "ok";
       login.mensagem = t(`${login.email} já entrou de novo no agy depois deste login: ele não faz falta.`, `${login.email} already signed in to agy again after this sign-in: it is not needed.`);
       this.trocador.evento("info", login.mensagem, { login: login.id });
@@ -454,11 +456,11 @@ export class LoginsAgy {
   private cadastrar(login: LoginAgy, blob: Blob): Promise<{ id: string; email: string | null } | "tem mais novo" | string> {
     return this.trocador.geral.com(async () => {
       if (login.esperou) {
-        const maisNovo = await this.contaTemMaisNovo(login.email, blob).catch(() => undefined);
+        const maisNovo = await this.contaTemMaisNovo(login, blob).catch(() => undefined);
         if (maisNovo === undefined) return textoDoArquivoMudo(login.email);
         if (maisNovo) return "tem mais novo";
       }
-      const imp = !login.encerrado && (await this.importar(blob).catch(() => null));
+      const imp = !login.encerrado && (await this.importar(blob, login).catch(() => null));
       if (!imp) return textoDoCadastro(login.email);
       login.estado = "ok";
       login.conta = imp.id;
@@ -496,8 +498,8 @@ export class LoginsAgy {
   }
 
   /** Enquanto este login esperava, a conta ganhou aqui outro emitido depois? Sem as duas validades, não. Erro: o dela não abriu. */
-  private async contaTemMaisNovo(email: string, blob: Blob): Promise<boolean> {
-    const id = this.trocador.contaPorEmail(email);
+  private async contaTemMaisNovo(login: LoginAgy, blob: Blob): Promise<boolean> {
+    const id = this.trocador.contaDoLogin(login.email, login);
     if (!id || this.trocador.estado.contas[id]!.precisaLogin) return false;
     let atual = await lerPasta(this.cred, this.trocador.entradaDe(id));
     // quem entrou à mão em outra conta deixou no arquivo ativo um login que não é o desta: vale o da pasta dela

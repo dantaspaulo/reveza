@@ -541,13 +541,20 @@ export class Trocador {
     return ativa;
   }
 
-  /** A marca do login sem dono que já tem uma cópia à parte: a troca que recomeça não faz outra. */
-  private copiaSemDono: string | null = null;
-
+  /**
+   * O login sem dono, numa cópia à parte. A que já está em `copias/` serve: a troca que recomeça, o agente que religou e duas
+   * sessões que se alternam não fazem outra a cada vez (0.33.8). A que não se lê, ou que a pessoa apagou, não conta.
+   */
   private copiarSemDono(atual: Blob): boolean {
     const marca = this.marcaP(atual);
-    if (this.copiaSemDono !== marca && this.guardarCopiaDaPrincipal(atual)) this.copiaSemDono = marca;
-    return this.copiaSemDono === marca;
+    const pasta = path.join(this.c.base, "copias");
+    let nomes: string[] = [];
+    try {
+      nomes = fs.readdirSync(pasta);
+    } catch {
+      // nenhuma cópia ainda, ou a pasta não se lista
+    }
+    return nomes.some((n) => this.marcaP(lerJson<Blob>(path.join(pasta, n))) === marca) || !!this.guardarCopiaDaPrincipal(atual);
   }
 
   /**
@@ -611,6 +618,16 @@ export class Trocador {
     this.ganchos.aoRenovar?.(id);
     if (regravado) return this.log.info(`uma sessão antiga do agy regravou o login dela: pus de volta o que vale, de ${c.email}`);
     this.evento("info", `O login novo de ${c.email} já vale no agy deste computador.`, { conta: id });
+  }
+
+  /**
+   * A conta daqui de um login que veio como `email`: a que tem esse e-mail ou, sem nenhuma, a que o painel pediu e está aqui sem
+   * nome (chegou do cofre até a 0.33.5), se ele é o do pedido. Sem isso, o login entraria como o de uma conta nova (0.33.8).
+   */
+  contaDoLogin(email: string, pedido: { email: string; contaId: string | null } | null): string | null {
+    const id = this.contaPorEmail(email);
+    if (id || !pedido?.contaId || pedido.email !== email) return id;
+    return Object.values(this.estado.contas).find((c) => !c.email && c.contaId === pedido.contaId && provedorDe(c) === this.provedor)?.id ?? null;
   }
 
   contaPorEmail(email: string): string | null {

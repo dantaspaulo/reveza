@@ -36,6 +36,8 @@ const PARECE_EMAIL = /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/;
 
 export async function importarContasAgy(o: {
   de: string;
+  /** O que o painel pediu, num login feito por ele. */
+  pedido?: { email: string; contaId: string | null };
   estado: EstadoLocal;
   trocador: Trocador;
   cred: Credenciais;
@@ -105,9 +107,10 @@ export async function importarContasAgy(o: {
 
     // conta que já existe pelo e-mail: o token dela é atualizado, não nasce outra
     if (email) {
-      const existente = contasAgy().find((c) => c.email === email);
+      const existente = o.estado.contas[o.trocador.contaDoLogin(email, o.pedido ?? null) ?? ""];
       if (existente) {
         await o.cred.gravar(existente.pasta, blob);
+        existente.email = email; // a pedida pode estar aqui sem nome
         existente.tokenExpiraEm = expiraEmDe(blob, "agy") || existente.tokenExpiraEm;
         Object.assign(existente, { precisaLogin: false, erro: null }); // o login é outro
         rel.contas.push({ arquivo: nome, email, id: existente.id, resultado: "atualizada" });

@@ -459,7 +459,7 @@ export class Agente {
       pecasLoginAgy.cli,
       d.relogio,
       path.join(d.c.base, "login-agy"),
-      (blob) => this.importarTokenAgy(blob),
+      (blob, pedido) => this.importarTokenAgy(blob, pedido),
       (login, id) => this.loginAgyTerminou(login, id),
     );
     if (d.nuvem) {
@@ -3459,7 +3459,12 @@ export class Agente {
         let email = typeof corpo.email === "string" ? corpo.email.trim().toLowerCase() : "";
         if (cmd.acao === "entrar_de_novo_agy" && typeof corpo.conta_id === "string") {
           const id = this.posseAgy?.porContaId(corpo.conta_id);
-          if (id) email = this.estado.contas[id]!.email;
+          // a que chegou do cofre até a 0.33.5 está aqui sem nome: vale o e-mail do pedido, e o login lhe dá o nome (0.33.8)
+          if (id) email = this.estado.contas[id]!.email || email;
+          const dele = email && this.estado.contas[this.trocadorAgy.contaPorEmail(email) ?? ""]?.contaId;
+          if (id && dele && dele !== corpo.conta_id) {
+            return recusa(409, t(`${email} já é o e-mail de outra conta do agy neste computador`, `${email} is already the email of another agy account on this computer`));
+          }
         }
         if (!EMAIL_VALIDO.test(email)) return recusa(400, "e-mail inválido");
         const lista = this.permitidas();
@@ -3586,12 +3591,12 @@ export class Agente {
    * sozinho para uma pasta temporária e a importação de sempre o cadastra — dedup pelo hash, e-mail do
    * `id_token_email` do arquivo, conta em contas-agy. A pasta temporária some no fim; o token fica só na conta.
    */
-  private async importarTokenAgy(blob: Blob): Promise<{ id: string; email: string | null } | null> {
+  private async importarTokenAgy(blob: Blob, pedido: LoginAgy): Promise<{ id: string; email: string | null } | null> {
     const dir = fs.mkdtempSync(path.join(this.d.c.base, "login-agy-imp-"));
     try {
       fs.writeFileSync(path.join(dir, ARQUIVO_TOKEN_AGY), JSON.stringify(blob), { mode: 0o600 });
       const { cred } = pecasAgy(this.d.exec ?? executorReal, this.d.c);
-      const rel = await importarContasAgy({ de: dir, estado: this.estado, trocador: this.trocadorAgy, cred, salvar: () => this.salvar() });
+      const rel = await importarContasAgy({ de: dir, pedido, estado: this.estado, trocador: this.trocadorAgy, cred, salvar: () => this.salvar() });
       const c = rel.contas[0];
       if (!c) return null;
       // a parada do agy nunca lida não teria quem tirasse a marca de quem pede login (0.33.6)
