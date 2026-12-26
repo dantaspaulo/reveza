@@ -57,6 +57,13 @@ export default secao({
           botaoSegurar: "Segure para alocar",
         },
       },
+      // 0.34.0: até quando vale o login inteiro (não o acesso das sessões, que o computador renova sozinho)
+      prazoLogin: {
+        longe: "Login vence em {ate}. Pode parar até 3 dias antes.",
+        perto: "Login vence em {ate}, mas pode parar a partir de {desde}. Entre de novo antes.",
+        janela: "Login vence em {ate}, mas já pode parar a qualquer hora. Entre de novo.",
+        passou: "O prazo do login acabou em {ate}. Ele pode parar a qualquer hora: entre de novo.",
+      },
       menu: {
         editar: "Editar regras",
         entrarDeNovo: "Entrar de novo",
@@ -178,6 +185,11 @@ export default secao({
         ondeAbre: "A janela do login vai abrir em {computador}.",
         pedidoEm: "Login pedido em {computador}",
         jaEntrou: "Essa conta já entrou, e o login dela está valendo. Só entre de novo se ela não estiver funcionando.",
+        convite: {
+          perto: "O login desta conta vale até {ate} e pode parar até 3 dias antes. Entrar agora troca por um login novo, sem esperar ele cair.",
+          janela: "O login desta conta vale até {ate}, mas já pode parar a qualquer hora. Entrar agora troca por um login novo, sem esperar ele cair.",
+          passou: "O prazo do login desta conta acabou em {ate}, e ele pode parar a qualquer hora. Entrar agora troca por um login novo.",
+        },
         semComputador: "Nenhum computador ligado agora. Ligue um para conectar contas.",
         semComputadorAgy: "Nenhum computador ligado tem o AGY. Instale o AGY num computador e ligue-o para conectar a conta.",
         enviar: "Abrir o login no computador",
@@ -198,6 +210,7 @@ export default secao({
           naoAbriu: "{computador} não conseguiu abrir o navegador. Termine o login por aqui.",
         },
         conectada: "Pronto: a conta está conectada.",
+        renovada: "Pronto: login novo, valendo até {ate}.",
         abrirAqui:
           "Abra o login e entre na conta (o código que chega no e-mail vai na própria página). No fim, cole abaixo o código comprido que a página mostrar.",
         outroAparelho:
@@ -279,6 +292,12 @@ export default secao({
           botao: "Assign",
           botaoSegurar: "Hold to assign",
         },
+      },
+      prazoLogin: {
+        longe: "Sign-in expires on {ate}. It may stop working up to 3 days earlier.",
+        perto: "Sign-in expires on {ate}, but it may stop working from {desde} on. Sign in again before that.",
+        janela: "Sign-in expires on {ate}, but it may stop working at any time now. Sign in again.",
+        passou: "The sign-in reached its date on {ate}. It may stop working at any time: sign in again.",
       },
       menu: {
         editar: "Edit rules",
@@ -402,6 +421,11 @@ export default secao({
         ondeAbre: "The sign-in window will open on {computador}.",
         pedidoEm: "Sign-in requested on {computador}",
         jaEntrou: "This account is already signed in and its sign-in is valid. Only sign in again if it is not working.",
+        convite: {
+          perto: "This account's sign-in is valid until {ate} and may stop working up to 3 days earlier. Signing in now replaces it with a new one, before it stops.",
+          janela: "This account's sign-in is valid until {ate}, but it may stop working at any time now. Signing in now replaces it with a new one, before it stops.",
+          passou: "This account's sign-in reached its date on {ate} and may stop working at any time. Signing in now replaces it with a new one.",
+        },
         semComputador: "No computer is on right now. Turn one on to connect accounts.",
         semComputadorAgy: "No computer that is on has AGY. Install AGY on a computer and turn it on to connect the account.",
         enviar: "Open the sign-in on the computer",
@@ -422,6 +446,7 @@ export default secao({
           naoAbriu: "{computador} could not open the browser. Finish the sign-in here.",
         },
         conectada: "Done: the account is connected.",
+        renovada: "Done: new sign-in, valid until {ate}.",
         abrirAqui:
           "Open the sign-in and sign in to the account (the code that arrives by email goes on the page itself). At the end, paste below the long code the page shows.",
         outroAparelho:

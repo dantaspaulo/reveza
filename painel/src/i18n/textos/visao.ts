@@ -38,9 +38,13 @@ export default secao({
           botao: "Ver saúde",
         },
         login_vence: {
-          titulo: "O login de {conta} vence {quando}",
-          texto: "O computador que estiver com ela renova sozinho; se nenhum estiver ligado, ela vai pedir login.",
+          titulo: "Entre de novo em {conta}",
+          texto: "A data do fim do login dela é {prazo}, e ele pode parar a partir de 3 dias antes. Nenhum computador renova isso sozinho.",
           botao: "Ver contas",
+        },
+        login_vence_varias: {
+          titulo: "Entre de novo em {n} contas",
+          texto: "O login de cada uma pode parar a partir de 3 dias antes da data: {lista}. Nenhum computador renova isso sozinho.",
         },
         versao_antiga: {
           titulo: "{computador} está na versão {versao}",
@@ -135,9 +139,13 @@ export default secao({
           botao: "See health",
         },
         login_vence: {
-          titulo: "The sign-in for {conta} expires {quando}",
-          texto: "Whichever computer holds it renews on its own; if none is on, it will ask to sign in.",
+          titulo: "Sign in to {conta} again",
+          texto: "The end date of its sign-in is {prazo}, and it may stop working from 3 days before that. No computer renews it on its own.",
           botao: "See accounts",
+        },
+        login_vence_varias: {
+          titulo: "Sign in to {n} accounts again",
+          texto: "Each sign-in may stop working from 3 days before its date: {lista}. No computer renews them on its own.",
         },
         versao_antiga: {
           titulo: "{computador} is on version {versao}",

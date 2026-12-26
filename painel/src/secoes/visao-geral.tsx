@@ -41,7 +41,7 @@ import type { Computador, Conta, Instantaneo, PontoHistorico, Sistema } from "@/
 import { useT } from "@/i18n"
 import { corConta, juntasPorWorkspace } from "@/lib/cores"
 import { comDemo } from "@/lib/demo"
-import { chaveDia, fmtFuturo, fmtHora, fmtPct, fmtRelativo, fmtUsd } from "@/lib/formato"
+import { chaveDia, fmtDiaMesHora, fmtFuturo, fmtHora, fmtPct, fmtRelativo, fmtUsd } from "@/lib/formato"
 import { preverEsgotar, type Previsao } from "@/lib/plano"
 import { Link } from "@/lib/rota"
 import { totais } from "@/lib/uso"
@@ -135,16 +135,20 @@ function Faixas({ estado, agora }: { estado: Instantaneo; agora: Date }) {
   return (
     <div className="flex flex-col gap-3">
       {faixas.map((f, i) => {
-        const conta = estado.contas.find((c) => c.id === f.contaId)
+        // login perto de vencer (0.34.0): uma faixa só para todas as contas
+        const vencem = f.tipo === "login_vence" ? (f.contaIds ?? []) : []
+        const chave = vencem.length > 1 ? "login_vence_varias" : f.tipo
+        const prazoDe = (id: string) => fmtDiaMesHora(estado.contas.find((c) => c.id === id)?.loginAte ?? "", idioma)
         const vars = {
+          n: vencem.length,
+          prazo: vencem.length ? prazoDe(vencem[0]!) : "",
+          lista: vencem.map((id) => `${nomeConta(id)} (${prazoDe(id)})`).join(", "),
           conta: nomeConta(f.contaId),
           computador: pc(f.computadorId)?.nome ?? "",
           quando:
             f.tipo === "computador_parado"
               ? fmtRelativo(pc(f.computadorId)?.vistoEm, agora, idioma)
-              : conta?.loginExpiraEm
-                ? fmtFuturo(conta.loginExpiraEm, agora, idioma)
-                : "",
+              : "",
           versao: pc(f.computadorId)?.versao ?? "",
           nova,
           proxima:
@@ -165,8 +169,8 @@ function Faixas({ estado, agora }: { estado: Instantaneo; agora: Date }) {
             )}
           >
             <Icone />
-            <AlertTitle>{t(`visao.faixa.${f.tipo}.titulo`, vars)}</AlertTitle>
-            <AlertDescription>{t(`visao.faixa.${f.tipo}.texto`, vars)}</AlertDescription>
+            <AlertTitle>{t(`visao.faixa.${chave}.titulo`, vars)}</AlertTitle>
+            <AlertDescription>{t(`visao.faixa.${chave}.texto`, vars)}</AlertDescription>
             <AlertAction className="static col-start-2 mt-2 justify-self-start sm:absolute sm:top-2 sm:right-2 sm:mt-0">
               <Button size="sm" variant="outline" asChild className="bg-background/80">
                 <Link href={comDemo(destino[f.tipo])}>{t(`visao.faixa.${f.tipo}.botao`)}</Link>

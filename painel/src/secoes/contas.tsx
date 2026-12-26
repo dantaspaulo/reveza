@@ -102,7 +102,8 @@ import {
 import { N_CORES, corConta, indiceCor } from "@/lib/cores"
 import { comDemo } from "@/lib/demo"
 import { nomeUnidade } from "@/lib/empresas"
-import { fmtFuturo, fmtHora, fmtPct, fmtRelativo } from "@/lib/formato"
+import { fmtDiaMesHora, fmtFuturo, fmtHora, fmtPct, fmtRelativo } from "@/lib/formato"
+import { prazoDoLogin } from "@/lib/prazo-login"
 import { planoSemana } from "@/lib/plano"
 import { Link } from "@/lib/rota"
 import { cn } from "@/lib/utils"
@@ -301,7 +302,7 @@ export default function Contas() {
                 {visiveis.map((c) => (
                   <TableRow key={c.id} id={`conta-${c.id}`}>
                     <TableCell className="max-w-72 pl-4">
-                      <InfoConta conta={c} estado={estado} agora={agora} />
+                      <InfoConta conta={c} estado={estado} agora={agora} aoEntrar={() => aoEntrar(c)} />
                     </TableCell>
                     <TableCell>
                       {/* a nota (o motivo do bloqueio) quebra a linha: numa linha só ela alargava a coluna e empurrava
@@ -348,7 +349,7 @@ export default function Contas() {
               <Card key={c.id} className="gap-3 py-4">
                 <CardContent className="flex flex-col gap-3 px-4">
                   <div className="flex items-start justify-between gap-2">
-                    <InfoConta conta={c} estado={estado} agora={agora} />
+                    <InfoConta conta={c} estado={estado} agora={agora} aoEntrar={() => aoEntrar(c)} />
                     <MenuConta
                       conta={c}
                       aoEditar={() => editar.abrir(c)}
@@ -414,7 +415,7 @@ export default function Contas() {
   )
 }
 
-function InfoConta({ conta, estado, agora }: { conta: Conta; estado: Instantaneo; agora: Date }) {
+function InfoConta({ conta, estado, agora, aoEntrar }: { conta: Conta; estado: Instantaneo; agora: Date; aoEntrar: () => void }) {
   const { t, idioma } = useT()
   const plano = nomePlano(conta)
   // com os dois assistentes na lista, o selo diz de quem é cada conta (o mesmo e-mail existe nos dois)
@@ -458,7 +459,31 @@ function InfoConta({ conta, estado, agora }: { conta: Conta; estado: Instantaneo
         </span>
         {usam.length ? <span>· {t("contas.emUsoEm", { computador: usam.join(", ") })}</span> : null}
       </div>
+      <PrazoDaConta conta={conta} agora={agora} aoEntrar={aoEntrar} />
       {conta.saiEm ? <SaindoDoReveza conta={conta} saiEm={conta.saiEm} agora={agora} /> : null}
+    </div>
+  )
+}
+
+/** Até quando vale o login da conta (0.34.0). Perto de acabar, muda de cor e traz o Entrar de novo junto. */
+export function PrazoDaConta({ conta, agora, aoEntrar }: { conta: Conta; agora: Date; aoEntrar: () => void }) {
+  const { t, idioma } = useT()
+  const { pode } = usePermissao()
+  const prazo = prazoDoLogin(conta, agora)
+  if (!prazo) return null
+  const perto = prazo.fase !== "longe"
+  return (
+    // a célula da tabela não quebra linha sozinha: numa linha só, o texto alargava a coluna
+    <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 pl-[18px] text-xs whitespace-normal", perto ? "text-atencao" : "text-muted-foreground")}>
+      <span>
+        {t(`contas.prazoLogin.${prazo.fase}`, { ate: fmtDiaMesHora(prazo.ate, idioma), desde: fmtDiaMesHora(prazo.desde, idioma) })}
+      </span>
+      {perto ? (
+        <Button size="xs" variant="outline" disabled={!pode} onClick={aoEntrar}>
+          <KeyRoundIcon />
+          {t("contas.menu.entrarDeNovo")}
+        </Button>
+      ) : null}
     </div>
   )
 }

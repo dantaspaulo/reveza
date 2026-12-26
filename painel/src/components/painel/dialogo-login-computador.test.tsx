@@ -13,6 +13,7 @@ import { DadosFixos } from "@/dados/contexto"
 import { FonteDemo } from "@/dados/demo"
 import type { Comando, Computador, Conta, Instantaneo } from "@/dados/tipos"
 import { I18nProvider } from "@/i18n"
+import { fmtDiaMesHora } from "@/lib/formato"
 import { computadorSugerido, DialogoLogin, loginAindaVale } from "./dialogo-login"
 
 let raiz: Root | undefined
@@ -221,7 +222,7 @@ describe("Entrar de novo: o computador do login (0.31.0)", () => {
 
   it("avisa quando a conta já entrou, sem impedir; a que pede login não leva o aviso", async () => {
     const AVISO = "Essa conta já entrou"
-    const valendo = { loginExpiraEm: "2099-01-01T00:00:00Z", cofreDisponivel: true, posse: posse("pc-desktop") }
+    const valendo = { loginExpiraEm: "2099-01-01T00:00:00Z", loginAte: null, cofreDisponivel: true, posse: posse("pc-desktop") }
     const { base, desenhar } = await montar((b) => {
       const estado = estadoCom(b, ["pc-notebook", "pc-desktop"], { id: CONTA, precisaLogin: false, ...valendo })
       return { estado, conta: daBase(estado, CONTA) }
@@ -230,6 +231,44 @@ describe("Entrar de novo: o computador do login (0.31.0)", () => {
     expect(botao("Abrir o login no computador").disabled).toBe(false)
     await desenhar(estadoCom(base, ["pc-notebook", "pc-desktop"], { id: CONTA, ...valendo, precisaLogin: true }))
     expect(texto()).not.toContain(AVISO)
+  })
+
+  it("perto de o login acabar, convida a entrar; e a prova de que deu certo é a data ter andado (0.34.0)", async () => {
+    const DIA = 86_400_000
+    const em = (dias: number) => new Date(Date.now() + dias * DIA).toISOString()
+    const boa = { id: CONTA, precisaLogin: false, loginExpiraEm: "2099-01-01T00:00:00Z", cofreDisponivel: true, posse: posse("pc-desktop") }
+    const antes = em(4)
+    const { base, desenhar } = await montar((b) => {
+      const estado = estadoCom(b, ["pc-desktop"], { ...boa, loginAte: antes })
+      return { estado, conta: daBase(estado, CONTA) }
+    })
+    expect(texto()).toContain(`O login desta conta vale até ${fmtDiaMesHora(antes, "pt-BR")} e pode parar até 3 dias antes. Entrar agora troca por um login novo`)
+    expect(texto()).not.toContain("Essa conta já entrou")
+    await desenhar(estadoCom(base, ["pc-desktop"], { ...boa, loginAte: em(2) }))
+    expect(texto()).toContain("mas já pode parar a qualquer hora. Entrar agora")
+    await desenhar(estadoCom(base, ["pc-desktop"], { ...boa, loginAte: em(20) }))
+    expect(texto()).toContain("Essa conta já entrou")
+    await desenhar(estadoCom(base, ["pc-desktop"], { ...boa, loginAte: antes }))
+    await clicar(botao("Abrir o login no computador"))
+    // pedido feito, nada mudou, ou só minutos a mais na mesma data: ainda não
+    for (const loginAte of [antes, new Date(Date.parse(antes) + 60_000).toISOString(), null]) {
+      await desenhar(estadoCom(base, ["pc-desktop"], { ...boa, loginAte }))
+      expect(texto()).not.toContain("Pronto")
+    }
+    const nova = em(28)
+    await desenhar(estadoCom(base, ["pc-desktop"], { ...boa, loginAte: nova }))
+    expect(texto()).toContain(`Pronto: login novo, valendo até ${fmtDiaMesHora(nova, "pt-BR")}.`)
+  })
+
+  it("sem a data de antes (nuvem ou computador em versão antiga), a data que chega no meio não vira prova", async () => {
+    const boa = { id: CONTA, precisaLogin: false, loginExpiraEm: "2099-01-01T00:00:00Z", cofreDisponivel: true, posse: posse("pc-desktop") }
+    const { base, desenhar } = await montar((b) => {
+      const estado = estadoCom(b, ["pc-desktop"], { ...boa, loginAte: null })
+      return { estado, conta: daBase(estado, CONTA) }
+    })
+    await clicar(botao("Abrir o login no computador"))
+    await desenhar(estadoCom(base, ["pc-desktop"], { ...boa, loginAte: "2099-01-01T00:00:00Z" }))
+    expect(texto()).not.toContain("Pronto")
   })
 
   it("duas contas com o mesmo e-mail: a outra, já dentro, não faz esta parecer conectada", async () => {

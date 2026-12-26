@@ -136,6 +136,13 @@ export function fmtDataHora(data: string | Date, agora: Date, idioma: Idioma): s
   return `${dia} ${fmtHora(t, idioma)}`
 }
 
+/** Dia, mês e hora, sempre inteiros: "27/12, 20:52" / "Dec 27, 08:52 PM". */
+export function fmtDiaMesHora(data: string | Date, idioma: Idioma): string {
+  const t = typeof data === "string" ? new Date(data) : data
+  const dia = idioma === "en" ? fmtDia(t, idioma) : t.toLocaleDateString(idioma, { day: "2-digit", month: "2-digit" })
+  return `${dia}, ${fmtHora(t, idioma)}`
+}
+
 /** Chave de dia no fuso de quem vê: "2026-10-11". */
 export function chaveDia(data: string | Date): string {
   const t = typeof data === "string" ? new Date(data) : data

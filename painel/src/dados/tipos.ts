@@ -88,7 +88,13 @@ export interface Conta {
   janelas: Janela[]
   lidoEm: string | null
   fonte: "sessao" | "api" | null
+  /** O acesso das sessões, de algumas horas: o computador o renova sozinho. */
   loginExpiraEm: string | null
+  /**
+   * 0.34.0: até quando vale o login inteiro (de 27 a 30 dias; só entrar de novo o estende). null ou ausente quando não se
+   * sabe: nuvem de antes da 0078, computador em versão antiga, conta do Antigravity.
+   */
+  loginAte?: string | null
   /** Há login guardado; null ou ausente quando a leitura não permitiu confirmar. */
   cofreDisponivel?: boolean | null
   posse: Posse | null

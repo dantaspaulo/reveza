@@ -35,6 +35,8 @@ import { useAcao, useAgora, useDados, useEstado } from "@/dados/contexto"
 import { estadoComputador, provedorDaConta } from "@/dados/derivados"
 import type { AcaoComando, Comando, Computador, Conta, Provedor } from "@/dados/tipos"
 import { useT } from "@/i18n"
+import { fmtDiaMesHora } from "@/lib/formato"
+import { loginRenovado, prazoDoLogin } from "@/lib/prazo-login"
 
 /** Os domínios do login oficial. O Claude Code 2.1.29x passou a abrir o login em claude.com (antes, claude.ai): sem ele
  * aqui, o painel jogava fora o endereço e a pessoa ficava sem o botão de abrir o login (relato de usuário, 12/10/2026). */
@@ -184,7 +186,7 @@ export function DialogoLogin({
   /** 0.28.0, com conta: o Entrar só neste computador (o login próprio dele), para a conta valer também nele. */
   proprio?: { computadorId: string }
 }) {
-  const { t } = useT()
+  const { t, idioma } = useT()
   const { fonte, atualizadoEm } = useDados()
   const estado = useEstado()
   const agora = useAgora(5000)
@@ -220,21 +222,24 @@ export function DialogoLogin({
   const nomePc = estado.computadores.find((c) => c.id === (pcDoPedido ?? pc))?.nome ?? ""
   // Conectada de verdade: a conta nova apareceu, ou a que pedia login deixou de pedir (comparando com o pedido).
   // A conta que prova é a do provedor do pedido: o mesmo e-mail no outro provedor não prova nada.
-  const [antes, setAntes] = React.useState<{ existia: boolean; precisava: boolean; proprio?: string | null } | null>(null)
+  // Quem entra antes de o login acabar não pedia login (0.34.0): a prova é a data dele, que só um login novo faz andar.
+  const [antes, setAntes] = React.useState<{ existia: boolean; precisava: boolean; ate: string | null; proprio?: string | null } | null>(null)
   // Com a conta dada, é ela (0.31.0): o mesmo e-mail pode ter duas contas, uma por organização, e uma não prova a outra.
   const daConta = (c: Conta) =>
     conta ? c.id === conta.id : c.email === email.trim().toLowerCase() && provedorDaConta(c) === provedor
   const alvo = estado.contas.find(daConta)
   // no login próprio, a prova é a linha dele na nuvem: nova, ou gravada de novo e valendo
   const loginProprio = proprio && conta ? loginProprioDe(estado.computadores, proprio.computadorId, conta.id) : undefined
+  const renovada = !proprio && !!cmdId && !!antes?.existia && !!alvo && !alvo.precisaLogin && loginRenovado(antes.ate, alvo.loginAte)
+  const prazo = alvo && !proprio ? prazoDoLogin(alvo, agora) : null
   const conectada = proprio
     ? !!cmdId && !!antes && !!loginProprio && !loginProprio.precisaLogin && loginProprio.gravadoEm !== antes.proprio
-    : !!cmdId && !!antes && !!alvo && !alvo.precisaLogin && (antes.existia ? antes.precisava : true)
+    : !!cmdId && !!antes && !!alvo && !alvo.precisaLogin && (antes.existia ? antes.precisava || renovada : true)
 
   const pedir = async () => {
     // o destino é o que estava na tela no clique, mesmo que a lista de ligados mude no meio do pedido
     const destino = proprio?.computadorId ?? pc
-    setAntes({ existia: !!alvo, precisava: !!alvo?.precisaLogin, proprio: loginProprio?.gravadoEm ?? null })
+    setAntes({ existia: !!alvo, precisava: !!alvo?.precisaLogin, ate: alvo?.loginAte ?? null, proprio: loginProprio?.gravadoEm ?? null })
     setEnviando(true)
     if (proprio && conta) {
       const [ok, c] = await acao(() =>
@@ -353,7 +358,13 @@ export function DialogoLogin({
                   </p>
                 ) : null}
               </Field>
-              {conta && alvo && !proprio && loginAindaVale(alvo, agora) ? (
+              {conta && prazo && prazo.fase !== "longe" ? (
+                <Alert>
+                  <AlertDescription>
+                    {t(`contas.login.convite.${prazo.fase}`, { ate: fmtDiaMesHora(prazo.ate, idioma) })}
+                  </AlertDescription>
+                </Alert>
+              ) : conta && alvo && !proprio && loginAindaVale(alvo, agora) ? (
                 <Alert>
                   <AlertDescription>{t("contas.login.jaEntrou")}</AlertDescription>
                 </Alert>
@@ -373,7 +384,9 @@ export function DialogoLogin({
               )}
               <span>
                 {conectada
-                  ? t("contas.login.conectada")
+                  ? renovada && alvo?.loginAte
+                    ? t("contas.login.renovada", { ate: fmtDiaMesHora(alvo.loginAte, idioma) })
+                    : t("contas.login.conectada")
                   : estadoCmd === "feito" && janela
                     ? textoDaJanela(t, janela, nomePc, email.trim().toLowerCase())
                     : estadoCmd

@@ -533,7 +533,7 @@ export function idsComLogin(dados: unknown, erro: boolean): Set<string> | null {
   return ids
 }
 
-function paraConta(l: Linha, janelas: Linha[], posse: Linha | undefined, validade: string | null = null, semModelo: Linha[] = [], cofreDisponivel: boolean | null = null, semModeloConhecido = false): Conta {
+export function paraConta(l: Linha, janelas: Linha[], posse: Linha | undefined, validade: string | null = null, semModelo: Linha[] = [], cofreDisponivel: boolean | null = null, semModeloConhecido = false): Conta {
   const lidoEm =
     janelas
       .map((j) => String(j.lido_em))
@@ -567,6 +567,8 @@ function paraConta(l: Linha, janelas: Linha[], posse: Linha | undefined, validad
     fonte,
     // só a data de validade do login (painel_validade_logins); o login continua cifrado no cofre
     loginExpiraEm: validade,
+    // as colunas da 0078 só existem depois de a nuvem se atualizar. Sem a versão, a data é de um login que já mudou
+    loginAte: l.login_ate_versao == null ? null : texto(l.login_ate),
     cofreDisponivel,
     semModeloConhecido,
     semModelo: semModelo

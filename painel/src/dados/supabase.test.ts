@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 
 import { rotuloDestino } from "./rotulos"
 import {
+  paraConta,
   CHAVES_CONFIG,
   CONFIG_PADRAO,
   codigoDoErro,
@@ -322,5 +323,19 @@ describe("andamento da ligação de computador novo (ligacao_pedidos, 0019)", ()
     expect(n.completa).toBe(true)
     expect(n.publicacao).toEqual({ computadorId: "pc-1", para: "0.3.1", estado: "em_andamento", desde: "2026-10-12T10:00:00Z", motivo: null })
     expect(paraNuvem(new Map([["publicacao_vez", { para: "x", estado: "em_andamento" }]])).publicacao).toBeNull()
+  })
+})
+
+describe("a data em que o login acaba (0078)", () => {
+  const linha = { id: "c1", email: "a@exemplo.com", criado_em: "2030-01-01T00:00:00Z" }
+  it("vem da coluna login_ate; com a nuvem de antes, não se sabe, e o acesso das sessões não toma o lugar dela", () => {
+    expect(paraConta({ ...linha, login_ate: "2030-05-10T12:00:00+00:00", login_ate_versao: 7 }, [], undefined).loginAte).toBe("2030-05-10T12:00:00+00:00")
+    // o login mudou e ninguém disse a data do novo: a que está lá é do de antes
+    expect(paraConta({ ...linha, login_ate: "2030-05-10T12:00:00+00:00", login_ate_versao: null }, [], undefined).loginAte).toBeNull()
+    for (const l of [linha, { ...linha, login_ate: null, login_ate_versao: null }]) {
+      const c = paraConta(l, [], undefined, "2030-01-02T00:00:00Z")
+      expect(c.loginAte).toBeNull()
+      expect(c.loginExpiraEm).toBe("2030-01-02T00:00:00Z")
+    }
   })
 })

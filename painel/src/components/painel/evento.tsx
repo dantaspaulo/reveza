@@ -14,7 +14,7 @@ import {
 
 import type { Evento, Instantaneo, TipoEvento } from "@/dados/tipos"
 import { useT } from "@/i18n"
-import { fmtDataHora, fmtPct, fmtRelativo } from "@/lib/formato"
+import { fmtDataHora, fmtDiaMesHora, fmtPct, fmtRelativo } from "@/lib/formato"
 import { cn } from "@/lib/utils"
 
 type T = ReturnType<typeof useT>
@@ -212,6 +212,16 @@ export function textoEvento(e: Evento, estado: Pick<Instantaneo, "contas" | "com
           typeof d.proxima_email === "string" && d.proxima_email && typeof d.libera_em === "string"
             ? t("evento.folgaProxima", { conta: d.proxima_email, quando: fmtDataHora(d.libera_em, new Date(e.em), idioma) })
             : null
+      } else if (d.motivo === "login_vence") {
+        // 0.34.0: uma ou várias contas no mesmo aviso; com muitas, a nuvem manda as primeiras e o total
+        const contas = (Array.isArray(d.contas) ? d.contas : []).flatMap((c: Record<string, unknown> | null) =>
+          c && typeof c.email === "string" && typeof c.ate_em === "string" && Number.isFinite(Date.parse(c.ate_em)) ? [{ email: c.email, ate: c.ate_em }] : []
+        )
+        const n = typeof d.total === "number" && Number.isFinite(d.total) ? d.total : contas.length
+        titulo = n === 1 && contas[0] ? t("evento.loginVence", { conta: contas[0].email }) : t("evento.loginVenceVarias", { n: n || "?" })
+        detalhe = contas.length
+          ? t("evento.loginVenceDetalhe", { contas: contas.map((c) => t("evento.loginVenceAte", { conta: c.email, ate: fmtDiaMesHora(c.ate, idioma) })).join("; ") })
+          : null
       } else if (d.motivo === "uso_estranho") {
         titulo = t("evento.usoEstranho", {
           conta: typeof d.email === "string" && d.email ? d.email : vars.conta,

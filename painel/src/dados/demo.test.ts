@@ -5,6 +5,7 @@ import { provedorDaConta, versaoMaisNova } from "@/dados/derivados"
 import { andamentoDaAtualizacao, PEDIDO_ATUALIZAR, versaoDisponivel } from "@/lib/atualizar"
 import { andamentoDoConserto, diagnosticoDoComando, podeCorrigir } from "@/lib/conserto"
 import { FonteDemo, gerarDemo, versaoAnterior, versaoDemo } from "./demo"
+import { loginRenovado } from "@/lib/prazo-login"
 import { faixasDeAlerta } from "./derivados"
 import { ErroPainel } from "./fonte"
 import PACOTE from "../../package.json"
@@ -471,6 +472,24 @@ describe("o login do agy na demonstração (v4)", () => {
       expect(c!.precisaLogin).toBe(false)
       // e nenhuma conta do assistente nasceu com esse e-mail
       expect(e.contas.filter((x) => x.email === "nova-agy@exemplo.com")).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("entrar de novo na conta do assistente põe a data do login semanas à frente; a do AGY não tem data (0.34.0)", async () => {
+    vi.useFakeTimers({ now: AGORA })
+    try {
+      const f = nova()
+      const pc = (await f.carregar()).computadores[0]!
+      const de = async (id: string) => (await f.carregar()).contas.find((x) => x.id === id)!
+      const antes = await de("conta-pessoal")
+      await f.comando(pc.id, "entrar_de_novo", { email: antes.email })
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(loginRenovado(antes.loginAte, (await de("conta-pessoal")).loginAte)).toBe(true)
+      await f.comando(pc.id, "entrar_de_novo_agy", { email: "antigravity@exemplo.com" })
+      await vi.advanceTimersByTimeAsync(3000)
+      expect((await de("conta-agy-livre")).loginAte).toBeNull()
     } finally {
       vi.useRealTimers()
     }

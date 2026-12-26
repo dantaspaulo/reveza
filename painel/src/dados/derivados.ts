@@ -1,5 +1,6 @@
 // Leituras derivadas do instantâneo, usadas por várias telas.
 
+import { prazoDoLogin, type PrazoLogin } from "@/lib/prazo-login"
 import type { Atribuicao, Computador, ConfigTroca, Conta, Instantaneo, Janela, Provedor, TipoJanela } from "./tipos"
 
 /** O provedor da conta: sem o campo (nuvem de antes da v3), é do Claude. */
@@ -194,6 +195,8 @@ export interface FaixaAlerta {
   nivel: "erro" | "atencao" | "info"
   contaId?: string
   computadorId?: string
+  /** Login perto de vencer: todas as contas nesse estado, da que para primeiro à última. */
+  contaIds?: string[]
   /** Folga acabando: a conta que libera primeiro e quando. */
   proximaId?: string
   liberaEm?: string
@@ -265,6 +268,13 @@ export function faixasDeAlerta(e: Instantaneo, agora: Date, lidoEm?: Date | null
   for (const c of e.contas) {
     if (c.precisaLogin && !c.saiEm) faixas.push({ tipo: "precisa_login", nivel: "erro", contaId: c.id })
   }
+  // 0.34.0: o login inteiro perto de acabar, numa faixa só para todas. A pausada fica de fora, como no aviso da nuvem
+  const vencendo = e.contas
+    .map((c) => ({ c, prazo: c.pausada ? null : prazoDoLogin(c, agora) }))
+    .filter((x): x is { c: Conta; prazo: PrazoLogin } => x.prazo !== null && x.prazo.fase !== "longe")
+    .sort((a, b) => a.prazo.ate.getTime() - b.prazo.ate.getTime())
+  if (vencendo.length)
+    faixas.push({ tipo: "login_vence", nivel: "atencao", contaId: vencendo[0]!.c.id, contaIds: vencendo.map((x) => x.c.id) })
   // a folga e as sessões críticas são das contas do Claude: são as sessões dele que esperam ou seguem (v3)
   const doClaude = e.contas.filter((c) => provedorDaConta(c) === "claude")
   const folga = folgaDasContas(doClaude, e.config.aviso, agora)
@@ -284,8 +294,7 @@ export function faixasDeAlerta(e: Instantaneo, agora: Date, lidoEm?: Date | null
     if (estadoComputador(pc, agora, lidoEm) === "parado")
       faixas.push({ tipo: "computador_parado", nivel: "atencao", computadorId: pc.id })
   }
-  // A validade guardada é a do token de acesso (algumas horas), que o computador renova sozinho com o token de
-  // renovação: a conta segue conectada. Login perdido de verdade aparece como "precisa entrar de novo" (acima).
+  // O `loginExpiraEm` não vira faixa: é o acesso das sessões (algumas horas), que o computador renova sozinho.
   const nova = versaoMaisNova(ativos.map((c) => c.versao))
   for (const pc of ativos) {
     if (nova && compararVersao(pc.versao, nova) < 0)

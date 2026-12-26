@@ -105,6 +105,8 @@ interface ModeloConta {
   agenda?: Conta["agenda"]
   tetoSemana?: number | null
   modelo?: string | null
+  /** 0.34.0: daqui a quantos dias o login acaba; sem ele, não se sabe. */
+  loginDias?: number
 }
 
 const MODELO_CONTAS: ModeloConta[] = [
@@ -123,6 +125,7 @@ const MODELO_CONTAS: ModeloConta[] = [
     reset5Min: 130,
     reset7Min: 3 * 1440 + 250,
     conectadaDias: 41,
+    loginDias: 21.4,
   },
   {
     id: "conta-pessoal",
@@ -137,6 +140,7 @@ const MODELO_CONTAS: ModeloConta[] = [
     reset5Min: 240,
     reset7Min: 1 * 1440 + 1200,
     conectadaDias: 33,
+    loginDias: 8.6,
     tetoSemana: 80,
   },
   {
@@ -152,6 +156,7 @@ const MODELO_CONTAS: ModeloConta[] = [
     reset5Min: 80,
     reset7Min: 2 * 1440 + 360,
     conectadaDias: 20,
+    loginDias: 17.2,
     agenda: [{ dias: [1, 2, 3, 4, 5], de: "08:00", ate: "20:00" }],
   },
   {
@@ -183,6 +188,7 @@ const MODELO_CONTAS: ModeloConta[] = [
     reset5Min: 0,
     reset7Min: 5 * 1440 + 90,
     conectadaDias: 12,
+    loginDias: 16.3,
   },
   // v3: a conta do agy com o MESMO e-mail da conta-trabalho do Claude — as duas convivem, cada uma no seu provedor
   {
@@ -493,6 +499,7 @@ export function gerarDemo(agora: Date, semente = 7, versao = versaoDemo()): Dado
       lidoEm: m.precisaLogin ? iso(t0 - 26 * H) : iso(t0 - (20 + Math.floor(sorteio() * 60)) * 1000),
       fonte: m.precisaLogin ? null : m.id === "conta-reserva" || m.id === "conta-cliente" ? "api" : "sessao",
       loginExpiraEm: m.precisaLogin ? iso(t0 - 26 * H) : iso(t0 + (m.id === "conta-reserva" ? 5 : 30) * H),
+      loginAte: m.loginDias === undefined ? null : iso(t0 + m.loginDias * DIA),
       cofreDisponivel: true,
       semModeloConhecido: true,
       posse,
@@ -1557,6 +1564,7 @@ export class FonteDemo implements Fonte {
             lidoEm: null,
             fonte: null,
             loginExpiraEm: null,
+            loginAte: null,
             cofreDisponivel: false,
             semModeloConhecido: true,
             posse: null,
@@ -1566,6 +1574,7 @@ export class FonteDemo implements Fonte {
         if (c) {
           c.precisaLogin = false
           c.loginExpiraEm = new Date(this.agora().getTime() + 30 * H).toISOString()
+          c.loginAte = agy ? null : new Date(this.agora().getTime() + 29 * DIA).toISOString()
           c.janelas = [
             { tipo: "five_hour", pct: 0, resetEm: null },
             { tipo: "seven_day", pct: 4, resetEm: new Date(this.agora().getTime() + 6 * DIA).toISOString() },

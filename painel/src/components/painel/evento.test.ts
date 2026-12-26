@@ -352,6 +352,28 @@ describe("textoEvento: a espera das sessões e a prioridade dos projetos (0.22.4
     }
   })
 
+  it("o login perto de acabar: uma conta, várias, e a nuvem que mandou só as primeiras (0.34.0)", async () => {
+    const a = { email: "a@exemplo.com", ate_em: "2030-05-10T12:00:00+00:00" }
+    const b = { email: "b@exemplo.com", ate_em: "2030-05-12T12:00:00+00:00" }
+    for (const idioma of ["pt-BR", "en"] as const) {
+      const i = await tradutor(idioma)
+      const ler = (dados: Record<string, unknown>) => textoEvento(ev("alerta", { motivo: "login_vence", ...dados }), estado, i)
+      const uma = ler({ total: 1, contas: [a] })
+      expect(uma.titulo).toContain("a@exemplo.com")
+      expect(uma.detalhe).toMatch(idioma === "en" ? /^Sign-in end date: a@exemplo\.com, May 10, .+ from 3 days before that/ : /^Data do fim do login: a@exemplo\.com, 10\/05, .+ a partir de 3 dias antes/)
+      const duas = ler({ total: 2, contas: [a, b] })
+      expect(duas.titulo).toMatch(/ 2 /)
+      expect(duas.detalhe).toMatch(/a@exemplo\.com.*b@exemplo\.com/)
+      expect(ler({ total: 15, contas: [a, b] }).titulo).toMatch(/ 15 /)
+      for (const torto of [{}, { contas: null }, { contas: [null, {}, { email: "x" }, { email: "x", ate_em: "ontem" }] }]) {
+        const r = ler(torto)
+        expect(r.titulo).toMatch(/ \? /)
+        expect(r.detalhe).toBeNull()
+      }
+      for (const r of [uma, duas]) expect(`${r.titulo} ${r.detalhe}`).not.toMatch(/evento\.|Invalid|undefined/)
+    }
+  })
+
   it("o aviso da conta em uso fora da regra dela diz a conta e o computador, sem 'chegou a 0%' (0.26.0)", async () => {
     const comConta = { contas: [{ id: "c1", email: "conta@exemplo.com" }], computadores: [{ id: "pc1", nome: "Notebook" }] } as never
     for (const idioma of ["pt-BR", "en"] as const) {
