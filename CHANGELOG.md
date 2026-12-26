@@ -7,6 +7,31 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.33.7 · 26/12/2026
+
+Conserto do lançador do Claude Code, o atalho que abre cada conversa na conta do projeto dela. Muda só ele: o programa dos
+computadores, a troca de contas, o painel e o banco da nuvem são os mesmos. Para quem não separa conta por projeto, ou usa Windows,
+nada muda.
+
+### O que muda
+
+- **Entrar à mão com uma opção antes do comando não mexe mais no login do projeto.** Numa pasta de projeto com conta própria,
+  `claude --verbose auth login` (ou com `--dangerously-skip-permissions`, comum em atalho do terminal) punha o login novo no lugar do
+  da conta do projeto. Agora vale o mesmo que com `claude auth login`: o login entra no computador, fora da conta do projeto.
+- **Comando com uma dessas duas opções antes não espera mais a conta do projeto.** `claude --verbose mcp list`, `doctor`, `update` e os
+  outros que não abrem conversa rodam na hora, também sem conta livre. Antes esperavam até 12 minutos e podiam sair sem rodar. Ficam de
+  fora `kill`, `logs`, `rm` e `stop`: com uma opção antes, o Claude Code os lê como o texto de um pedido.
+- **O mesmo para quatro comandos que o Claude Code não mostra na ajuda:** `workspace-trust` e `edit-hook`, que a extensão do VS Code
+  chama, `project purge` e `sandbox status`.
+- **`claude config` e `claude migrate-installer` são tratados como conversa.** Eles não existem mais no Claude Code: o que se escreve
+  ali vira um pedido, e num projeto sem conta livre ele abria na conta em uso, fora da conta do projeto.
+- **`claude plugin eval` e `claude auto-mode critique` também esperam a conta do projeto**, porque os dois chamam o modelo. O mesmo vale
+  para um comando com `--bg` ou `--tmux`, que o Claude Code abre como uma conversa.
+
+Com qualquer outra opção antes do comando (`--model`, `--debug` e as demais), nada muda: o lançador trata como conversa, porque a
+palavra seguinte pode ser o valor da opção. Por isso, numa pasta de projeto, entre à mão com `claude auth login`, sem opção antes: com
+uma dessas outras, o login novo ainda toma o lugar do da conta do projeto.
+
 ## 0.33.6 · 25/12/2026
 
 Conserto da troca de conta no Antigravity (o segundo assistente que o Reveza atende): o login de uma conta não vai mais para o

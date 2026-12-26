@@ -559,10 +559,15 @@ Quem abre uma trilha precisa da linha do projeto: ou entra antes, e o apagar rec
   chamada, e as chamadas a `agente_segurar_principal` vão uma por vez (a que não volta segura a próxima até 20 s), porque a
   nuvem guarda a última lista que chega. A pergunta usa a pasta física (`realpath`), o instalador troca o lançador por
   rename (quem espera não lê um arquivo pela metade), e o comando que não conversa (`COMANDOS_SEM_CONVERSA`: `--version`,
-  `doctor`, `mcp`, `config`, `accept-program` e afins) pergunta sem o processo e nunca espera; `auth` e `setup-token`
+  `doctor`, `mcp`, `accept-program` e afins) pergunta sem o processo e nunca espera; `auth` e `setup-token`
   (`COMANDOS_DE_CONTA`) nem perguntam e abrem fora da trilha (quem já nasceu numa trilha segue nela, como todo comando,
-  pela marca `REVEZA_TRILHA` no ambiente). Um teste confere que todo comando do `claude --help`
-  está em uma das três listas. Na primeira pergunta, o agente que não responde leva mais 2 tentativas; seguindo assim, a
+  pela marca `REVEZA_TRILHA` no ambiente). Desde a 0.33.7 o lançador pula `--verbose` e `--dangerously-skip-permissions`
+  antes do comando (`OPCOES_ANTES_DO_COMANDO`), menos para `kill`, `logs`, `rm` e `stop`, que o Claude Code só aceita como
+  primeira palavra; qualquer outra opção antes faz do resto uma conversa, o lado seguro. Seguem conversa o `plugin eval` e o
+  `auto-mode critique`, que chamam o modelo (`DUAS_PALAVRAS_COM_CONVERSA`), e o comando com `--bg` ou `--tmux`
+  (`OPCOES_QUE_CONVERSAM`), que o Claude Code abre como sessão. Dois testes comparam as listas com
+  o Claude Code instalado: comando novo na ajuda sem lista, e palavra das listas que deixou de ser comando (como `config`,
+  que virou o texto de um pedido). Na primeira pergunta, o agente que não responde leva mais 2 tentativas; seguindo assim, a
   sessão abre na conta em uso, com aviso, como antes. No modo sombra nada é barrado. Sem a primeira leitura da nuvem, a
   pasta não tem empresa conhecida e o assistente abre normal.
 - **Conta esgotada (0.21.0):** `decisao.esgotada` é o teste do `painel_trocar_agora`: uma janela que decide em 100% ou

@@ -72,7 +72,7 @@ O uso dos outros assistentes conta cada resposta uma vez e nunca entra na `uso_t
 - Renovação e retomada tiram `CLAUDE_SECURESTORAGE_CONFIG_DIR` e `REVEZA_TRILHA` herdados; o `oauthAccount` fica o da
   principal. A trilha viva nunca solta antes das sessões fecharem, e a dividida só troca para conta que sirva a todas.
 - Na espera do lançador, só a trilha conferida ou a certeza do agente (saídas 0 e 5) tiram da fila; erro, agente fora e
-  "não sei" seguem esperando. Comando novo do assistente entra numa das três listas do `programa.mjs`.
+  "não sei" seguem esperando. Comando novo do assistente entra numa das listas do `programa.mjs`.
 - Onde o projeto roda é a `rvz_roda_em` que diz, também para o agente antigo e para a checagem antes de ligar.
 - Toda gravação do cadastro pela tela leva a revisão da leitura (`rvz_cadastro_seguro`) e passa por `gravarCadastro` ou
   `apagarNoCadastro`. Resposta incerta nunca repete a gravação nem solta a trava, que é da aba e não da tela; recusa
