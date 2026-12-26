@@ -7,6 +7,23 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.33.8 · 26/12/2026
+
+Consertos pequenos no Antigravity (o segundo assistente que o Reveza atende) e num aviso do Claude. Muda só o programa dos
+computadores. A regra de quem fica com cada conta, o lançador, o painel e o banco da nuvem são os mesmos.
+
+### O que muda
+
+- **Entrar de novo funciona também na conta do Antigravity que ficou sem nome.** A conta que um computador recebeu até a 0.33.5 podia
+  ficar nele sem o e-mail dela, e o Entrar de novo do painel respondia "e-mail inválido", mesmo com a conta pedindo login. Agora o
+  login abre, e a conta ganha o nome quando ele termina, se for mesmo o do e-mail pedido. Se a pessoa entrar em outra conta, nada muda
+  nela. E o e-mail que já é de outra conta do Antigravity no computador não é aceito no lugar.
+- **O login que não se sabe de quem é ganha uma cópia só.** Com duas sessões do Antigravity abertas em contas que o Reveza não conhece,
+  uma tomava o lugar da outra e cada volta deixava mais uma cópia em `~/.reveza/copias`. Agora o Reveza olha se já guardou aquele
+  login. Nenhuma cópia que já existe é apagada.
+- **O aviso de que a nuvem não deu a posse da conta em uso, no Claude, sai de novo quando o problema volta.** Antes, a segunda vez na
+  mesma conta passava calada até o Reveza religar.
+
 ## 0.33.7 · 26/12/2026
 
 Conserto do lançador do Claude Code, o atalho que abre cada conversa na conta do projeto dela. Muda só ele: o programa dos

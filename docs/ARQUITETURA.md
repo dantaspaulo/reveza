@@ -831,7 +831,8 @@ do agy. O guia de uso e o que foi provado estão em `docs/AGY.md`.
   a vez do ciclo do agy (`geral`), e o que decide se ele entra se confere depois dela; o cancelado se anota no disco na hora.
   A pasta de uma conta removida que não sai do disco não segura nada disto: ela se repete na volta seguinte. Ele sai quando: entrou; o arquivo abriu e não é um login; é de outra conta (o que esperou deixa uma cópia em
   `copias/`: com o agente parado, a pessoa pode ter entrado à mão); a conta ganhou aqui um que vence depois, com as duas
-  validades conhecidas; a pessoa cancelou, ou o dono removeu a conta no painel. O resto espera. O que esperou, numa conta que já
+  validades conhecidas (se o arquivo não diz de quem é, só com uma cópia feita, 0.33.8); a pessoa cancelou, ou o dono removeu
+  a conta no painel. O resto espera. O que esperou, numa conta que já
   está neste computador, só vai à nuvem com a posse curta dela, como o do Claude (`registrarLogin`). Os limites: o programa do
   agy que sobrevive à morte do agente e termina depois grava no arquivo ativo, que já é o da conta de antes; e o arquivo que não
   declara o e-mail, depois de esperar, entra sem nome, porque o `/usage` só responde pela conta em uso. Voltar a uma versão
@@ -849,6 +850,8 @@ do agy. O guia de uso e o que foi provado estão em `docs/AGY.md`.
     dela, como no Claude. Com a nuvem mandando outra conta, a troca seguinte volta para a que a nuvem mandou.
   - Sem se saber de quem é, ou fora da lista de contas do computador: ninguém é gravado por cima, sai um aviso só
     (`estado.agySemDono`), e quando outra conta entra o arquivo vai inteiro para `copias/`. Sem conseguir gravar a cópia, não troca.
+    O login que já tem uma cópia lá, pela marca, não ganha outra (0.33.8): duas sessões sem dono se alternam no arquivo a cada
+    renovação. Quem diz é a pasta, e não uma lista no estado: a cópia que a pessoa apagou, ou que não abre, se refaz.
   - Uma sessão do agy que ficou aberta regrava o login dela no arquivo quando o renova (`velho`): é o de uma conta que já tem
     outro na pasta, o de uma que saiu do computador, ou o que já tinha saído do arquivo sem dono. Ele não vai para a pasta nem
     para o cofre de ninguém, a conta removida não volta, e o ciclo põe de volta o login da conta em uso. Com a pasta que não se lê
@@ -860,7 +863,10 @@ do agy. O guia de uso e o que foi provado estão em `docs/AGY.md`.
     novo se há um login aberto (`Ganchos.ocupado`) ou uma sessão do agy (`obstaculo`).
   - A conta que chega do cofre se chama pelo e-mail que a nuvem disse: o `/usage` responderia pela que está em uso. A que chegou
     antes, sem nome, ganha o dela quando a nuvem a manda; até lá, uma conta desconhecida em que a pessoa entre à mão pode ser ela,
-    e fica como a que não se sabe de quem é, para não constar duas vezes.
+    e fica como a que não se sabe de quem é, para não constar duas vezes. O Entrar de novo do painel também lhe dá o nome (0.33.8,
+    `contaDoLogin`): só quando o login chega, se o e-mail dele (do arquivo, ou do `/usage`) é o do pedido, o número é o dela e
+    nenhuma outra conta do agy daqui tem esse e-mail. A palavra do pedido sozinha não basta: o login cancelado, ou feito em outra
+    conta, poria o nome errado nela, e o que a pessoa fizesse à mão depois iria para a pasta de outra.
   - Os limites: sem conta em uso no estado (computador novo, estado perdido), o e-mail do arquivo não vale, e o login que estava
     lá vai para uma cópia; a pasta que uma versão anterior já gravou com o login de outra conta não se conserta sozinha (é preciso entrar
     de novo nela); enquanto há um login sem dono no arquivo, a leitura de uso que vem dele segue nos números da conta em uso.
