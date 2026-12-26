@@ -580,7 +580,7 @@ export class Trocador {
     return dono || this.copiarSemDono(atual!) ? null : "não consegui guardar uma cópia do login que está no agy";
   }
 
-  /** O login novo que não entrou em uso, já no registro. */
+  /** O login novo que não entrou em uso, já no registro: uma linha por login, e não por tentativa. */
   private naoValeu: string | null = null;
 
   /**
@@ -1172,6 +1172,47 @@ export class Trocador {
         this.salvar();
       }
     });
+  }
+
+  /**
+   * O login novo de uma conta do Claude em uso vai para onde as sessões o leem: a principal, ou a trilha de um projeto (0.34.0; antes ia
+   * só para a pasta dela: as sessões e o cofre seguiam com o velho, e a troca seguinte o gravava por cima do novo). Com o login guardado,
+   * quem o leva até lá é a guarda. Falso: não se leu ou não gravou, e nada mudou. Chamar com `geral`.
+   */
+  async porEmUso(id: string, novo: Blob): Promise<boolean> {
+    const c = this.estado.contas[id];
+    const entrada = this.entradaDe(id);
+    if (this.provedor !== "claude" || this.sombra || !c || entrada === c.pasta || this.estado.guardado?.conta === id) return true;
+    try {
+      return await this.travaConta(id).com(async () => {
+        const atual = await lerPasta(this.cred, entrada);
+        // o que está lá não é desta conta: o último login visto dela não vale mais que o novo, e quem cuida de lá é a conferência de sempre
+        const deixar = (): true => {
+          if (this.ultimaPrincipal?.[0] === id) this.ultimaPrincipal = null;
+          return true;
+        };
+        if (!this.hashP(atual)) return deixar();
+        if (entrada !== PRINCIPAL || !(await this.principalEhDe(id, atual))) {
+          // a pergunta é uma só: a API que falha agora e responde logo depois não pode tirar um login sem cópia
+          const seSabe = !!(await this.identidade(atual).catch(() => null));
+          if (seSabe && (await this.loginDeOutraConta(id, atual))) return deixar();
+          // a API não diz de quem é: o que ainda vale fica, até ela dizer; o vencido sai com uma cópia
+          if (!seSabe && (this.expiraP(atual) > this.agora() || !this.copiarSemDono(atual!))) return false;
+        }
+        const nova = this.comLoginP(atual, this.soLoginP(novo));
+        await this.cred.gravar(entrada, nova);
+        if (entrada !== PRINCIPAL) return true;
+        this.ultimaPrincipal = [id, nova];
+        this.anotarPrincipal(nova);
+        this.ganchos.aoRenovar?.(id); // se o registro na nuvem falhar logo depois, a busca sobe este login
+        return true;
+      });
+    } catch (e) {
+      const marca = this.marcaP(novo);
+      if (this.naoValeu !== marca) this.log.erro(`o login novo de ${c.email} ainda não entrou em uso: ${(e as Error).message}; tento de novo a cada minuto`);
+      this.naoValeu = marca;
+      return false;
+    }
   }
 
   // ------------------------------------------------------------------------------------------------ trilhas (0.18.0)

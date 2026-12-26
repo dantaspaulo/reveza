@@ -11,6 +11,7 @@ import { t } from "./i18n.js";
 import { enderecoDoLogin } from "./navegador.js";
 import { expiraEmDe, hashToken, oauth, type Blob } from "./credenciais/blob.js";
 import { lerPasta, type Credenciais } from "./credenciais/tipos.js";
+import { FOLGA_FIM_MS, fimDoLogin } from "./prazo-do-login.js";
 import { loginRespondeu } from "./recusa.js";
 import { LOGIN_A_CONFERIR, LOGIN_MORTO, PEDIR_LOGIN_APOS_S, RECUO_RENOVAR_S, type Trocador } from "./troca.js";
 import { apagarSemErro, gravarJson, lerJson } from "./util/arquivos.js";
@@ -573,6 +574,7 @@ export class Logins {
       if (existente) {
         const c = this.trocador.estado.contas[existente]!;
         const antiga = c.pasta;
+        if (!(await this.trocador.porEmUso(existente, blob))) return { impede: "mudo" };
         Object.assign(c, { pasta: login.pasta, precisaLogin: false, erro: null, versaoCofre: c.versaoCofre });
         if (antiga !== login.pasta) await this.cred.apagar(antiga);
         id = existente;
@@ -683,6 +685,9 @@ export class Logins {
       const c = existente ? this.trocador.estado.contas[existente]! : null;
       if (!c || !this.aConferir.has(login.pasta) || c.precisaLogin || (login.proprio && !c.proprio)) return null;
       const atual = await lerPasta(this.cred, this.trocador.entradaDe(c.id));
+      // o login inteiro acaba dias depois de a pessoa entrar, renovado ou não: o que acaba depois é o que foi feito depois (0.34.0)
+      const [fim, fimAtual] = [fimDoLogin(blob), fimDoLogin(atual)];
+      if (oauth(atual).refreshToken && fim && fimAtual && Math.abs(fim - fimAtual) > FOLGA_FIM_MS) return fim < fimAtual ? "antigo" : null;
       return oauth(atual).refreshToken && expiraEmDe(atual, "claude") >= expiraEmDe(blob, "claude") ? "antigo" : null;
     } catch {
       return "mudo";
