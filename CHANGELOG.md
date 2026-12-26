@@ -7,6 +7,34 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.34.0 · 26/12/2026
+
+O login de cada conta do Claude dura cerca de um mês, e só entrar de novo o estende. Ele acabava sem aviso, e a conta caía no meio
+do trabalho. Agora o Reveza sabe a data, mostra e avisa antes.
+
+### O que muda
+
+- **A tela Contas diz até quando vale o login de cada uma**, com dia e hora. O Claude diz que ele pode parar até 3 dias antes da
+  data; perto disso, a linha muda de cor, diz a partir de quando e traz o Entrar de novo junto. A Visão geral mostra uma faixa só,
+  com todas as contas nesse estado.
+- **O alerta "Login perto de vencer" passa a sair.** Ele já existia na lista de alertas, e nada o disparava. São dois por login: 7 dias
+  e 2 dias antes de ele poder parar, pelos canais em que você já o marcou (Telegram, e-mail, webhook ou celular). Várias contas na
+  mesma hora vão numa mensagem só. Quem entra de novo para de receber, e o aviso volta no mês seguinte.
+- **Entrar antes da hora ficou claro.** Perto do fim, a janela do Entrar de novo convida a entrar, em vez de dizer que a conta já
+  entrou; e, quando termina, diz até quando o login novo vale. Antes ela nunca dizia que tinha dado certo a quem entrava cedo.
+- **Entrar de novo numa conta em uso vale na hora.** O login novo ficava guardado, as conversas seguiam com o antigo, e a troca de
+  conta seguinte podia pôr o antigo no lugar do novo. Agora ele entra em uso assim que o login termina, sem parar as conversas.
+
+### Bom saber
+
+- As datas aparecem quando o computador que guarda o login da conta chega a esta versão. Quem já está dentro do prazo nessa hora
+  recebe um aviso só, o do prazo mais perto.
+- Sobe para a nuvem a data, e nada além dela: o login continua cifrado, com a chave que só os seus computadores têm.
+- Sem data e sem aviso: a conta do Antigravity, a que já pede login, a que está saindo do Reveza e a de um computador em versão
+  antiga. A conta pausada mostra a data, e não avisa.
+- O Claude pode derrubar um login por outros motivos (a senha trocada, por exemplo), e isso nenhuma data prevê: aí vale o aviso de
+  sempre, o de que a conta precisa entrar de novo.
+
 ## 0.33.9 · 26/12/2026
 
 Conserto da opção "Emprestar a conta de um computador fora do ar" (Troca automática, Mais ajustes). Muda só a decisão, na nuvem, e

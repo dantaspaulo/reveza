@@ -259,6 +259,10 @@ Entre na conta e pronto: o login termina sozinho. Está em outro aparelho, ou a 
 `reveza contas conectar`, abra o endereço do login, entre na conta e cole o código que a página mostrar. No Windows, o
 login abre no navegador padrão.
 
+**Quando o login acaba:** o login do Claude dura cerca de um mês, e só entrar de novo o estende. A tela **Contas** mostra a
+data de cada um, e o alerta "Login perto de vencer" chega 7 dias e 2 dias antes de ele poder parar (até 3 dias antes da
+data). Entre de novo na conta, em Contas, antes disso: a janela diz até quando o login novo vale.
+
 **Painel fechado:** pode fechar. Quem troca a conta é o agente, que roda como serviço no computador, e quem avisa é a
 nuvem: todos os alertas (no celular, e-mail, Telegram, webhook), inclusive o de computador parado e o de cada troca
 de conta, chegam com o painel fechado. Nenhum aviso depende da aba aberta. A economia de memória do navegador (no

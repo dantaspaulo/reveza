@@ -264,6 +264,11 @@ in the wrong account). Sign in and that's it: the sign-in finishes on its own. O
 open? In the dashboard or in `reveza contas conectar`, open the sign-in address, sign in and paste the code the page
 shows. On Windows, the sign-in opens in the default browser.
 
+**When the sign-in runs out:** a Claude sign-in lasts about a month, and only signing in again extends it. The **Accounts**
+screen shows the date of each one, and the "Sign-in about to expire" alert arrives 7 days and 2 days before it may stop
+working (up to 3 days before the date). Sign in to the account again, under Accounts, before that: the window says until
+when the new sign-in is valid.
+
 **Dashboard closed:** you can close it. The agent, running as a service on the computer, switches the account, and the
 cloud sends the notices: every alert (on your phone, email, Telegram, webhook), including the stopped-computer one
 and the one for each account switch, arrives with the dashboard closed. No notice depends on the open tab. The

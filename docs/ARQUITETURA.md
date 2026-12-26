@@ -1005,6 +1005,36 @@ viu, e só se ele avisou, antes de sumir, que estava assim.**
   Como a conta demora a sair, quem a pediu pode já ter parado: o pedido vale por 5 h depois do último limite
   (`rvz_pede_conta`), e a tentativa seguinte de qualquer sessão pede de novo e a recebe na hora.
 
+## 6m. Até quando vale o login de cada conta (0.34.0)
+
+O acesso das sessões vence em horas, e o agente o renova (`cofre.expira_em`). O login inteiro acaba de 27 a 30 dias depois de a
+pessoa entrar, e renovar não o estende: só entrar de novo. A data está no login guardado (`refreshTokenExpiresAt`), e o provedor diz
+que ele pode parar até 3 dias antes dela.
+
+- **O agente lê e manda a data** (`agente/src/prazo-do-login.ts`, `agente_login_ate`), com a versão do cofre de onde a leu, e nada mais
+  do login. É a data do login que vale, o mesmo que sobe ao cofre: o da principal ou da trilha, na conta em uso (com o empréstimo
+  ligado, 6l, a renovação vem da pasta), e o da pasta nas outras. Sem resposta do chaveiro, ou com outra conta na principal, nada sobe
+  no lugar, e ele tenta de novo. Só lê o chaveiro quando a versão da conta muda. O login próprio (5b) fica de fora: é outro login.
+- **Entrar de novo na conta em uso** (`Trocador.porEmUso`): o login novo entra na principal, ou na trilha, antes de a conta mudar de
+  pasta. Só na pasta, as sessões e o cofre seguiam com o de antes, e a troca seguinte o gravava por cima do novo. Se a entrada não se lê
+  ou não grava, nada muda, e o login espera (0.33.3). Entre o que esperou e o que está em uso, fica o que acaba depois: renovar adia a
+  validade do acesso, e não a data do login.
+- **A nuvem só aceita a data do login de agora** (0078): a versão mandada tem de ser a do cofre. O computador que ficou com a cópia de
+  antes do último Entrar tem outra versão. Na mesma versão vale a maior.
+- **A data não sobrevive ao login.** `contas.login_ate_versao` é a versão em que ela foi vista, e o agente a manda de novo a cada versão
+  nova, mesmo igual. O login que mudou sem ninguém dizer a data dele (quem o gravou está numa versão antiga) fica sem data em 10
+  minutos, e sem aviso desde a hora em que mudou: senão a conta em que a pessoa acabou de entrar avisaria pela data velha.
+- **Dois avisos por login** (`rvz_vigiar_login_vence`, na `vigiar()`): 10 e 5 dias antes da data, ou seja, 7 e 2 antes de ele poder parar.
+  `contas.login_aviso` guarda o último que saiu; data nova (mais de 1 h à frente) o zera. Quem chega já no segundo não ganha o
+  primeiro. Um evento `alerta` por volta, com todas as contas dela em `dados.contas`; o evento guarda 500 letras e 4 KB, e com contas
+  demais vão as que param primeiro e o total. Pausada, de saída, com `precisa_login` ou do agy: sem aviso.
+- **A data não muda o estado da conta.** Ela passou e a conta ainda funciona: segue em uso, e o aviso diz que pode parar a qualquer
+  hora. Quem marca `precisa_login` continua sendo a renovação recusada.
+- **No painel** (`painel/src/lib/prazo-login.ts`): a data em Contas, uma faixa na Visão geral e, na janela de entrar, o convite. Quem entra
+  antes da hora não pedia login, e a prova de que deu certo é a data ter andado.
+- **Peças de versões diferentes:** o agente sem a função na nuvem cala e tenta de novo a cada hora; a nuvem sem agente novo fica sem data; o
+  painel sem a coluna não mostra nada.
+
 ## 7. Nuvem: tabelas (todas com RLS ligado)
 
 | Tabela | Quem lê | Quem escreve |
@@ -1012,7 +1042,7 @@ viu, e só se ele avisou, antes de sumir, que estava assim.**
 | `membros(user_id, papel)` papel: `admin`, `leitura`, `computador` | membro | admin (convite por Edge Function) |
 | `convites(email, papel, expira_em, criado_por)` | admin | admin |
 | `computadores(id, user_id, nome, sistema, versao, visto_em, revogado, conta_preferida)` | membro | o próprio computador (seu registro); admin revoga e escolhe a conta preferida |
-| `contas(id, email, organizacao, plano, cor, prioridade, reserva, pausada, agenda, teto_semana)` | membro | admin; computador grava plano e organização |
+| `contas(id, email, organizacao, plano, cor, prioridade, reserva, pausada, agenda, teto_semana, login_ate, login_ate_versao, login_aviso)` (as três últimas na 0.34.0, 6m) | membro | admin; computador grava plano, organização e, pela função, `login_ate` |
 | `cofre(conta_id, cifrado, nonce, versao, gravado_por, gravado_em)` | só computador | só computador com posse |
 | `cofre_proprio(conta_id, computador_id, cifrado, nonce, versao, expira_em, precisa_login, gravado_em)` (0.28.0) o login próprio de uma conta num computador | ninguém direto; o painel lê sem o cifrado (`painel_logins_proprios`) | só o próprio computador, pela função |
 | `posse(conta_id, computador_id, expira_em)` | membro | só por função (`pegar_posse`, `soltar_posse`) |

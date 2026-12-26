@@ -183,6 +183,18 @@ days unused), with `reveza criticas marcar <session>` or with `REVEZA_CRITICA=1`
 on another account (the desktop app) does not wait, and with the agent down nobody waits. The start and the end of the
 wait become events.
 
+## 6m. How long each account's sign-in lasts (0.34.0)
+
+Sessions' access expires in hours and the agent renews it. The whole sign-in ends 27 to 30 days after the person signs in, and only
+signing in again extends it; the provider says it may stop working up to 3 days before the date. The date is in the stored sign-in
+(`refreshTokenExpiresAt`). The agent sends only that date, with the vault version it was read from (`agente_login_ate`), and the cloud
+only takes it from the current version. It is the date of the sign-in in use, the one that goes to the vault; when that cannot be read,
+nothing is sent in its place. Signing in again to an account in use now also replaces the sign-in the sessions read (`porEmUso`): before,
+it only reached the account's folder, and the next switch wrote the old one over it. The date is sent again with every version: a sign-in that changed without its date (written by a
+computer on an older version) has no date and no alert. `rvz_vigiar_login_vence` sends two alerts per sign-in, 7 and 2 days before it
+may stop, one message for all accounts at that moment; a new date resets them. The panel shows the date under Accounts, one banner on
+the overview, and an invitation in the sign-in dialog, where the date moving forward is the proof that an early sign-in worked.
+
 ## 7. Cloud: tables (all with RLS on)
 
 | Table | Who reads | Who writes |
