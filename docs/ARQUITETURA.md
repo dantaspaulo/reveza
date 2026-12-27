@@ -937,13 +937,26 @@ viu, e só se ele avisou, antes de sumir, que estava assim.**
   mesma transação, na ordem em que a decisão prende as linhas.
 - **O login guardado (agente, `guardado.ts`):** com a chave ligada e o agente de pé há 10 min (`COMECAR_APOS_S`: uma
   atualização que não sobe já voltou sozinha à versão de antes, que pode não conhecer nada disto), o token de renovação
-  sai da credencial ativa e fica na pasta da conta, com o mesmo cuidado das paradas (seção 3). Passados 10 s, para a
-  renovação que uma sessão tinha começado terminar, o agente renova na pasta: o token que as sessões viram deixa de
-  valer. Daí em diante só ele renova, com 2 h de folga (ou um quarto da validade), põe na credencial ativa só o acesso
-  novo e sobe o login ao cofre. A sessão aberta usa o acesso que tem; quando ele é recusado, relê a credencial e segue.
+  sai da credencial ativa e fica na pasta da conta, com o mesmo cuidado das paradas (seção 3). Daí em diante só o
+  agente renova, com 2 h de folga (ou um quarto da validade), põe na credencial ativa só o acesso novo e sobe o login ao
+  cofre. O token que as sessões viram também precisa deixar de valer antes da marca: essa renovação sai com o computador
+  sem uso (2 min sem resposta e 2 min da última troca) e nunca antes de 10 s, para a que uma sessão tinha começado
+  terminar. A sessão aberta usa o acesso que tem; quando ele é recusado, relê a credencial e segue.
   Só a conta em uso do Claude, fora das trilhas e sem login próprio. O preço: as sessões passam a depender do agente
   rodando e da nuvem respondendo na hora de renovar. Sem um dos dois, elas pedem login quando o acesso vence, e a saída
   é o `/login`.
+- **Renovar sem derrubar as sessões (0.34.1, `olhar`):** renovar cancela na hora o acesso que as sessões usam, e a
+  recusada relê a credencial só duas vezes, em cerca de 0,6 e 1,8 s, antes de parar com o erro de login. Até a 0.34.0 o
+  acesso novo esperava o assistente sair, e a chamada curta só sai com a resposta do modelo. Agora o agente olha a pasta
+  a cada 50 ms enquanto o assistente roda e grava o acesso na credencial ativa assim que o login novo aparece; a
+  renovação acaba ali, e o programa termina sozinho. A trava geral (seção 3) fica presa do começo até essa gravação,
+  para uma troca ou uma conferência não entrar no meio; quem esperou mais de 30 s por ela não gira. Sem login novo em 20
+  s (o servidor de login que não responde), ela sai, e o acesso chega como na 0.34.0. A trava da conta só sai com o
+  programa, que ainda tem o token na mão: se o computador dormisse com a marca de pé e ele vivo, o token poderia girar
+  dos dois lados. Até ele sair, a marca não sobe e a conta não é solta, sem parar a busca nem a troca para outra conta
+  (a volta para a mesma espera o programa: até 2 min, ou 4 com o servidor de login fora); o agente que acabou de religar
+  espera 3 min. O instante não se escolhe: a leitura das conversas é de minuto em minuto e não diz se há um pedido em
+  voo.
 - **`CredenciaisGuardadas`:** todo o resto do agente lê e grava por ela. Ler a credencial ativa devolve o login inteiro
   (junta o da pasta); gravar nela o login da conta guardada grava só o acesso. Um login já girado, ou sem renovação,
   nunca entra por cima do vivo na pasta, venha de onde vier; o Trocador (`paraPasta`) segue a mesma regra depois que a
@@ -997,11 +1010,12 @@ viu, e só se ele avisou, antes de sumir, que estava assim.**
   da instalação com a marca de pé não devolve nem gira, porque a conta pode ser de outro; o Entrar de novo resolve, com
   um login que ninguém mais tem.
 - **Limites:** provado com o Claude Code 2.1.357, no chaveiro e em arquivo; uma versão que guarde a renovação em outro
-  lugar pede nova prova. Entre tirar o token e girá-lo (10 s), quem copiou o login antes ainda o tem: por isso a marca
-  só sobe depois do giro. Quem entra com `/login` num computador sem contato com a nuvem passa do vencimento: é outro
-  login, que não derruba o de quem recebeu a conta, mas os dois gastam a mesma franquia até ele voltar a falar com ela. O
-  relógio do dono atrasado em mais de 15 min adianta o vencimento que a nuvem vê. O computador que acorda sozinho de
-  tempos em tempos e, nesse instante, renova o login, empurra o vencimento: ele empresta mais tarde, ou não empresta.
+  lugar pede nova prova. Entre tirar o token e girá-lo (de 10 s até a primeira pausa de 2 min), quem copiou o login antes
+  ainda o tem: por isso a marca só sobe depois do giro. Quem entra com `/login` num computador sem contato com a nuvem
+  passa do vencimento: é outro login, que não derruba o de quem recebeu a conta, mas os dois gastam a mesma franquia até
+  ele voltar a falar com ela. O relógio do dono atrasado em mais de 15 min adianta o vencimento que a nuvem vê. O
+  computador que acorda sozinho de tempos em tempos e, nesse instante, renova o login, empurra o vencimento: ele empresta
+  mais tarde, ou não empresta.
   Como a conta demora a sair, quem a pediu pode já ter parado: o pedido vale por 5 h depois do último limite
   (`rvz_pede_conta`), e a tentativa seguinte de qualquer sessão pede de novo e a recebe na hora.
 

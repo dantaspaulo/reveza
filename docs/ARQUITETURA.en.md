@@ -86,7 +86,10 @@ The refresh token rotates on every use. Two computers with the same copy burn ea
   sessions are using, asking for it every 45 s (0.31.0). Letting an account go only counts once the cloud answers; until
   then it is not treated as held and is let go again on every poll. Every call to the cloud has a 30 s limit.
 - A computer that goes offline can lend its account (0.32.0, `ceder_dormindo`, off by default). With it on, the sessions'
-  login keeps only the access token; the refresh token stays in the account's folder and only the agent rotates it. Once
+  login keeps only the access token; the refresh token stays in the account's folder and only the agent rotates it. A
+  rotation cancels the access token the sessions hold, and they re-read the login only twice, about 0.6 s and 1.8 s later,
+  before stopping; so the agent hands them the new one as soon as it exists, without waiting for Claude Code to exit
+  (0.34.1). The rotation that retires the login the sessions have seen waits until the computer is idle. Once
   the computer has been idle for 2 minutes and the vault has the newest login, the agent raises a mark in the cloud, and it
   always lowers that mark, with the cloud confirming, before rotating again or giving the login back. The cloud only passes on the
   account of a computer offline for over 15 min with the mark up, to one at its limit with no other account, and since

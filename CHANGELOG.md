@@ -7,6 +7,28 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.34.1 · 27/12/2026
+
+Conserto para quem usa a opção "Emprestar a conta de um computador fora do ar" (Troca automática, Mais ajustes). Algumas vezes por
+dia, conversas abertas paravam com "Your Claude sign-in expired", sem que login nenhum tivesse acabado.
+
+### O que muda
+
+- **A renovação do login não derruba mais as conversas.** Com a opção ligada, quem renova o login da conta em uso é o Reveza, e
+  renovar cancela na hora o acesso que as conversas usam. O acesso novo só chegava a elas depois de o Claude responder a uma
+  pergunta curta, um ou dois segundos mais tarde, e a conversa que tentava duas vezes nesse intervalo parava. Agora ele chega assim
+  que existe, a tempo da segunda tentativa.
+- **Trocar de conta quase nunca renova o login no meio do trabalho.** O Reveza renovava poucos segundos depois de cada troca. Essa
+  renovação só serve ao empréstimo, e agora espera o computador ficar 2 minutos sem uso. Continua na hora a do login que vence em
+  menos de 2 horas, com o computador em uso ou não.
+
+### Bom saber
+
+- A conversa que já tinha parado com esse aviso volta com uma mensagem qualquer: não precisa entrar de novo.
+- Quem trabalha sem parar logo depois de uma troca só passa a poder emprestar a conta depois da primeira pausa de 2 minutos. O
+  empréstimo já esperava essa pausa.
+- Com a opção desligada, que é como ela vem de fábrica, nada disto acontecia e nada muda.
+
 ## 0.34.0 · 26/12/2026
 
 O login de cada conta do Claude dura cerca de um mês, e só entrar de novo o estende. Ele acabava sem aviso, e a conta caía no meio
