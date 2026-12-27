@@ -26,6 +26,7 @@ import {
   LER_ESTACIONADA_S,
   RECUO_429_S,
   RENOVAR_ANTES_S,
+  RENOVAR_PASSO_S,
   RITMO_JANELA_S,
   VENCIDO_EM_S,
   type Caminhos,
@@ -98,6 +99,13 @@ export interface Ganchos {
  * `"vivo"`: não renovou, mas o assistente acabou de usar o login (0.31.0): a conta não pede login.
  */
 export type ResultadoRenovar = true | false | "bloqueado" | "momentaneo" | "vivo";
+/** Roda junto com o assistente que renova, até `acabou`: verdadeiro assim que o login novo está na pasta. */
+export type Olhar = (acabou: () => boolean) => Promise<boolean>;
+/** `resto`: o assistente que ainda roda depois de o login novo nascer (nunca falha; acaba quando ele sai). */
+interface Acompanha {
+  olhar: Olhar;
+  resto?: Promise<void>;
+}
 /** O pedido de um login que acabou e não se conferiu na hora, anotado na pasta dele (0.33.3, logins.ts). */
 export const LOGIN_A_CONFERIR = ".login-a-conferir";
 
@@ -1368,21 +1376,34 @@ export class Trocador {
   /**
    * O login guardado da conta em uso (0.32.0, guardado.ts): o token de renovação está só na pasta dela, e quem o gira é o
    * agente. O assistente só renova o que venceu, então a validade da pasta vai para o passado antes; sem renovar, volta.
+   * `olhar` leva o acesso novo às sessões assim que ele aparece na pasta. Chamar com `geral`: quem a pegasse no meio
+   * deixaria as sessões com o acesso já cancelado até terminar.
+   *
+   * Responde quando o login nasce, e a trava da conta só sai com o programa: ele ainda tem o token na mão, e um que dormiu no
+   * meio pode girá-lo ao acordar. Até lá, a marca não sobe e a conta não é solta (quem faz os dois olha esta trava).
    */
-  renovarGuardado(id: string): Promise<ResultadoRenovar> {
-    return this.travaConta(id).com(async () => {
-      const c = this.estado.contas[id];
-      const antes = c ? await lerPasta(this.cred, c.pasta) : null;
-      if (!c || !antes || !this.temRenovP(antes)) return false;
-      const comValidade = (b: Blob, ms: number | undefined): Blob => ({ ...b, claudeAiOauth: { ...this.oauthP(b), expiresAt: ms } });
-      await this.cred.gravar(c.pasta, comValidade(antes, this.relogio.agoraMs() - 1000));
-      const r = await this.renovarDentro(id, true);
-      if (r !== true) {
-        const ficou = await lerPasta(this.cred, c.pasta);
-        if (ficou && this.hashP(ficou) === this.hashP(antes)) await this.cred.gravar(c.pasta, comValidade(ficou, this.oauthP(antes).expiresAt));
-      }
-      return r;
+  renovarGuardado(id: string, olhar: Olhar): Promise<ResultadoRenovar> {
+    return new Promise((pronto, falhou) => {
+      void this.travaConta(id).com(async () => {
+        const a: Acompanha = { olhar };
+        await this.renovarGuardadoDentro(id, a).then(pronto, falhou);
+        await a.resto;
+      });
     });
+  }
+
+  private async renovarGuardadoDentro(id: string, a: Acompanha): Promise<ResultadoRenovar> {
+    const c = this.estado.contas[id];
+    const antes = c ? await lerPasta(this.cred, c.pasta) : null;
+    if (!c || !antes || !this.temRenovP(antes)) return false;
+    const comValidade = (b: Blob, ms: number | undefined): Blob => ({ ...b, claudeAiOauth: { ...this.oauthP(b), expiresAt: ms } });
+    await this.cred.gravar(c.pasta, comValidade(antes, this.relogio.agoraMs() - 1000));
+    const r = await this.renovarDentro(id, true, a);
+    if (r !== true) {
+      const ficou = await lerPasta(this.cred, c.pasta);
+      if (ficou && this.hashP(ficou) === this.hashP(antes)) await this.cred.gravar(c.pasta, comValidade(ficou, this.oauthP(antes).expiresAt));
+    }
+    return r;
   }
 
   /** A API recusou o login desta conta na última leitura (401: não vale mais, mesmo dentro da validade). */
@@ -1395,7 +1416,7 @@ export class Trocador {
    * `principalSemConta`: a conta que consta em uso também renova, porque o assistente saiu dela (a principal não guarda
    * um token mais novo). Com ela na principal, renovar a cópia da pasta queimaria o login que as sessões usam.
    */
-  async renovarDentro(id: string, principalSemConta = false): Promise<ResultadoRenovar> {
+  async renovarDentro(id: string, principalSemConta = false, a?: Acompanha): Promise<ResultadoRenovar> {
     const c = this.estado.contas[id];
     if (!c) return false;
     if ((id === this.ativaAtual && !principalSemConta) || this.entrouPorFora(id)) return "bloqueado";
@@ -1407,20 +1428,25 @@ export class Trocador {
     }
     if (!this.ganchos.podeRenovar(id)) return "bloqueado";
     const antes = this.expiraP(await this.cred.ler(c.pasta));
+    const comecou = this.agora();
     let morto = false;
     let vivo = false;
     const motivos: string[] = [];
     for (const tentativa of [0, 1] as const) {
       // o computador pode ter dormido na primeira: com a posse vencida, a conta já pode ser de outro (0.33.1)
       if (tentativa && !this.ganchos.podeRenovar(id)) return "bloqueado";
+      // no login guardado, quem conferiu a posse foi a guarda, antes de começar: aqui, o sono aparece na demora
+      if (tentativa && a && this.agora() - comecou > RENOVAR_PASSO_S + 60) return "bloqueado";
       let r: Resultado | void;
+      let nasceu = false;
       try {
-        r = await this.cli.renovar(c.pasta, tentativa);
+        if (a) ({ r, nasceu } = await this.renovarOlhando(c.pasta, tentativa, a));
+        else r = await this.cli.renovar(c.pasta, tentativa);
       } catch {
         motivos.push("não rodou");
         continue;
       }
-      const depois = this.expiraP(await this.cred.ler(c.pasta));
+      const depois = nasceu ? Infinity : this.expiraP(await this.cred.ler(c.pasta));
       if (depois > antes && depois > this.agora() + RENOVAR_ANTES_S) {
         delete this.tropecoDesde[id];
         delete this.recusaAnotada[id];
@@ -1441,6 +1467,22 @@ export class Trocador {
       this.log.erro(`o login de ${c.email} não renovou (${motivo})`);
     }
     return morto ? false : "momentaneo";
+  }
+
+  /**
+   * Uma chamada do assistente com alguém olhando a pasta: acaba quando o login novo nasceu, e não quando o programa sai (a
+   * chamada curta ainda espera a resposta do modelo). Ele termina sozinho, no prazo de sempre, e o que disser já não importa.
+   */
+  private async renovarOlhando(pasta: string, tentativa: 0 | 1, a: Acompanha): Promise<{ r: Resultado | void; nasceu: boolean }> {
+    let acabou = false;
+    const chamada = this.cli.renovar(pasta, tentativa);
+    const fim = () => void (acabou = true);
+    const resto = chamada.then(fim, fim);
+    if (await a.olhar(() => acabou).catch(() => false)) {
+      a.resto = resto;
+      return { r: undefined, nasceu: true };
+    }
+    return { r: await chamada, nasceu: false };
   }
 
   /**

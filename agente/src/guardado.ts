@@ -5,8 +5,9 @@
 // ficam com um login que não renova mais. Por isso, com a chave ligada:
 //
 // - a principal guarda só o token de acesso; o de renovação fica na pasta da conta, com o agente;
-// - logo depois de guardar, o agente renova na pasta: o token que as sessões já viram deixa de valer, e o novo só ele tem;
-// - quem renova dali em diante é o agente, que põe na principal só o acesso novo;
+// - com o computador sem uso, o agente renova na pasta: o token que as sessões já viram deixa de valer, e o novo só ele tem;
+// - quem renova dali em diante é o agente, que põe na principal só o acesso novo. Renovar cancela na hora o acesso que as
+//   sessões usam: o novo vai para lá assim que aparece na pasta, sem esperar o assistente sair (`olhar`, 0.34.1);
 // - com o login no cofre e o computador sem uso, o agente levanta a marca na nuvem: "o do cofre é o mais novo, e eu não o
 //   giro sem baixar a marca antes". É essa marca que deixa a nuvem passar a conta de um computador fora do ar;
 // - para renovar, trocar o login ou devolvê-lo às sessões, o agente primeiro baixa a marca, e só segue com a resposta.
@@ -33,7 +34,7 @@ import type { ResultadoRenovar, Trocador } from "./troca.js";
 import type { Log } from "./util/log.js";
 import { Trava } from "./util/trava.js";
 import type { Relogio } from "./util/tempo.js";
-import { POSSE_S } from "./config.js";
+import { POSSE_S, RENOVAR_ANTES_S, RENOVAR_PASSO_S } from "./config.js";
 
 /** Sem resposta de sessão nenhuma há este tempo, o computador conta como sem uso, e a marca sobe. */
 export const OCIOSO_S = 120;
@@ -57,6 +58,19 @@ export const COMECAR_APOS_S = 600;
 export const SEM_NUVEM_S = 300;
 /** Entre tirar o token da principal e girá-lo: a renovação que uma sessão já tinha começado termina antes. */
 export const ESPERA_SESSAO_S = 10;
+/**
+ * De quanto em quanto o agente olha a pasta enquanto o assistente renova. A sessão recusada tenta de novo em 0,6 s e em
+ * 1,8 s (medido no 2.1.358, 27/12/2026), e cai se o acesso novo não estiver na principal até lá.
+ */
+export const OLHAR_PASTA_MS = 50;
+/** Com o login novo na pasta e o assistente já fora, quantas vezes tentar pôr o acesso na principal antes de deixar para a busca. */
+const POR_DE_NOVO = 6;
+/** Quem esperou mais que isto pela vez de renovar não renova: a posse que ele pediu pode ter vencido. */
+export const ESPERA_VEZ_S = 30;
+/** Sem login novo em tanto tempo (o servidor de login não responde), as trocas e as leituras não esperam mais pela renovação. */
+export const SOLTAR_GERAL_S = 20;
+/** Depois disso, de quanto em quanto olhar: no macOS cada olhada abre dois processos, e a pressa já não ajuda. */
+const OLHAR_DEPOIS_MS = 500;
 /** A nuvem disse que a conta não é mais daqui: de quanto em quanto perguntar de novo. */
 const PERGUNTAR_DE_NOVO_S = 30;
 /** Sem nada a fazer, a volta seguinte só olha os logins de novo depois disto (cada leitura do chaveiro abre um processo). */
@@ -196,6 +210,13 @@ type Baixou = "ok" | "de_outro" | "sem_resposta";
  */
 type Devolveu = "inteiro" | "outro";
 
+/** A trava geral, na mão de quem renova. `desde`: quando a pediu e, com ela, quando começou a renovar. */
+interface Mao {
+  presa: boolean;
+  desde: number;
+  soltar: () => void;
+}
+
 export class GuardaDoLogin {
   private trava = new Trava();
   /** Devolvido a pedido: não guarda de novo antes disto. */
@@ -256,9 +277,11 @@ export class GuardaDoLogin {
     );
   }
 
+  /** A conta que acabou de entrar conta como em uso: as sessões que esperavam por ela estão voltando, e nenhuma respondeu ainda. */
   private emUso(): boolean {
     const s = this.d.semResposta();
-    return s === null || s < OCIOSO_S;
+    const daTroca = this.agora() - (this.d.estado().trocadaEm || 0);
+    return s === null || s < OCIOSO_S || (daTroca >= 0 && daTroca < OCIOSO_S);
   }
 
   /**
@@ -370,7 +393,7 @@ export class GuardaDoLogin {
     // undefined: a pasta não respondeu, e ninguém sabe o que falta. A marca baixa, e a leitura seguinte é que para a volta.
     let pasta = await this.naPasta(c).catch(() => undefined);
     const chegou = temRenovacao(principal);
-    const falta = chegou || uso || pasta === undefined || this.falta(g, c, pasta, t);
+    const falta = chegou || uso || pasta === undefined || this.falta(g, c, pasta, t, uso);
     if (g.marca !== "baixa" && falta) {
       if (!online || t < this.perguntarEm) return;
       if ((await this.baixar(g, c, true)) !== "ok") return;
@@ -381,12 +404,12 @@ export class GuardaDoLogin {
       pasta = await this.naPasta(c);
     } else await this.publicar(g, c);
     if (pasta === undefined) pasta = await this.naPasta(c);
-    if (this.precisaRenovar(g, pasta, t)) {
+    if (this.precisaRenovar(g, pasta, t, uso)) {
       if (t < this.renovarEm || t - this.guardadoEm < ESPERA_SESSAO_S) return;
       if (!(await this.podeGirar(g, c, online, t))) return;
       pasta = await this.naPasta(c);
       // o login do cofre, mais novo, pode ter acabado de entrar
-      if (this.precisaRenovar(g, pasta, t) && !(await this.renovar(g, c, pasta, t))) return;
+      if (this.precisaRenovar(g, pasta, t, uso) && !(await this.renovar(g, c, t))) return;
       pasta = await this.naPasta(c);
     }
     if (!online) return;
@@ -398,23 +421,33 @@ export class GuardaDoLogin {
       this.d.salvar();
     }
     principal = await this.principal();
-    if (temRenovacao(principal) || this.falta(g, c, pasta, t)) return;
+    if (temRenovacao(principal) || this.falta(g, c, pasta, t, uso)) return;
     if (uso || (g.marca === "de_pe" && g.versao === c.versaoCofre)) {
       this.quietoAte = t + QUIETO_S;
       return;
     }
     if (t < this.levantarEm || c.versaoCofre === null || !this.posse.temPosseDeUso(c.id)) return;
+    // o programa que renovou ainda roda, com o token na mão: a marca sobe numa volta seguinte, sem prender esta
+    if (this.d.trocador.travaConta(c.id).ocupada) return;
+    // o agente acabou de religar: um programa que ele tinha posto a renovar pode estar vivo, e ninguém daqui o vê. Se a marca
+    // deste login já tinha subido, ele já tinha saído.
+    const ligado = t - this.ligadoEm;
+    if (g.versao !== c.versaoCofre && ligado >= 0 && ligado < RENOVAR_PASSO_S + 60) return;
     await this.levantar(g, c, atribuicao);
   }
 
   /** Há o que fazer com a marca baixa? (renovar ou subir ao cofre) */
-  private falta(g: LoginGuardado, c: ContaLocal, pasta: Blob | null, t: number): boolean {
-    return !g.privada || this.precisaRenovar(g, pasta, t) || this.precisaSubir(g, c, pasta);
+  private falta(g: LoginGuardado, c: ContaLocal, pasta: Blob | null, t: number, uso: boolean): boolean {
+    return (!g.privada && !uso) || this.precisaRenovar(g, pasta, t, uso) || this.precisaSubir(g, c, pasta);
   }
 
-  private precisaRenovar(g: LoginGuardado, pasta: Blob | null, t: number): boolean {
+  /**
+   * O login que as sessões já viram gira antes de a marca subir, e ela só sobe sem uso: até lá, renovar só cortaria o acesso
+   * delas no meio do trabalho, a cada troca de conta (0.34.1). Perto de vencer ou recusado, gira com o computador em uso.
+   */
+  private precisaRenovar(g: LoginGuardado, pasta: Blob | null, t: number, uso: boolean): boolean {
     if (!temRenovacao(pasta)) return false;
-    if (!g.privada) return true;
+    if (!g.privada && !uso) return true;
     const vence = expiraEm(pasta);
     const vida = g.renovadoEm ? vence - g.renovadoEm : Infinity;
     if (vence - t < Math.min(RENOVAR_GUARDADO_S, vida / 4)) return true;
@@ -555,8 +588,10 @@ export class GuardaDoLogin {
   // ------------------------------------------------------------------------------------------------ principal e pasta
 
   /** O login inteiro que está na principal vai para a pasta, e a principal fica só com o acesso. */
-  private guardar(g: LoginGuardado, c: ContaLocal): Promise<boolean> {
+  private async guardar(g: LoginGuardado, c: ContaLocal): Promise<boolean> {
     const t = this.d.trocador;
+    // esperar o programa que renovou com a `geral` na mão pararia as trocas até ele sair: fica para a volta seguinte
+    if (t.travaConta(c.id).ocupada) return false;
     return t.geral.com(() =>
       t.travaConta(c.id).com(async () => {
         if (this.d.estado().ativa !== c.id) return false;
@@ -590,31 +625,77 @@ export class GuardaDoLogin {
    * na lista (o estado pode ter voltado de uma cópia de antes dele), e o seguinte chega por cima.
    */
   private publicar(g: LoginGuardado, c: ContaLocal): Promise<void> {
-    return this.d.trocador.geral.com(async () => {
-      if (this.d.estado().ativa !== c.id) return;
-      const principal = await this.principal();
-      const pasta = await this.naPasta(c);
-      const h = hashToken(principal);
-      if (!principal || !h || temRenovacao(principal) || !temRenovacao(pasta)) return;
-      if (h === hashToken(pasta)) {
-        if (g.acessos.includes(h)) return;
-        g.acessos = lembrar(g.acessos, h);
-        return this.d.salvar();
-      }
-      if (!g.acessos.includes(h)) return;
-      g.acessos = lembrar(g.acessos, hashToken(pasta));
-      this.d.salvar();
-      await this.d.bruta.gravar(PRINCIPAL, semRenovacao(comLogin(principal, soLogin(pasta!))));
-    });
+    return this.d.trocador.geral.com(async () => this.porAcesso(g, c, await this.principal(), await this.naPasta(c)));
   }
 
-  private async renovar(g: LoginGuardado, c: ContaLocal, pasta: Blob | null, t: number): Promise<boolean> {
-    const h = hashR(pasta);
-    // antes de girar: quem ainda tiver o de agora na memória já não o grava por cima do novo
-    g.girados = lembrar(g.girados, h);
+  /** O que `publicar` faz, com os dois logins já lidos. Chamar com `geral`. */
+  private async porAcesso(g: LoginGuardado, c: ContaLocal, principal: Blob | null, pasta: Blob | null): Promise<void> {
+    if (this.d.estado().ativa !== c.id) return;
+    const h = hashToken(principal);
+    if (!principal || !h || temRenovacao(principal) || !temRenovacao(pasta)) return;
+    if (h === hashToken(pasta)) {
+      if (g.acessos.includes(h)) return;
+      g.acessos = lembrar(g.acessos, h);
+      return this.d.salvar();
+    }
+    if (!g.acessos.includes(h)) return;
+    g.acessos = lembrar(g.acessos, hashToken(pasta));
     this.d.salvar();
-    this.girando = c.id;
-    const r = await this.d.trocador.renovarGuardado(c.id).finally(() => (this.girando = null));
+    await this.d.bruta.gravar(PRINCIPAL, semRenovacao(comLogin(principal, soLogin(pasta!))));
+  }
+
+  /**
+   * Enquanto o assistente renova: o acesso das sessões morre no meio, e o novo vai para a principal na primeira olhada em que
+   * ele está na pasta. As duas entradas se leem juntas, para a gravação sair logo depois. Chamar com `geral`, que ela solta
+   * quando o login demora: dali em diante quem leva o acesso é o `publicar`, porque pedir a `geral` com a trava da conta na
+   * mão seria a ordem trocada.
+   */
+  private async olhar(g: LoginGuardado, c: ContaLocal, antes: Blob | null, acabou: () => boolean, mao: Mao): Promise<boolean> {
+    let nasceu = false;
+    for (let tentativas = 0; ; ) {
+      const ultima = acabou(); // antes de ler: o que ele gravou ao sair ainda entra nesta olhada
+      const calado = (): undefined => undefined;
+      const [pasta, principal] = await Promise.all([this.naPasta(c).catch(calado), this.principal().catch(calado)]);
+      if (pasta && this.ehNovo(pasta, antes)) {
+        if (!mao.presa) return true;
+        nasceu = true;
+        if (principal !== undefined && (await this.porAcesso(g, c, principal, pasta).then(() => true, () => false))) return true;
+      }
+      if (ultima && (!nasceu || ++tentativas >= POR_DE_NOVO)) return nasceu;
+      if (mao.presa && this.agora() - mao.desde > SOLTAR_GERAL_S) mao.soltar();
+      await this.d.relogio.dormir(mao.presa ? OLHAR_PASTA_MS : OLHAR_DEPOIS_MS);
+    }
+  }
+
+  /** Um login que vale, e não o de antes regravado nem o que o assistente esvazia na recusa. */
+  private ehNovo(pasta: Blob, antes: Blob | null): boolean {
+    return temRenovacao(pasta) && hashToken(pasta) !== null && hashR(pasta) !== hashR(antes) && expiraEm(pasta) > this.agora() + RENOVAR_ANTES_S;
+  }
+
+  private async renovar(g: LoginGuardado, c: ContaLocal, t: number): Promise<boolean> {
+    let h: string | null = null;
+    let girou: Promise<ResultadoRenovar> = Promise.resolve("bloqueado");
+    const mao: Mao = { presa: true, desde: this.agora(), soltar: () => undefined };
+    const soltou = new Promise<void>((r) => {
+      mao.soltar = () => {
+        mao.presa = false;
+        r();
+      };
+    });
+    // `geral` até o acesso novo chegar às sessões: uma troca ou uma conferência com a API no meio as deixaria sem ele
+    await this.d.trocador.geral.com(async () => {
+      if (this.d.estado().ativa !== c.id || this.agora() - mao.desde > ESPERA_VEZ_S || this.d.trocador.travaConta(c.id).ocupada) return;
+      mao.desde = this.agora();
+      const pasta = await this.naPasta(c);
+      h = hashR(pasta);
+      // antes de girar: quem ainda tiver o de agora na memória já não o grava por cima do novo
+      g.girados = lembrar(g.girados, h);
+      this.d.salvar();
+      this.girando = c.id;
+      girou = this.d.trocador.renovarGuardado(c.id, (acabou) => this.olhar(g, c, pasta, acabou, mao)).finally(() => (this.girando = null));
+      await Promise.race([girou, soltou]);
+    });
+    const r = await girou;
     if (r === true) {
       Object.assign(g, { privada: true, renovadoEm: t });
       this.renovarEm = 0;

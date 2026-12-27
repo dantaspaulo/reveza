@@ -6,18 +6,26 @@
 // renovar com um token já girado: é o defeito que esta mudança existe para impedir, e todo teste termina com zero.
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import * as fs from "node:fs";
+import fsMutavel, * as fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import * as path from "node:path";
 import type { AddressInfo } from "node:net";
 import { executarCli, type Ambiente } from "../src/cli.js";
 import { aadConta, cifrarLogin, decifrarLogin } from "../src/cofre/cifra.js";
 import { hashRenovacaoDe, type Blob } from "../src/credenciais/blob.js";
+import { CredenciaisArquivo } from "../src/credenciais/arquivo.js";
 import { CredenciaisFalsas } from "../src/credenciais/falsa.js";
+import type { Credenciais } from "../src/credenciais/tipos.js";
 import { doctor } from "../src/doctor.js";
-import { COMECAR_APOS_S, CredenciaisGuardadas, ESPERA_SESSAO_S, OCIOSO_S, PAUSA_S, RENOVAR_DE_NOVO_S } from "../src/guardado.js";
+import { COMECAR_APOS_S, CredenciaisGuardadas, ESPERA_SESSAO_S, ESPERA_VEZ_S, OCIOSO_S, PAUSA_S, RENOVAR_DE_NOVO_S, SOLTAR_GERAL_S } from "../src/guardado.js";
 import { ErroNuvem } from "../src/nuvem/tipos.js";
 import { lerChave } from "../src/ligar.js";
 import { criarPonte } from "../src/ponte.js";
 import { ativaEm, BancoFalso, blob, contaEstacionada, ExecutorFalso, montar, NuvemFalsa, type Montado } from "./falsos.js";
+
+// sem esperar o disco a cada gravação, como no mundo-agy.ts: era quase todo o tempo daqui, e cada arquivo tem um minuto para acabar
+fsMutavel.fsyncSync = () => undefined;
+syncBuiltinESMExports();
 
 let m: Montado;
 let outros: Montado[] = [];
@@ -659,7 +667,7 @@ describe("login guardado: a renovação não vem (A5)", () => {
     await busca(5);
     await busca(5);
     assert.equal(g()?.conta, b);
-    await busca(ESPERA_SESSAO_S);
+    await busca(OCIOSO_S); // a conta que acabou de entrar conta como em uso (0.34.1)
     assert.equal(g()!.privada, true);
   });
 
@@ -676,7 +684,7 @@ describe("login guardado: a renovação não vem (A5)", () => {
     banco.atribuir("pc-1", e().contas[b]!.contaId!, "limite");
     await busca(5);
     await busca(5);
-    await busca(ESPERA_SESSAO_S);
+    await busca(OCIOSO_S);
     assert.deepEqual([g()?.conta, g()?.privada], [b, true]);
   });
 
@@ -1282,5 +1290,717 @@ describe("reveza login devolver, a ponte e o doctor (A7)", () => {
     const vencido = await conferir();
     assert.equal(vencido.situacao, "aviso", "e não falha: o token de renovação existe, com o agente");
     assert.match(vencido.detalhe, /o agente guarda este login/);
+  });
+});
+
+/** Uma tarefa qualquer do Node passa: o que estava na fila anda. */
+const tique = async (n = 1) => {
+  for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
+};
+
+/** Espera `condicao` por até 400 tarefas; o teste falha pelo nome quando ela não chega. */
+async function ate(condicao: () => boolean, oque: string): Promise<void> {
+  for (let i = 0; i < 400 && !condicao(); i++) await tique();
+  assert.ok(condicao(), oque);
+}
+
+/**
+ * O assistente de verdade: a renovação mata o acesso das sessões, o login novo aparece na pasta, e o programa só sai depois
+ * (a chamada curta espera a resposta do modelo). `qual` é a tentativa que renova; a outra desiste sem pedir nada, e grava de
+ * novo o mesmo login, como o `auth status` de um chaveiro lento.
+ */
+function assistenteDemora(qual: 0 | 1, meio: () => Promise<void> | void = () => undefined) {
+  let sair!: () => void;
+  const saida = new Promise<void>((r) => (sair = r));
+  const visto = { renovou: false, saiu: false, renovouEm: 0 };
+  m.cli.renovar = async (pasta: string, tentativa: 0 | 1) => {
+    m.cli.renovacoes.push(pasta);
+    if (tentativa !== qual) {
+      m.cred.d.set(pasta, structuredClone(m.cred.agora(pasta)!));
+      await tique(3);
+      return { codigo: 0, saida: '{"loggedIn": true}', erro: "" };
+    }
+    await tique(3);
+    const novo = girar(m.cred.agora(pasta)!, "agente")!;
+    await meio();
+    m.cred.d.set(pasta, novo);
+    visto.renovou = true;
+    visto.renovouEm = m.relogio.agoraMs();
+    await saida;
+    visto.saiu = true;
+    return { codigo: 0, saida: "ok", erro: "" };
+  };
+  return { sair, visto };
+}
+
+/** O login da conta em uso vence daqui a `s` segundos, na principal e na pasta. */
+function vencerEm(s: number) {
+  for (const x of ["principal", contaA().pasta]) {
+    const b = structuredClone(m.cred.agora(x)!);
+    b.claudeAiOauth!.expiresAt = (m.relogio.agora() + s) * 1000;
+    m.cred.d.set(x, b);
+  }
+}
+
+/** Roda `fn` depois da última conferência da guarda e antes de ela pedir a trava para renovar. Devolve como desfazer. */
+function naHoraDeGirar(fn: () => void): () => void {
+  const guarda = m.agente.loginGuardado as unknown as { podeGirar: (...a: unknown[]) => Promise<boolean> };
+  const antes = guarda.podeGirar;
+  guarda.podeGirar = async (...a) => {
+    const pode = await antes.apply(guarda, a);
+    if (pode) fn();
+    return pode;
+  };
+  return () => void (guarda.podeGirar = antes);
+}
+
+describe("login guardado: o acesso novo chega às sessões assim que nasce (0.34.1)", () => {
+  for (const [qual, nome] of [[0, "a primeira tentativa renova e demora a sair"], [1, "a primeira desiste, e a chamada curta renova e espera a resposta"]] as const) {
+    test(`${nome}: a principal recebe o acesso novo antes de o programa sair`, async () => {
+      await preparar();
+      const a = assistenteDemora(qual);
+      m.relogio.t += ESPERA_SESSAO_S;
+      lerConversas();
+      const volta = m.agente.busca();
+      await ate(() => a.visto.renovou, "preparo: o assistente renovou");
+      await ate(() => m.cred.token("principal") === "A2", "o acesso novo chega à principal");
+      const demora = m.relogio.agoraMs() - a.visto.renovouEm;
+      assert.ok(demora < 300, `bem antes da segunda tentativa da sessão, que vem em 0,6 s (levou ${demora} ms no relógio do teste)`);
+      assert.equal(a.visto.saiu, false, "preparo: o programa ainda roda");
+      assert.equal(m.cred.token("principal"), "A2", "o acesso que as sessões usam é o que vale");
+      assert.equal(renovacaoDe(principal()), null, "e sem o token de renovação");
+      let acabou = false;
+      void volta.then(() => (acabou = true));
+      await ate(() => acabou, "com o login novo na mão, ninguém espera o programa sair");
+      assert.equal(a.visto.saiu, false);
+      assert.equal(g()!.privada, true);
+      assert.equal(g()!.subida, hashRenovacaoDe(m.cred.agora(contaA().pasta), "claude"), "o cofre já leva o novo");
+      assert.equal(m.agente.trocador.geral.ocupada, false, "e a troca de conta anda");
+      assert.equal(m.cli.renovacoes.length, qual + 1);
+      // o programa ainda tem o token na mão: se o computador dormir agora, ele pode girá-lo ao acordar
+      await busca(OCIOSO_S);
+      assert.equal(a.visto.saiu, false);
+      assert.deepEqual(marcas(), [false], "com ele vivo, a conta não se oferece a outro computador");
+      assert.equal(m.agente.trocador.travaConta(contaA().id).ocupada, true, "nem é solta, se sair de uso");
+      a.sair();
+      await tique(5);
+      await busca(16);
+      assert.deepEqual(marcas(), [false, true], "saiu: a marca sobe na volta seguinte");
+      assert.equal(m.cred.token("principal"), "A2");
+      assert.equal(m.cli.renovacoes.length, qual + 1);
+      assert.equal(m.agente.trocador.geral.ocupada, false);
+      assert.equal(m.agente.trocador.travaConta(contaA().id).ocupada, false);
+      assert.equal(m.agente.loginGuardado!.girando, null, "a licença para girar acaba com a renovação");
+    });
+  }
+
+  test("o servidor de login leva 10 s: a pasta é olhada a cada 50 ms o tempo todo, com a trava na mão, e o acesso chega assim que nasce", async () => {
+    await preparar();
+    const pasta = contaA().pasta;
+    const olhadas: number[] = [];
+    let presa = true;
+    const a = assistenteDemora(1, async () => {
+      const ler = m.cred.ler.bind(m.cred);
+      m.cred.ler = async (x) => {
+        if (x === pasta) olhadas.push(m.relogio.agoraMs());
+        return ler(x);
+      };
+      const ate10s = m.relogio.agoraMs() + 10_000;
+      for (let i = 0; i < 4000 && m.relogio.agoraMs() < ate10s; i++) {
+        presa &&= m.agente.trocador.geral.ocupada;
+        await tique();
+      }
+      m.cred.ler = ler;
+    });
+    m.relogio.t += ESPERA_SESSAO_S;
+    lerConversas();
+    const volta = m.agente.busca();
+    for (let i = 0; i < 20 && !a.visto.renovou; i++) await tique(400);
+    assert.ok(a.visto.renovou, "preparo: o assistente renovou");
+    await ate(() => m.cred.token("principal") === "A2", "o acesso novo chega à principal");
+    assert.ok(m.relogio.agoraMs() - a.visto.renovouEm < 300);
+    assert.ok(olhadas.length > 100, `preparo: ${olhadas.length} olhadas em 10 s`);
+    const maior = Math.max(...olhadas.slice(1).map((x, i) => x - olhadas[i]!));
+    assert.ok(maior <= 100, `a sessão tenta de novo em 0,6 s, e o acesso não pode nascer num buraco de ${maior} ms entre duas olhadas`);
+    assert.equal(presa, true, "ninguém pega a trava enquanto o login pode nascer a qualquer momento");
+    assert.equal(a.visto.saiu, false);
+    a.sair();
+    await volta;
+  });
+
+  test("a renovação de perto do vencimento também: o acesso novo chega antes de o programa sair", async () => {
+    await preparar();
+    await guardarTudo();
+    const a = assistenteDemora(1);
+    m.relogio.t += 6 * 3600 + 60;
+    lerConversas();
+    const volta = m.agente.busca();
+    await ate(() => a.visto.renovou, "preparo: o assistente renovou");
+    await tique(6);
+    assert.equal(m.cred.token("principal"), "A3");
+    assert.equal(a.visto.saiu, false);
+    a.sair();
+    await volta;
+  });
+
+  test("quem quer mexer na conta em uso no meio da renovação espera: a publicação não entra na fila atrás dele", async () => {
+    await preparar();
+    let soltar!: () => void;
+    const preso = new Promise<void>((r) => (soltar = r));
+    let viu: string | undefined;
+    let outra: Promise<void> | null = null;
+    const a = assistenteDemora(1, async () => {
+      // uma troca, ou a conferência que pergunta à API: chega no pior instante e segura a trava
+      outra = m.agente.trocador.geral.com(async () => {
+        viu = m.cred.token("principal");
+        await preso;
+      });
+      await tique(5);
+      assert.equal(viu, undefined, "com o acesso velho morto, ninguém passa na frente");
+    });
+    m.relogio.t += ESPERA_SESSAO_S;
+    lerConversas();
+    const volta = m.agente.busca();
+    await ate(() => a.visto.renovou, "preparo: o assistente renovou");
+    await ate(() => m.cred.token("principal") === "A2", "o acesso novo chegou com a outra tarefa ainda na fila");
+    await ate(() => viu !== undefined, "e ela anda logo depois, sem esperar o programa sair");
+    assert.equal(viu, "A2");
+    soltar();
+    a.sair();
+    await outra;
+    await volta;
+  });
+
+  test("alguém entra de novo com o programa ainda vivo: a volta não para, as trocas andam, e o login dela é guardado depois", async () => {
+    await preparar();
+    const a = assistenteDemora(1);
+    await busca(ESPERA_SESSAO_S);
+    assert.equal(m.cred.token("principal"), "A2", "preparo: renovou, e o programa ainda roda");
+    const novo = structuredClone(m.cred.agora(contaA().pasta)!);
+    Object.assign(novo.claudeAiOauth!, { accessToken: "A7", refreshToken: "R-da-pessoa", expiresAt: m.relogio.agoraMs() + 9 * 3600e3 });
+    m.cred.d.set("principal", novo);
+    vivos.set("A", "R-da-pessoa");
+    let acabou = false;
+    const volta = busca(16).then(() => (acabou = true));
+    await ate(() => acabou, "a volta acaba sem esperar o programa");
+    await volta;
+    assert.equal(m.agente.trocador.geral.ocupada, false);
+    assert.equal(renovacaoDe(principal()), "R-da-pessoa", "as sessões seguem com o login inteiro até lá");
+    a.sair();
+    await tique(5);
+    await busca(16);
+    assert.equal(renovacaoDe(principal()), null);
+    assert.equal(renovacaoDe(m.cred.agora(contaA().pasta)), "R-da-pessoa");
+  });
+
+  test("Windows e Linux: com o login em arquivo de verdade, uma olhada no meio da gravação não vale, e a seguinte leva o acesso", async () => {
+    await preparar();
+    // o que os testes leem e gravam passa a ser o arquivo, e o agente o lê e grava pelo caminho de verdade
+    const arq = new CredenciaisArquivo(m.c.principalDir);
+    const antes = m.cred.d;
+    class NoDisco extends Map<string, Blob> {
+      override get(x: string) {
+        const f = arq.nome(x);
+        return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, "utf8")) as Blob) : undefined;
+      }
+      override set(x: string, b: Blob) {
+        const f = arq.nome(x);
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(`${f}.novo`, JSON.stringify(b));
+        fs.renameSync(`${f}.novo`, f);
+        return this;
+      }
+    }
+    m.cred.d = new NoDisco();
+    for (const [x, b] of antes) m.cred.d.set(x, b);
+    for (const f of ["ler", "lerEstrito", "gravar", "apagar"] as const) (m.cred as Credenciais)[f] = arq[f].bind(arq) as never;
+    const pasta = contaA().pasta;
+    const a = assistenteDemora(1, async () => {
+      const inteiro = fs.readFileSync(arq.nome(pasta), "utf8");
+      fs.writeFileSync(arq.nome(pasta), inteiro.slice(0, inteiro.length / 2));
+      await tique(6);
+      assert.equal(m.cred.token("principal"), "A1", "meio arquivo não é um login");
+    });
+    m.relogio.t += ESPERA_SESSAO_S;
+    lerConversas();
+    const volta = m.agente.busca();
+    await ate(() => a.visto.renovou, "preparo: o assistente renovou");
+    await ate(() => m.cred.token("principal") === "A2", "o acesso novo chega à principal");
+    assert.equal(renovacaoDe(principal()), null);
+    assert.equal(a.visto.saiu, false);
+    a.sair();
+    await volta;
+    assert.equal(g()!.privada, true);
+  });
+
+  test("o programa que cai depois de o login nascer: a trava da conta sai do mesmo jeito, e a marca sobe", async () => {
+    await preparar();
+    let cair!: (e: Error) => void;
+    m.cli.renovar = (pasta: string) => {
+      m.cli.renovacoes.push(pasta);
+      m.cred.d.set(pasta, girar(m.cred.agora(pasta)!, "agente")!);
+      return new Promise((_, r) => (cair = r));
+    };
+    await busca(ESPERA_SESSAO_S);
+    assert.equal(m.cred.token("principal"), "A2");
+    assert.equal(m.agente.trocador.travaConta(contaA().id).ocupada, true, "preparo: o programa ainda roda");
+    cair(new Error("o programa caiu"));
+    await tique(5);
+    assert.equal(m.agente.trocador.travaConta(contaA().id).ocupada, false);
+    await busca(16);
+    assert.equal(g()!.marca, "de_pe");
+    assert.equal(m.cli.renovacoes.length, 1);
+  });
+
+  test("o servidor de login não responde: as trocas e as leituras esperam 20 s, e não o prazo do programa; o login que nasce depois ainda chega", async () => {
+    await preparar();
+    let sair!: () => void;
+    const saida = new Promise<void>((r) => (sair = r));
+    m.cli.renovar = async (pasta: string) => {
+      m.cli.renovacoes.push(pasta);
+      await saida; // pendurado, sem gravar nada
+      return { codigo: 1, saida: "", erro: "fetch failed" };
+    };
+    m.relogio.t += ESPERA_SESSAO_S;
+    lerConversas();
+    const volta = m.agente.busca();
+    await ate(() => m.cli.renovacoes.length === 1, "preparo: o assistente começou");
+    const comecou = m.relogio.agora();
+    let entrou = 0;
+    let soltar!: () => void;
+    const outra = m.agente.trocador.geral.com(() => {
+      entrou = m.relogio.agora();
+      return new Promise<void>((r) => (soltar = r));
+    });
+    for (let i = 0; i < 1500 && !entrou; i++) await tique();
+    assert.ok(entrou, "a trava geral sai");
+    assert.ok(entrou - comecou >= SOLTAR_GERAL_S - 1 && entrou - comecou <= SOLTAR_GERAL_S + 2, `em 20 s, e não em 4 minutos (${entrou - comecou} s)`);
+    assert.equal(m.agente.trocador.travaConta(contaA().id).ocupada, true, "a da conta segue com o programa");
+    // o servidor voltou: o login nasce com a trava geral na mão de outro, e ninguém trava ninguém
+    m.cred.d.set(contaA().pasta, girar(m.cred.agora(contaA().pasta)!, "agente")!);
+    await tique(20);
+    assert.equal(m.cred.token("principal"), "A1", "a principal é de quem está com a trava");
+    soltar();
+    await outra;
+    await volta;
+    assert.equal(m.cred.token("principal"), "A2");
+    assert.equal(g()!.privada, true);
+    assert.equal(m.cli.renovacoes.length, 1);
+    sair();
+    await tique(5);
+  });
+
+  test("o agente religou logo depois de renovar: o programa de antes pode estar vivo, e a marca espera ele não poder mais", async () => {
+    await preparar();
+    const a = assistenteDemora(1);
+    await busca(ESPERA_SESSAO_S);
+    assert.equal(g()!.privada, true, "preparo: renovou, e o programa ainda roda");
+    m.agente.salvar();
+    await religar();
+    const antes = marcas().length;
+    await busca(60);
+    await busca(60);
+    assert.ok(!marcas().slice(antes).includes(true), "2 min depois, a conta ainda não se oferece");
+    a.sair();
+    await busca(61);
+    await busca(16);
+    assert.equal(marcas().at(-1), true, "3 min depois, sim");
+    assert.equal(g()!.marca, "de_pe");
+  });
+
+  test("a trava da conta ocupada na hora de girar: fica para depois, sem prender as trocas", async () => {
+    await preparar();
+    let soltar!: () => void;
+    let outra: Promise<void> | null = null;
+    const desfazer = naHoraDeGirar(() => {
+      outra ??= m.agente.trocador.travaConta(contaA().id).com(() => new Promise<void>((r) => (soltar = r)));
+    });
+    let acabou = false;
+    const volta = busca(ESPERA_SESSAO_S).then(() => (acabou = true));
+    await ate(() => acabou, "a volta acaba com a trava da conta ainda ocupada");
+    await volta;
+    assert.deepEqual(m.cli.renovacoes, []);
+    assert.equal(m.agente.trocador.geral.ocupada, false);
+    desfazer();
+    soltar();
+    await outra;
+    await busca(61);
+    assert.equal(m.cli.renovacoes.length, 1);
+    assert.equal(m.cred.token("principal"), "A2");
+  });
+
+  test("dormiu na primeira tentativa: a segunda não gira sem conferir de novo a posse", async () => {
+    await preparar();
+    m.cli.renovar = async (pasta: string) => {
+      m.cli.renovacoes.push(pasta);
+      m.relogio.t += 3600;
+      return { codigo: 1, saida: "", erro: "fetch failed" };
+    };
+    await busca(ESPERA_SESSAO_S);
+    assert.equal(m.cli.renovacoes.length, 1, "a conta pode ter passado a outro computador nesse tempo");
+    assert.equal(g()!.privada, false);
+    assert.equal(m.cred.token("principal"), "A1");
+  });
+
+  test("a primeira tentativa que leva o prazo inteiro não conta como sono: a segunda roda", async () => {
+    await preparar();
+    m.cli.renovar = async (pasta: string, tentativa: 0 | 1) => {
+      m.cli.renovacoes.push(pasta);
+      if (tentativa === 0) m.relogio.t += 125;
+      else m.cred.d.set(pasta, girar(m.cred.agora(pasta)!, "agente")!);
+      return { codigo: 0, saida: "ok", erro: "" };
+    };
+    await busca(ESPERA_SESSAO_S);
+    assert.equal(m.cli.renovacoes.length, 2);
+    assert.equal(m.cred.token("principal"), "A2");
+  });
+
+  test("a gravação na principal falha sempre, com o programa já fora: desiste, solta as travas, e a busca seguinte a leva", async () => {
+    await preparar();
+    const gravar = m.cred.gravar.bind(m.cred);
+    let quebrada = true;
+    m.cred.gravar = async (x, b) => {
+      if (x === "principal" && quebrada) throw new Error("o chaveiro não gravou");
+      return gravar(x, b);
+    };
+    let acabou = false;
+    const volta = busca(ESPERA_SESSAO_S).catch(() => undefined).then(() => (acabou = true));
+    await ate(() => acabou, "a volta acaba");
+    await volta;
+    assert.equal(m.agente.trocador.geral.ocupada, false);
+    assert.equal(g()!.privada, true, "o login novo está na pasta");
+    quebrada = false;
+    await busca(16);
+    assert.equal(m.cred.token("principal"), "A2");
+    assert.equal(m.cli.renovacoes.length, 1);
+  });
+
+  test("a pasta não se lê numa olhada: a seguinte leva o acesso, com o programa ainda rodando", async () => {
+    await preparar();
+    const a = assistenteDemora(1);
+    const ler = (m.cred as Credenciais).lerEstrito?.bind(m.cred) ?? m.cred.ler.bind(m.cred);
+    let falhas = 0;
+    (m.cred as Credenciais).lerEstrito = async (x) => {
+      if (x === contaA().pasta && a.visto.renovou && falhas < 2) {
+        falhas++;
+        throw new Error("o chaveiro não respondeu");
+      }
+      return ler(x);
+    };
+    m.relogio.t += ESPERA_SESSAO_S;
+    lerConversas();
+    const volta = m.agente.busca();
+    await ate(() => m.cred.token("principal") === "A2", "o acesso novo chega à principal");
+    assert.equal(falhas, 2, "preparo: duas olhadas sem resposta");
+    assert.equal(a.visto.saiu, false);
+    a.sair();
+    await volta;
+  });
+
+  test("o programa que grava o login novo e sai na mesma hora: a olhada de depois ainda o leva, com a trava na mão", async () => {
+    await preparar();
+    let viu: string | undefined;
+    let outra: Promise<void> | null = null;
+    m.cli.renovar = async (pasta: string) => {
+      m.cli.renovacoes.push(pasta);
+      await tique(3);
+      outra = m.agente.trocador.geral.com(() => void (viu = m.cred.token("principal")));
+      m.cred.d.set(pasta, girar(m.cred.agora(pasta)!, "agente")!);
+      return { codigo: 0, saida: '{"loggedIn": true}', erro: "" };
+    };
+    await busca(ESPERA_SESSAO_S);
+    await outra;
+    assert.equal(viu, "A2", "quem estava na fila da trava já encontra o acesso que vale");
+    assert.equal(m.cli.renovacoes.length, 1);
+  });
+
+  test("com a trava ocupada, a renovação nem começa: matar o acesso agora deixaria as sessões sem ele até a trava sair", async () => {
+    await preparar();
+    let soltar!: () => void;
+    const outra = m.agente.trocador.geral.com(() => new Promise<void>((r) => (soltar = r)));
+    await tique();
+    m.relogio.t += ESPERA_SESSAO_S;
+    lerConversas();
+    // a guarda já passou das conferências dela, e só falta girar
+    const g0 = m.agente.loginGuardado as unknown as { publicar: () => Promise<void> };
+    const publicar = g0.publicar;
+    g0.publicar = async () => undefined;
+    const volta = m.agente.loginGuardado!.passo(true);
+    await tique(20);
+    g0.publicar = publicar;
+    assert.deepEqual(m.cli.renovacoes, []);
+    assert.equal(vivos.get("A"), "r-A1");
+    soltar();
+    await outra;
+    await volta;
+    assert.equal(m.cred.token("principal"), "A2");
+  });
+
+  test("a conta em uso mudou enquanto a renovação esperava a trava: não gira nada, e o token não fica como já girado", async () => {
+    await preparar();
+    const trocador = m.agente.trocador;
+    m.relogio.t += ESPERA_SESSAO_S;
+    lerConversas();
+    // a troca entra depois da última conferência da guarda, na frente da renovação
+    let outra: Promise<void> | undefined;
+    naHoraDeGirar(() => {
+      outra = trocador.geral.com(async () => {
+        await tique(3);
+        e().ativa = "outra";
+      });
+    });
+    const h = hashRenovacaoDe(naPasta(), "claude")!;
+    const guardado = g()!;
+    await m.agente.loginGuardado!.passo(true);
+    await outra;
+    assert.deepEqual(m.cli.renovacoes, []);
+    assert.equal(vivos.get("A"), "r-A1");
+    assert.ok(!guardado.girados.includes(h), "o token segue valendo");
+    e().ativa = guardado.conta;
+  });
+
+  test("esperou mais de 30 s pela trava: a posse conferida ficou velha, e ele pergunta de novo antes de girar", async () => {
+    await preparar();
+    const trocador = m.agente.trocador;
+    m.relogio.t += ESPERA_SESSAO_S;
+    lerConversas();
+    const voltar = naHoraDeGirar(() => {
+      void trocador.geral.com(async () => {
+        await tique(3);
+        m.relogio.t += ESPERA_VEZ_S + 1;
+      });
+    });
+    await m.agente.loginGuardado!.passo(true);
+    assert.deepEqual(m.cli.renovacoes, []);
+    voltar();
+    const posses = fns("pegarPosse").length;
+    await busca(61);
+    assert.equal(m.cred.token("principal"), "A2", "um minuto depois, com a posse pedida de novo");
+    assert.ok(fns("pegarPosse").length > posses);
+  });
+
+  test("a gravação na principal falha uma vez: tenta de novo na hora, e não na busca seguinte", async () => {
+    await preparar();
+    const gravar = m.cred.gravar.bind(m.cred);
+    let tentativas = 0;
+    m.cred.gravar = async (x, b) => {
+      if (x === "principal" && tentativas++ === 0) throw new Error("o chaveiro não respondeu");
+      return gravar(x, b);
+    };
+    const a = assistenteDemora(1);
+    m.relogio.t += ESPERA_SESSAO_S;
+    lerConversas();
+    const volta = m.agente.busca();
+    await ate(() => a.visto.renovou, "preparo: o assistente renovou");
+    await tique(10);
+    assert.ok(tentativas >= 2, "tentou de novo");
+    assert.equal(m.cred.token("principal"), "A2");
+    assert.equal(a.visto.saiu, false);
+    a.sair();
+    await volta;
+  });
+
+  test("a gravação falha com o programa já fora: ainda tenta de novo na hora", async () => {
+    await preparar();
+    const gravar = m.cred.gravar.bind(m.cred);
+    let tentativas = 0;
+    m.cred.gravar = async (x, b) => {
+      if (x === "principal" && ++tentativas <= 3) throw new Error("o chaveiro não respondeu");
+      return gravar(x, b);
+    };
+    await busca(ESPERA_SESSAO_S);
+    assert.equal(m.cred.token("principal"), "A2", `gravou depois de ${tentativas} tentativas`);
+  });
+
+  test("a principal não se lê numa olhada: nada é gravado às cegas, e a olhada seguinte publica", async () => {
+    await preparar();
+    let mudo = false;
+    let recusas = 0;
+    (m.cred as Credenciais).lerEstrito = async (x) => {
+      if (mudo && x === "principal" && recusas++ < 2) throw new Error("o chaveiro não respondeu");
+      return m.cred.ler(x);
+    };
+    const a = assistenteDemora(1, () => void (mudo = true));
+    m.relogio.t += ESPERA_SESSAO_S;
+    lerConversas();
+    const antes = m.cred.gravacoes.filter((x) => x === "principal").length;
+    const volta = m.agente.busca();
+    await ate(() => a.visto.renovou, "preparo: o assistente renovou");
+    await tique(12);
+    assert.ok(recusas >= 2, "preparo: o chaveiro falhou nas olhadas");
+    assert.equal(m.cred.token("principal"), "A2");
+    assert.equal(m.cred.gravacoes.filter((x) => x === "principal").length, antes + 1, "uma gravação só");
+    a.sair();
+    await volta;
+  });
+
+  test("alguém entrou em outra conta durante a renovação: o login da pessoa fica", async () => {
+    await preparar();
+    const a = assistenteDemora(1, () => void m.cred.d.set("principal", blob("B9", true, 3600, m.relogio.agora())));
+    m.relogio.t += ESPERA_SESSAO_S;
+    lerConversas();
+    const volta = m.agente.busca();
+    await ate(() => a.visto.renovou, "preparo: o assistente renovou");
+    await tique(12);
+    assert.equal(m.cred.token("principal"), "B9");
+    assert.equal(renovacaoDe(principal()), "r-B9");
+    a.sair();
+    await volta;
+    assert.equal(m.cred.token("principal"), "B9");
+  });
+
+  test("o acesso que ficou por levar (o serviço caiu entre a pasta e a principal) espera a trava: ninguém grava na principal junto", async () => {
+    await preparar();
+    await guardarTudo();
+    m.cred.d.set(contaA().pasta, girar(m.cred.agora(contaA().pasta)!, "agente")!);
+    let soltar!: () => void;
+    const outra = m.agente.trocador.geral.com(() => new Promise<void>((r) => (soltar = r)));
+    lerConversas();
+    m.relogio.t += 16;
+    const volta = m.agente.loginGuardado!.passo(true);
+    await tique(60);
+    assert.equal(m.cred.token("principal"), "A2", "com uma troca no meio, a principal é dela");
+    soltar();
+    await outra;
+    await volta;
+    assert.equal(m.cred.token("principal"), "A3");
+  });
+
+  test("o assistente esvazia o login na recusa, regrava o mesmo ou grava pela metade: não é login novo, e nada vai para a principal", async () => {
+    await preparar();
+    vencerEm(8 * 3600);
+    const antes = structuredClone(principal());
+    const daqui = m.relogio.agoraMs() + 9 * 3600e3;
+    for (const [nome, muda] of [
+      ["esvaziado", { accessToken: "", refreshToken: "", expiresAt: daqui }],
+      ["só o acesso, sem como renovar", { accessToken: "A9", refreshToken: "", expiresAt: daqui }],
+      ["sem o acesso", { accessToken: "", refreshToken: "R9", expiresAt: daqui }],
+      ["novo, mas já vencido", { accessToken: "A9", refreshToken: "R9" }],
+      ["o mesmo, com a validade para a frente", { expiresAt: daqui }],
+      ["o mesmo", {}],
+    ] as const) {
+      m.cli.renovar = async (pasta: string) => {
+        m.cli.renovacoes.push(pasta);
+        const lido = m.cred.agora(pasta)!;
+        const b = structuredClone(lido);
+        Object.assign(b.claudeAiOauth!, muda);
+        m.cred.d.set(pasta, b);
+        await tique(5);
+        m.cred.d.set(pasta, lido); // o de verdade volta, para o resto do teste
+        return { codigo: 1, saida: "", erro: "fetch failed" };
+      };
+      m.relogio.t += RENOVAR_DE_NOVO_S + 1;
+      lerConversas();
+      await m.agente.busca();
+      assert.deepEqual(principal(), antes, nome);
+      assert.equal(g()?.privada, false, nome);
+      assert.equal(m.agente.loginGuardado!.girando, null, "a licença para girar acaba com a tentativa");
+    }
+    assert.equal(m.cli.renovacoes.length, 12, "preparo: as duas tentativas, nas seis vezes");
+  });
+
+  test("o login novo chegou e o chaveiro emudeceu logo depois: conta como renovado, sem gastar a segunda tentativa", async () => {
+    await preparar();
+    let mudo = false;
+    (m.cred as Credenciais).lerEstrito = async (x) => {
+      if (mudo && x !== "principal") throw new Error("o chaveiro não respondeu");
+      return m.cred.ler(x);
+    };
+    const ler = m.cred.ler.bind(m.cred);
+    m.cred.ler = async (x) => (mudo && x !== "principal" ? null : ler(x));
+    const gravar = m.cred.gravar.bind(m.cred);
+    m.cred.gravar = async (x, b) => {
+      await gravar(x, b);
+      if (x === "principal") mudo = true;
+    };
+    m.relogio.t += ESPERA_SESSAO_S;
+    lerConversas();
+    await m.agente.loginGuardado!.passo(true);
+    mudo = false;
+    assert.equal(m.cli.renovacoes.length, 1);
+    assert.equal(g()!.privada, true);
+    assert.equal(m.cred.token("principal"), "A2");
+  });
+});
+
+describe("login guardado: a renovação de logo depois da troca espera o computador ficar sem uso (0.34.1)", () => {
+  /** O computador acordado, com as conversas respondendo a cada minuto. */
+  async function trabalhar(segundos: number) {
+    for (let i = 0; i < segundos; i += 60) {
+      usar();
+      await busca(60);
+    }
+  }
+  test("com as conversas em uso, não gira: elas seguem com o acesso que têm, sem o token de renovação", async () => {
+    await preparar({ sessoes: "em uso" });
+    vencerEm(8 * 3600);
+    await trabalhar(45 * 60);
+    assert.deepEqual(m.cli.renovacoes, []);
+    assert.equal(m.cred.token("principal"), "A1");
+    assert.equal(renovacaoDe(principal()), null);
+    assert.deepEqual(marcas(), [false], "e a marca não sobe com um login que as sessões viram");
+  });
+
+  test("sem uso há 2 minutos: gira, sobe ao cofre e levanta a marca na mesma volta", async () => {
+    await preparar({ sessoes: "em uso" });
+    vencerEm(8 * 3600);
+    await trabalhar(10 * 60);
+    usar();
+    await busca(OCIOSO_S - 1);
+    assert.deepEqual(m.cli.renovacoes, []);
+    await busca(15); // sem nada a fazer, a volta seguinte é em 15 s
+    assert.equal(m.cli.renovacoes.length, 1);
+    assert.equal(m.cred.token("principal"), "A2");
+    assert.equal(g()!.marca, "de_pe");
+    assert.equal(renovacaoDe(await abrirCofre(contaA().contaId!)), "r-A2");
+  });
+
+  test("em uso o dia todo: gira uma vez só, na folga de 2 h do vencimento", async () => {
+    await preparar({ sessoes: "em uso" });
+    vencerEm(8 * 3600);
+    await trabalhar(6 * 3600 - 120);
+    assert.deepEqual(m.cli.renovacoes, []);
+    await trabalhar(240);
+    assert.equal(m.cli.renovacoes.length, 1);
+    assert.equal(m.cred.token("principal"), "A2");
+    await trabalhar(5 * 3600);
+    assert.equal(m.cli.renovacoes.length, 1);
+  });
+
+  test("a conta acabou de trocar: as conversas que esperavam por ela estão voltando, e conta como em uso", async () => {
+    await preparar();
+    vencerEm(8 * 3600);
+    e().trocadaEm = m.relogio.agora();
+    await busca(OCIOSO_S - 1);
+    assert.deepEqual(m.cli.renovacoes, [], "ninguém respondeu ainda, e mesmo assim não gira");
+    await busca(15);
+    assert.equal(m.cli.renovacoes.length, 1);
+    assert.equal(g()!.marca, "de_pe");
+  });
+
+  test("o login foi recusado logo depois da troca: gira na hora, em uso ou não", async () => {
+    await preparar({ sessoes: "em uso" });
+    vencerEm(8 * 3600);
+    m.agente.trocador.acessoRecusado = () => true;
+    usar();
+    await busca(ESPERA_SESSAO_S);
+    assert.equal(m.cli.renovacoes.length, 1);
+    assert.equal(m.cred.token("principal"), "A2");
+  });
+
+  test("em uso e sem girar, as voltas seguidas não releem o chaveiro nem falam com a nuvem de novo", async () => {
+    await preparar({ sessoes: "em uso" });
+    vencerEm(8 * 3600);
+    usar();
+    await busca(ESPERA_SESSAO_S);
+    let leituras = 0;
+    const ler = m.cred.ler.bind(m.cred);
+    m.cred.ler = async (x) => (leituras++, ler(x));
+    const subidas = fns("devolverCofre").length;
+    const n = marcas().length;
+    for (let i = 0; i < 20; i++) await m.agente.loginGuardado!.passo(true);
+    assert.ok(leituras <= 6, `leu ${leituras} vezes: as de uma volta só`);
+    assert.equal(fns("devolverCofre").length, subidas);
+    assert.equal(marcas().length, n);
   });
 });
