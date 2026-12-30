@@ -5,7 +5,7 @@ import { useT } from "@/i18n"
 import { pintarPorWorkspace } from "@/lib/cores"
 import { comDemo } from "@/lib/demo"
 import { navegar } from "@/lib/rota"
-import { ErroPainel, type EstadoTempoReal, type Fonte } from "./fonte"
+import { ErroPainel, type Fonte } from "./fonte"
 import type { Idioma, Instantaneo } from "./tipos"
 
 interface ContextoDados {
@@ -30,7 +30,7 @@ export function DadosProvider({ fonte, children }: { fonte: Fonte; children: Rea
   const emVoo = React.useRef<Promise<void> | null>(null)
 
   const { idioma } = useT()
-  const recarregar = React.useCallback(async () => {
+  const ler = React.useCallback(async () => {
     if (emVoo.current) return emVoo.current
     const p = (async () => {
       try {
@@ -50,19 +50,26 @@ export function DadosProvider({ fonte, children }: { fonte: Fonte; children: Rea
     emVoo.current = p
     return p
   }, [fonte])
+  // Quem gravou alguma coisa pede por aqui: a leitura que já estava a caminho começou antes e traria o valor velho de
+  // volta à tela até a seguinte. Espera ela terminar e lê de novo (vários pedidos juntos, uma leitura só).
+  const recarregar = React.useCallback(async () => {
+    if (emVoo.current) await emVoo.current
+    return ler()
+  }, [ler])
 
   // Na demonstração, os textos de exemplo acompanham o idioma da tela (a releitura vem na hora).
   React.useEffect(() => {
     const f = fonte as Fonte & { usarIdioma?: (i: Idioma) => void }
     if (!f.usarIdioma) return
     f.usarIdioma(idioma)
-    void recarregar()
-  }, [fonte, idioma, recarregar])
+    void ler()
+  }, [fonte, idioma, ler])
 
   React.useEffect(() => {
-    void recarregar()
-    // O tempo real avisa a cada mudança (os computadores mexem de 5 em 5 s): relê no máximo a cada 15 s.
-    // Depois de uma ação de quem está no painel, useAcao relê na hora.
+    void ler()
+    // O painel relê sozinho a cada 30 s. Até a 0.34.1 ele contava com um aviso ao vivo da nuvem que a instalação nunca
+    // ligou e relia a cada 5 min: o computador que acabava de ligar demorava isso tudo a aparecer. Depois de uma ação de
+    // quem está no painel, useAcao relê na hora.
     // Aba escondida não relê (0.26.1): no plano grátis do Supabase cada leitura pesa no disco do banco, e o painel
     // aberto o dia todo em segundo plano relia a cada 15 a 30 s sem ninguém olhar. A volta para a aba relê na hora.
     const escondida = () => typeof document !== "undefined" && document.visibilityState === "hidden"
@@ -70,7 +77,7 @@ export function DadosProvider({ fonte, children }: { fonte: Fonte; children: Rea
     let ultima = Date.now()
     const reler = () => {
       ultima = Date.now()
-      void recarregar()
+      void ler()
     }
     const aoMudar = () => {
       if (espera || escondida()) return
@@ -80,51 +87,23 @@ export function DadosProvider({ fonte, children }: { fonte: Fonte; children: Rea
         if (!escondida()) reler()
       }, falta)
     }
-    let atual: EstadoTempoReal = "conectando"
-    let desde = 0
-    let cancelar = () => {}
-    const ligar = () => {
-      cancelar()
-      desde = Date.now()
-      cancelar = fonte.assinar(aoMudar, (e) => {
-        atual = e
-      })
-    }
-    ligar()
-    // O cliente do tempo real tenta voltar sozinho; se o canal ficou para trás, assina de novo (no máximo a cada 10 s).
-    const religarSePreciso = () => {
-      if (atual !== "ligado" && Date.now() - desde > 10_000) ligar()
-    }
-    // Rede de segurança, só com a aba visível: com o tempo real caído, relê a cada 30 s; ligado, a cada 5 min (ele pode
-    // perder um aviso sem cair). E relê ao voltar para a aba.
+    const cancelar = fonte.assinar(aoMudar)
     const intervalo = setInterval(() => {
-      if (escondida()) return
-      religarSePreciso()
-      if (atual === "ligado" && Date.now() - ultima < 300_000) return
-      reler()
+      if (!escondida()) reler()
     }, 30_000)
     const aoVoltar = () => {
-      if (document.visibilityState !== "visible") return
-      reler()
-      religarSePreciso()
+      if (!escondida()) reler()
     }
-    // A aba que o navegador congelou para poupar memória (ou que voltou do cache de ir e voltar) volta com o canal
-    // parecendo vivo e às vezes morto: relê na hora e assina de novo.
-    const aoDescongelar = () => {
-      reler()
-      ligar()
-    }
+    // A aba que o navegador congelou para poupar memória, ou que voltou do cache de ir e voltar: relê na hora.
     const aoMostrar = (ev: PageTransitionEvent) => {
-      if (ev.persisted) aoDescongelar()
+      if (ev.persisted) reler()
     }
     const aoMudarRede = () => {
       setOnline(navigator.onLine)
-      if (!navigator.onLine || escondida()) return
-      reler()
-      religarSePreciso()
+      if (navigator.onLine && !escondida()) reler()
     }
     document.addEventListener("visibilitychange", aoVoltar)
-    document.addEventListener("resume", aoDescongelar)
+    document.addEventListener("resume", reler)
     window.addEventListener("pageshow", aoMostrar)
     window.addEventListener("online", aoMudarRede)
     window.addEventListener("offline", aoMudarRede)
@@ -133,12 +112,12 @@ export function DadosProvider({ fonte, children }: { fonte: Fonte; children: Rea
       if (espera) clearTimeout(espera)
       clearInterval(intervalo)
       document.removeEventListener("visibilitychange", aoVoltar)
-      document.removeEventListener("resume", aoDescongelar)
+      document.removeEventListener("resume", reler)
       window.removeEventListener("pageshow", aoMostrar)
       window.removeEventListener("online", aoMudarRede)
       window.removeEventListener("offline", aoMudarRede)
     }
-  }, [fonte, recarregar])
+  }, [fonte, ler])
 
   const valor = React.useMemo(
     () => ({ fonte, estado, erro, recarregar, atualizadoEm, latenciaMs, online }),

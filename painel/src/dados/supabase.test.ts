@@ -1,6 +1,7 @@
 // Só as partes puras da FonteSupabase. As chamadas ao banco ficam para os testes com um banco de pé para o painel.
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
+import type { Fonte } from "./fonte"
 import { rotuloDestino } from "./rotulos"
 import {
   paraConta,
@@ -8,7 +9,7 @@ import {
   CONFIG_PADRAO,
   codigoDoErro,
   idsComLogin,
-  estadoDoCanal,
+  FonteSupabase,
   faseDaLigacao,
   lerTroca,
   modoAssistente,
@@ -21,6 +22,14 @@ import {
   valorDoModo,
 } from "./supabase"
 
+const { canal } = vi.hoisted(() => {
+  const c: Record<string, unknown> = {}
+  c.on = () => c
+  c.subscribe = () => c
+  return { canal: vi.fn(() => c) }
+})
+vi.mock("./cliente", () => ({ supabase: () => ({ channel: canal, removeChannel: async () => "ok" }) }))
+
 describe("FonteSupabase (partes puras)", () => {
   it("distingue cofre vazio de leitura indisponível e não aceita lista incompleta", () => {
     expect(idsComLogin([], false)).toEqual(new Set())
@@ -28,12 +37,13 @@ describe("FonteSupabase (partes puras)", () => {
     expect(idsComLogin(null, true)).toBeNull()
     expect(idsComLogin([{ conta_id: "c1" }, {}], false)).toBeNull()
   })
-  it("o canal de tempo real conta se está ligado ou caiu; os outros estados não mudam nada", () => {
-    expect(estadoDoCanal("SUBSCRIBED")).toBe("ligado")
-    expect(estadoDoCanal("CHANNEL_ERROR")).toBe("caiu")
-    expect(estadoDoCanal("TIMED_OUT")).toBe("caiu")
-    expect(estadoDoCanal("CLOSED")).toBe("caiu")
-    expect(estadoDoCanal("JOINING")).toBeNull()
+  it("não abre canal ao vivo: a instalação não publica as tabelas, e o banco respondia 'inscrito' sem nunca avisar (0.34.2)", () => {
+    const aoMudar = vi.fn()
+    const fonte: Fonte = new FonteSupabase()
+    const cancelar = fonte.assinar(aoMudar)
+    expect(canal).not.toHaveBeenCalled()
+    cancelar()
+    expect(aoMudar).not.toHaveBeenCalled()
   })
 
   it("mensagens das funções do banco viram códigos traduzíveis", () => {

@@ -23,6 +23,7 @@ export default secao({
           atualizandoPara: "Atualizando para a {versao}… (leva alguns minutos)",
           concluida: "Voltou na versão nova ({versao}).",
           falhou: "Não atualizou: {motivo}",
+          naoPegou: "O computador não pegou o pedido a tempo. Ele está ligado?",
           semSuporte: "Este computador está numa versão que não se atualiza pelo painel: rode {comando} nele.",
           precisaNuvem: "A versão {versao} precisa da nuvem atualizada primeiro: use Atualizar a nuvem, no cartão Atualizações.",
         },
@@ -260,6 +261,7 @@ export default secao({
         ondeDigitarDica: "A janela que pede o código abre nele. O computador novo não aparece nesta lista: ele entra pelo código.",
         inicio: "A janela que pede o código vai abrir em {computador}.",
         foraDoAr: "{computador} (fora do ar)",
+        atrasado: "{computador} (atrasado)",
         semLigado: "Nenhum computador ligado para liberar o novo.",
         atualizeAntes:
           "Para liberar pelo código, o computador que já usa o Reveza AI precisa da versão {versao} ou mais nova. Atualize {computador} aqui em Computadores e volte.",
@@ -320,6 +322,7 @@ export default secao({
           atualizandoPara: "Updating to {versao}… (takes a few minutes)",
           concluida: "Back on the new version ({versao}).",
           falhou: "Did not update: {motivo}",
+          naoPegou: "The computer didn't pick up the request in time. Is it on?",
           semSuporte: "This computer runs a version that can't update from the panel: run {comando} on it.",
           precisaNuvem: "Version {versao} needs the cloud updated first: use Update the cloud, in the Updates card.",
         },
@@ -557,6 +560,7 @@ export default secao({
         ondeDigitarDica: "The window asking for the code opens on it. The new computer is not in this list: it joins through the code.",
         inicio: "The window asking for the code will open on {computador}.",
         foraDoAr: "{computador} (offline)",
+        atrasado: "{computador} (late)",
         semLigado: "No computer is linked to let the new one in.",
         atualizeAntes:
           "To let a computer in by its code, the computer that already uses Reveza AI needs version {versao} or newer. Update {computador} here in Computers and come back.",

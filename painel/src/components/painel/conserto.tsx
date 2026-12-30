@@ -81,6 +81,8 @@ export function useDiagnostico(pc: Computador, corrigir: ReturnType<typeof useCo
   return {
     pedir,
     rodando,
+    /** O computador não pegou o pedido a tempo: nada foi conferido. */
+    venceu: cmd?.estado === "expirado",
     diagnostico,
     /** De onde veio o que a tela mostra: a conferência automática, o Rodar agora ou o Corrigir. */
     origem: (diagnostico && diagnostico === rodado ? "rodado" : diagnostico && diagnostico === conserto ? "corrigir" : "automatico") as
@@ -137,7 +139,9 @@ export function ResultadoConserto({
       <p className={cn("text-sm text-atencao", className)} role="status">
         {andamento.motivo === "sem_conserto"
           ? t("saude.conserto.semConserto")
-          : t("saude.conserto.falhou", { motivo: andamento.motivo })}
+          : andamento.motivo === "expirado"
+            ? t("saude.naoPegou")
+            : t("saude.conserto.falhou", { motivo: andamento.motivo })}
       </p>
     )
   }

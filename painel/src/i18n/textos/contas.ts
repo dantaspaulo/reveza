@@ -191,6 +191,7 @@ export default secao({
           passou: "O prazo do login desta conta acabou em {ate}, e ele pode parar a qualquer hora. Entrar agora troca por um login novo.",
         },
         semComputador: "Nenhum computador ligado agora. Ligue um para conectar contas.",
+        computadorAtrasado: "{computador} (atrasado)",
         semComputadorAgy: "Nenhum computador ligado tem o AGY. Instale o AGY num computador e ligue-o para conectar a conta.",
         enviar: "Abrir o login no computador",
         estados: {
@@ -427,6 +428,7 @@ export default secao({
           passou: "This account's sign-in reached its date on {ate} and may stop working at any time. Signing in now replaces it with a new one.",
         },
         semComputador: "No computer is on right now. Turn one on to connect accounts.",
+        computadorAtrasado: "{computador} (late)",
         semComputadorAgy: "No computer that is on has AGY. Install AGY on a computer and turn it on to connect the account.",
         enviar: "Open the sign-in on the computer",
         estados: {

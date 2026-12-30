@@ -3,7 +3,7 @@
 // sem a coluna do resumo). Escrita só pelas funções painel_* (parâmetros p_*), que conferem papel e aal2.
 // Os testes desta fonte ficam para quando houver um banco de pé para o painel; a demonstração usa a FonteDemo.
 
-import type { PostgrestError, RealtimeChannel } from "@supabase/supabase-js"
+import type { PostgrestError } from "@supabase/supabase-js"
 
 import { supabase } from "./cliente"
 import { rotuloDestino } from "./rotulos"
@@ -17,7 +17,6 @@ import {
   type CamposEmpresa,
   type CamposUnidade,
   type PassoUnidade,
-  type EstadoTempoReal,
   type Fonte,
   type Recursos,
   type RespostaTroca,
@@ -215,17 +214,6 @@ const CAMPOS_CONTA: Record<keyof CamposConta, string> = {
   agenda: "agenda",
   tetoSemana: "teto_semana",
   modelo: "modelo",
-}
-
-// "posse" fica de fora: ela é renovada a cada busca dos computadores e vem junto na releitura.
-const TABELAS_AO_VIVO = ["contas", "uso_janelas", "computadores", "atribuicao", "config", "eventos", "comandos"]
-// contas_sem_modelo (0028) fica fora do tempo real: a marca nasce junto com a troca (atribuicao), que já recarrega
-
-/** O que o canal do tempo real conta (SUBSCRIBED a cada entrada e reentrada) no estado que o painel mostra. */
-export function estadoDoCanal(status: string): EstadoTempoReal | null {
-  if (status === "SUBSCRIBED") return "ligado"
-  if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") return "caiu"
-  return null
 }
 
 /** Mensagens das funções do banco (0001 a 0004) → códigos que a tela traduz. */
@@ -616,8 +604,6 @@ export class FonteSupabase implements Fonte {
     listarSessoes: true,
     push: Boolean(import.meta.env.VITE_VAPID_PUBLICA),
   }
-  private assinaturas = 0
-
   private async eu(): Promise<Eu> {
     const sb = supabase()
     const { data: u, error } = await sb.auth.getUser()
@@ -1164,23 +1150,14 @@ export class FonteSupabase implements Fonte {
     }))
   }
 
-  assinar(aoMudar: () => void, aoEstado?: (estado: EstadoTempoReal) => void): () => void {
-    const sb = supabase()
-    // Um tópico novo a cada assinatura: o cliente devolve o canal que já existe com o mesmo nome, e o de uma aba que
-    // voltou de congelada pode estar morto. Cada assinatura cancela só o canal dela.
-    let canal: RealtimeChannel = sb.channel(`painel-${++this.assinaturas}`)
-    for (const tabela of TABELAS_AO_VIVO)
-      canal = canal.on("postgres_changes", { event: "*", schema: "public", table: tabela }, () => aoMudar())
-    let viva = true
-    aoEstado?.("conectando")
-    canal.subscribe((status) => {
-      const estado = estadoDoCanal(status)
-      if (viva && estado) aoEstado?.(estado)
-    })
-    return () => {
-      viva = false
-      void sb.removeChannel(canal)
-    }
+  /**
+   * A nuvem não avisa: quem relê é o painel, a cada 30 s com a aba visível (dados/contexto.tsx). Até a 0.34.1 havia aqui
+   * um canal ao vivo das tabelas que não avisava: a publicação do Supabase nasce vazia e a instalação nunca a preencheu,
+   * o canal respondia "inscrito" do mesmo jeito, e o painel, contando com ele, relia só a cada 5 minutos. Publicar as
+   * tabelas pesaria mais no banco do que reler (docs/ARQUITETURA.md, 9b).
+   */
+  assinar(): () => void {
+    return () => {}
   }
 
   async salvarConfig(campos: Partial<ConfigTroca>) {

@@ -111,10 +111,23 @@ export function estadoConta(c: Conta, config: ConfigTroca, agora: Date): EstadoC
 export type EstadoComputador = "online" | "atrasado" | "parado" | "revogado"
 
 /**
- * Quanto o relógio dos dados anda além da última leitura. Menor que os 30 s de "online" menos a busca de 5 s dos
- * computadores: a leitura que atrasou não tira do "online" quem está em dia.
+ * Quanto o relógio dos dados anda além da última leitura. O limite do "online" (ligadoAteMs) conta com ela: a leitura
+ * que atrasou não tira do "online" quem está em dia.
  */
 export const FOLGA_DO_RELOGIO_MS = 20_000
+
+/** Sem sinal há mais que isto, o computador parou. A mesma régua da nuvem (visto_em nos últimos 2 minutos). */
+export const PARADO_MS = 120_000
+
+/**
+ * Até quando sem sinal o computador ainda está ligado: o ritmo da busca dele (o "Tempo de atualização", `intervalo_s`,
+ * de 2 a 60 s no agente), a folga do relógio dos dados e 5 s para a busca chegar. Era fixo em 30 s, feito para o ritmo
+ * de 5 s: com o de 30 s, computador em dia virava "atrasado" e sumia do Entrar de novo (30/12/2026).
+ */
+export function ligadoAteMs(intervaloS: number): number {
+  const s = Number.isFinite(intervaloS) ? Math.min(60, Math.max(2, intervaloS)) : 5
+  return Math.max(30_000, s * 1000 + FOLGA_DO_RELOGIO_MS + 5_000)
+}
 
 /** Leitura mais velha que isto (o painel relê a cada 30 s) quer dizer que o painel deixou de ler: o cabeçalho avisa. */
 export const LEITURA_VELHA_MS = 45_000
@@ -131,16 +144,29 @@ export function relogioDosDados(agora: Date, lidoEm: Date | null | undefined): D
 }
 
 /**
- * Busca a cada 5 s: até 30 s é normal, até 2 min está atrasado, mais que isso parou. `lidoEm` é quando o painel leu a
- * nuvem pela última vez (ver relogioDosDados).
+ * Dentro do ritmo da busca é normal (ligadoAteMs), até 2 min está atrasado, mais que isso parou. `lidoEm` é quando o
+ * painel leu a nuvem pela última vez (ver relogioDosDados); `intervaloS`, o ritmo da busca (config.intervaloS).
  */
-export function estadoComputador(pc: Computador, agora: Date, lidoEm?: Date | null): EstadoComputador {
+export function estadoComputador(
+  pc: Computador,
+  agora: Date,
+  lidoEm: Date | null | undefined,
+  intervaloS: number
+): EstadoComputador {
   if (pc.revogado) return "revogado"
   if (!pc.vistoEm) return "parado"
-  const seg = (relogioDosDados(agora, lidoEm).getTime() - new Date(pc.vistoEm).getTime()) / 1000
-  if (seg <= 30) return "online"
-  if (seg <= 120) return "atrasado"
+  const semSinal = relogioDosDados(agora, lidoEm).getTime() - new Date(pc.vistoEm).getTime()
+  if (semSinal <= ligadoAteMs(intervaloS)) return "online"
+  if (semSinal <= PARADO_MS) return "atrasado"
   return "parado"
+}
+
+/**
+ * Dá para mandar um pedido (o login, a liberação de um computador novo) a ele: o ligado e o atrasado, que pega o pedido
+ * na busca seguinte. O parado, não: o pedido ficaria esperando um computador que ninguém sabe se volta.
+ */
+export function podeReceberPedido(situacao: EstadoComputador): boolean {
+  return situacao === "online" || situacao === "atrasado"
 }
 
 /** Próximo reset de uma janela (para "renova em"). */
@@ -291,7 +317,7 @@ export function faixasDeAlerta(e: Instantaneo, agora: Date, lidoEm?: Date | null
     })
   }
   for (const pc of ativos) {
-    if (estadoComputador(pc, agora, lidoEm) === "parado")
+    if (estadoComputador(pc, agora, lidoEm, e.config.intervaloS) === "parado")
       faixas.push({ tipo: "computador_parado", nivel: "atencao", computadorId: pc.id })
   }
   // O `loginExpiraEm` não vira faixa: é o acesso das sessões (algumas horas), que o computador renova sozinho.
@@ -307,10 +333,10 @@ export function faixasDeAlerta(e: Instantaneo, agora: Date, lidoEm?: Date | null
 export type SituacaoDoPainel = "ao_vivo" | "reconectando" | "sem_rede"
 
 /**
- * O que o cabeçalho diz sobre o próprio painel. "Ao vivo" com a rede e a última leitura em dia (com o aviso ao vivo da
- * nuvem ele relê a cada mudança; sem ele, a cada 30 s); leitura que falhou ou ficou velha (a aba congelada pelo
- * navegador, por exemplo) é "reconectando", com o último estado lido na tela. Nada disso mexe nos computadores: eles
- * trocam sozinhos com o painel aberto, fechado ou congelado.
+ * O que o cabeçalho diz sobre o próprio painel. "Ao vivo" com a rede e a última leitura em dia (ele relê a cada 30 s
+ * com a aba visível); leitura que falhou ou ficou velha (a aba congelada pelo navegador, por exemplo) é "reconectando",
+ * com o último estado lido na tela. Nada disso mexe nos computadores: eles trocam sozinhos com o painel aberto, fechado
+ * ou congelado.
  */
 export function situacaoDoPainel(p: { online: boolean; erro: unknown; atualizadoEm: Date; agora: Date }): SituacaoDoPainel {
   if (!p.online) return "sem_rede"

@@ -347,7 +347,7 @@ function CartaoComputador({ pc, estado, agora }: { pc: Computador; estado: Insta
   const { t, idioma } = i
   const { atualizadoEm } = useDados()
   const conta = estado.contas.find((c) => c.id === pc.atribuicao?.contaId)
-  const situacao = estadoComputador(pc, agora, atualizadoEm)
+  const situacao = estadoComputador(pc, agora, atualizadoEm, estado.config.intervaloS)
   const Sistema = ICONE_SISTEMA[pc.sistema]
   const r5 = conta ? resetDe(conta, "five_hour") : null
   const r7 = conta ? resetDe(conta, "seven_day") : null

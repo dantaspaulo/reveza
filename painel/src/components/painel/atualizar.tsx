@@ -145,7 +145,9 @@ export function LinhaAtualizacao({ andamento, className }: { andamento: Andament
             ? t("computadores.atualizacao.fase.semSuporte", { comando: COMANDO_ATUALIZAR_PAINEL })
             : andamento.fase === "precisa_nuvem"
               ? t("computadores.atualizacao.fase.precisaNuvem", { versao: andamento.para })
-              : t("computadores.atualizacao.fase.falhou", { motivo: andamento.motivo || "?" })
+              : andamento.motivo === "expirado"
+                ? t("computadores.atualizacao.fase.naoPegou")
+                : t("computadores.atualizacao.fase.falhou", { motivo: andamento.motivo || "?" })
   const cor =
     andamento.fase === "concluida"
       ? "text-ok"
@@ -359,7 +361,7 @@ export function CartaoAtualizacoes() {
   const mostrarAndamento =
     algumAtras && (modo !== "desligada" || linhas.some((l) => l.estado === "atualizando" || l.estado === "falhou"))
   const precisaNuvem = !!alvo && (linhas.some((l) => l.estado === "precisa_nuvem") || (resultado?.fase === "disponivel" && resultado.precisaNuvem))
-  const ligados = ativos.filter((pc) => estadoComputador(pc, agora, atualizadoEm) !== "parado")
+  const ligados = ativos.filter((pc) => estadoComputador(pc, agora, atualizadoEm, estado.config.intervaloS) !== "parado")
   const conferindo = pedindoConferencia || resultado?.fase === "conferindo"
 
   const verificar = async () => {

@@ -76,7 +76,7 @@ async function montar(preparar: (base: Instantaneo) => { estado: Instantaneo; co
       )
     })
   await desenhar(estado)
-  return { base, comando, desenhar, aoFechar }
+  return { base, comando, desenhar, aoFechar, fonte }
 }
 
 // o diálogo mora num portal: procura na página inteira
@@ -284,5 +284,114 @@ describe("Entrar de novo: o computador do login (0.31.0)", () => {
     // a conta certa entrou: aí sim
     await montado.desenhar(estadoCom(montado.base, ["pc-desktop"], { id: CONTA, precisaLogin: false, posse: posse("pc-desktop") }))
     expect(texto()).toContain("Pronto: a conta está conectada.")
+  })
+})
+
+describe("quem aparece para abrir o login (0.34.2)", () => {
+  const CONTA = "conta-pessoal"
+  const SEM = "Nenhum computador ligado agora"
+  const nomes = () => [...document.body.querySelectorAll("form option")].map((o) => o.textContent).filter(Boolean)
+  /** O Notebook e o Desktop com o último sinal há tantos segundos, e o ritmo da busca. */
+  const com = (sinais: [number, number], intervaloS: number, dona: string | null = null) =>
+    montar((b) => {
+      const e = estadoCom(b, ["pc-notebook", "pc-desktop"], { id: CONTA, precisaLogin: true, posse: dona ? posse(dona) : null })
+      const visto = (s: number) => new Date(Date.parse(e.agora) - s * 1000).toISOString()
+      const estado = {
+        ...e,
+        config: { ...e.config, intervaloS },
+        computadores: e.computadores.map((c) =>
+          c.id === "pc-notebook" ? { ...c, vistoEm: visto(sinais[0]) } : c.id === "pc-desktop" ? { ...c, vistoEm: visto(sinais[1]) } : c
+        ),
+      }
+      return { estado, conta: daBase(estado, CONTA) }
+    })
+
+  it("o caso de 30/12/2026: todos em dia num ritmo de 30 s, com mais de 30 s de sinal, e a lista vinha vazia", async () => {
+    const { comando } = await com([31, 50], 30, "pc-desktop")
+    expect(texto()).not.toContain(SEM)
+    expect(nomes()).toEqual(["Notebook", "Desktop"])
+    await clicar(botao("Abrir o login no computador"))
+    expect(comando.mock.calls[0]?.slice(0, 2)).toEqual(["pc-desktop", "entrar_de_novo"])
+  })
+
+  it("o atrasado também serve, com o atraso à vista; com outro em dia, só se a pessoa o escolher", async () => {
+    const { comando } = await com([10, 110], 5, "pc-desktop")
+    expect(nomes()).toEqual(["Notebook", "Desktop (atrasado)"])
+    // a conta está com o Desktop, mas ele pode ter acabado de ser fechado: não vem marcado
+    expect(texto()).toContain("Escolha o computador")
+    expect(botao("Abrir o login no computador").disabled).toBe(true)
+    const lista = document.body.querySelector<HTMLSelectElement>("form select")!
+    await act(async () => {
+      lista.value = "pc-desktop"
+      lista.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+    expect(texto()).toContain("A janela do login vai abrir em Desktop.")
+    await clicar(botao("Abrir o login no computador"))
+    expect(comando.mock.calls[0]?.slice(0, 2)).toEqual(["pc-desktop", "entrar_de_novo"])
+  })
+
+  it("nenhum em dia: o que está com a conta vem marcado, mesmo atrasado", async () => {
+    const { comando } = await com([100, 110], 5, "pc-desktop")
+    await clicar(botao("Abrir o login no computador"))
+    expect(comando.mock.calls[0]?.slice(0, 2)).toEqual(["pc-desktop", "entrar_de_novo"])
+  })
+
+  it("o computador não voltou em 2 minutos: a nuvem não entrega mais o pedido, e a tela diz isso em vez de girar", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] })
+    try {
+      const { fonte } = await com([100, 110], 5, "pc-desktop")
+      const pendente: Comando = { id: 700, computadorId: "pc-desktop", acao: "entrar_de_novo", estado: "pendente", criadoEm: new Date().toISOString(), resposta: null }
+      const ler = vi.mocked(fonte.lerComando).mockResolvedValue(pendente)
+      await clicar(botao("Abrir o login no computador"))
+      const passar = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+      await passar(118_000)
+      expect(texto()).toContain("O computador pega na próxima atualização")
+      await passar(10_000)
+      expect(texto()).toContain("O computador não pegou o pedido a tempo. Ele está ligado?")
+      const lidas = ler.mock.calls.length
+      await passar(30_000)
+      expect(ler.mock.calls.length).toBe(lidas)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("a resposta que demorou na rede não vence o pedido: quem perguntou antes da hora pergunta de novo", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] })
+    try {
+      const { fonte } = await com([100, 110], 5, "pc-desktop")
+      const inicio = Date.now()
+      const pendente: Comando = { id: 700, computadorId: "pc-desktop", acao: "entrar_de_novo", estado: "pendente", criadoEm: new Date(inicio).toISOString(), resposta: null }
+      const feito: Comando = { ...pendente, estado: "feito", resposta: { login_id: LOGIN, url: "https://claude.ai/oauth/authorize?code=true" } }
+      // aos 100 s a rede engasga: a resposta (de antes de o computador pegar o pedido) só chega 40 s depois
+      vi.mocked(fonte.lerComando).mockImplementation(async () => {
+        const passou = Date.now() - inicio
+        if (passou < 100_000) return pendente
+        if (passou > 125_000) return feito
+        await new Promise((r) => setTimeout(r, 40_000))
+        return pendente
+      })
+      await clicar(botao("Abrir o login no computador"))
+      const passar = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+      await passar(150_000)
+      expect(texto()).not.toContain("O computador não pegou o pedido a tempo")
+      expect(document.body.querySelector("#login-codigo")).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("quem está em dia vem antes do atrasado, e com os dois a pessoa escolhe", async () => {
+    await com([110, 10], 5)
+    expect(nomes()).toEqual(["Desktop", "Notebook (atrasado)"])
+    expect(texto()).toContain("Escolha o computador")
+    expect(botao("Abrir o login no computador").disabled).toBe(true)
+  })
+
+  it("mais de 2 minutos sem sinal: aí sim, nenhum ligado", async () => {
+    await com([125, 600], 30)
+    expect(texto()).toContain(SEM)
+    expect(nomes()).toEqual([])
+    expect(botao("Abrir o login no computador").disabled).toBe(true)
   })
 })

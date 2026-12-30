@@ -43,7 +43,8 @@ function CartaoSaude({ pc }: { pc: Computador }) {
   const agora = useAgora(5000)
   const { pode } = usePermissao()
   const { atualizadoEm } = useDados()
-  const situacao = estadoComputador(pc, agora, atualizadoEm)
+  const { config } = useEstado()
+  const situacao = estadoComputador(pc, agora, atualizadoEm, config.intervaloS)
   const Sistema = ICONE_SISTEMA[pc.sistema]
   const corrigir = useCorrigir(pc)
   // o que a tela mostra é o mais novo: o guardado (automático, de 10 em 10 min), o do Rodar agora ou o do Corrigir
@@ -132,6 +133,11 @@ function CartaoSaude({ pc }: { pc: Computador }) {
               </span>
             ) : null}
           </div>
+          {diag.venceu ? (
+            <p className="mb-2 text-sm text-atencao" role="status">
+              {t("saude.naoPegou")}
+            </p>
+          ) : null}
           {!d ? (
             <p className="text-sm text-muted-foreground">{t("saude.semDiagnostico")}</p>
           ) : (

@@ -79,9 +79,6 @@ export interface ResultadoNuvem {
   motivo: string | null
 }
 
-/** Como está o aviso ao vivo da nuvem para este painel. */
-export type EstadoTempoReal = "conectando" | "ligado" | "caiu"
-
 export interface Fonte {
   readonly demo: boolean
   readonly recursos: Recursos
@@ -106,10 +103,10 @@ export interface Fonte {
    */
   conselhoContas(desde: Date): Promise<RespostaConselho>
   /**
-   * Avisa quando algo mudou na nuvem (ou no relógio da demonstração). Devolve a função que cancela. `aoEstado` conta
-   * como está o tempo real: conectando, ligado, ou caiu (o navegador congelou a aba, a rede caiu, a nuvem recusou).
+   * Avisa quando algo mudou, para o painel reler antes da hora (o relógio e as ações da demonstração; a nuvem não avisa).
+   * Devolve a função que cancela.
    */
-  assinar(aoMudar: () => void, aoEstado?: (estado: EstadoTempoReal) => void): () => void
+  assinar(aoMudar: () => void): () => void
 
   // escrita (no banco: admin + aal2; cada função grava a auditoria)
   salvarConfig(campos: Partial<ConfigTroca>): Promise<void>

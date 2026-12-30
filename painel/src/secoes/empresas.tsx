@@ -1264,7 +1264,7 @@ function LinhaConta({ c, u, e, agora }: { c: Conta; u: UnidadeRascunho; e: Edica
       onde
         .filter((o) => {
           const pc = e.computadores.find((x) => x.id === o.computadorId)
-          return !!pc && estadoComputador(pc, agora, atualizadoEm) === "parado"
+          return !!pc && estadoComputador(pc, agora, atualizadoEm, config.intervaloS) === "parado"
         })
         .map((o) => [o.computadorId, o])
     ).values(),

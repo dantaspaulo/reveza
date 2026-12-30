@@ -20,6 +20,7 @@ export default secao({
       rodar: "Rodar agora",
       rodando: "Pedido ao computador…",
       pedido: "Diagnóstico pedido a {computador}",
+      naoPegou: "O computador não pegou o pedido a tempo. Ele está ligado?",
       itens: {
         agente: "Agente",
         disco: "Disco",
@@ -93,6 +94,7 @@ export default secao({
       rodar: "Run now",
       rodando: "Requested from the computer…",
       pedido: "Diagnostics requested from {computador}",
+      naoPegou: "The computer didn't pick up the request in time. Is it on?",
       itens: {
         agente: "Agent",
         disco: "Disk",

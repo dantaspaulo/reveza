@@ -32,7 +32,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { BotaoCopiar } from "@/components/painel/copiar"
 import { useAcao, useAgora, useDados, useEstado } from "@/dados/contexto"
-import { estadoComputador, provedorDaConta } from "@/dados/derivados"
+import { estadoComputador, podeReceberPedido, provedorDaConta } from "@/dados/derivados"
 import type { AcaoComando, Comando, Computador, Conta, Provedor } from "@/dados/tipos"
 import { useT } from "@/i18n"
 import { fmtDiaMesHora } from "@/lib/formato"
@@ -132,20 +132,29 @@ export function respostaDoCodigo(c: Comando | null): RespostaDoCodigo | null {
   return { tipo: "esperando", texto: null }
 }
 
-/** Acompanha um comando até ele terminar (o computador busca a cada 5 s). */
+/** A nuvem só entrega um pedido ao computador nos primeiros 2 minutos dele; aqui, com 5 s de folga para a rede. */
+const PEDIDO_VENCE_MS = 125_000
+
+/**
+ * Acompanha um comando até ele terminar (o computador o pega na busca seguinte, no ritmo de config.intervaloS). Quem marca
+ * o pedido como vencido na nuvem é a busca do próprio computador: o que não volta deixaria a tela esperando para sempre.
+ */
 export function useComando(id: number | null) {
   const { fonte } = useDados()
   const [lido, setLido] = React.useState<Comando | null>(null)
   React.useEffect(() => {
     if (id === null) return
     let vivo = true
-    const fim = Date.now() + 5 * 60_000
+    const inicio = Date.now()
     const ler = async () => {
+      // a hora da pergunta, não a da resposta: a que demorou na rede conta como o pedido estava antes
+      const perguntou = Date.now()
       const c = await fonte.lerComando(id).catch(() => null)
       if (!vivo) return
-      if (c) setLido(c)
-      if (c && ["feito", "recusado", "expirado"].includes(c.estado)) return
-      if (Date.now() < fim) setTimeout(ler, 1500)
+      const venceu = c?.estado === "pendente" && perguntou - inicio > PEDIDO_VENCE_MS
+      if (c) setLido(venceu ? { ...c, estado: "expirado" } : c)
+      if (c && (venceu || ["feito", "recusado", "expirado"].includes(c.estado))) return
+      if (Date.now() - inicio < 5 * 60_000) setTimeout(ler, 1500)
     }
     void ler()
     return () => {
@@ -191,7 +200,13 @@ export function DialogoLogin({
   const estado = useEstado()
   const agora = useAgora(5000)
   const acao = useAcao()
-  const ligados = estado.computadores.filter((c) => estadoComputador(c, agora, atualizadoEm) === "online")
+  const situacaoDe = (c: Computador) => estadoComputador(c, agora, atualizadoEm, estado.config.intervaloS)
+  const atrasado = (c: Computador) => situacaoDe(c) === "atrasado"
+  // 0.34.2: o atrasado (até 2 min sem sinal) também serve, depois dos que estão em dia: ele pega o pedido quando voltar a
+  // buscar. Só com os em dia, um atraso de segundos dizia "nenhum computador ligado" a quem precisava entrar na conta
+  const ligados = estado.computadores
+    .filter((c) => podeReceberPedido(situacaoDe(c)))
+    .sort((a, b) => Number(atrasado(a)) - Number(atrasado(b)))
   // quem abre passa key={chave da abertura}: o formulário nasce limpo a cada vez
   const [email, setEmail] = React.useState(conta?.email ?? "")
   const [cmdId, setCmdId] = React.useState<number | null>(null)
@@ -207,8 +222,11 @@ export function DialogoLogin({
   const opcoes = proprio ? ligados.filter((c) => c.id === proprio.computadorId) : computadoresDoLogin(ligados, agy, conta?.id)
   // 0.31.0: o que vem marcado não muda sozinho quando a lista de ligados muda. O marcado que desligou deixa o campo sem
   // escolha (e volta a valer se ele religar); sem nada marcado, vale a sugestão da hora
-  const [marcado, setMarcado] = React.useState<string>(() => proprio?.computadorId ?? computadorSugerido(conta, opcoes) ?? "")
-  const pc = marcado || (computadorSugerido(conta, opcoes) ?? "")
+  const sugerido = computadorSugerido(conta, opcoes)
+  // 0.34.2: o atrasado pode ter acabado de ser fechado; com outro em dia na lista, ele só vai se a pessoa o escolher
+  const marca = opcoes.some((c) => c.id === sugerido && atrasado(c)) && opcoes.some((c) => !atrasado(c)) ? null : sugerido
+  const [marcado, setMarcado] = React.useState<string>(() => proprio?.computadorId ?? marca ?? "")
+  const pc = marcado || (marca ?? "")
   const pcLigado = opcoes.some((c) => c.id === pc)
   const cmd = useComando(cmdId)
   // o último código mandado: a resposta do login aparece embaixo do campo (antes, só um "enviado" que sumia)
@@ -342,7 +360,7 @@ export function DialogoLogin({
                     <SelectContent>
                       {opcoes.map((c) => (
                         <SelectItem key={c.id} value={c.id}>
-                          {c.nome}
+                          {atrasado(c) ? t("contas.login.computadorAtrasado", { computador: c.nome }) : c.nome}
                         </SelectItem>
                       ))}
                     </SelectContent>

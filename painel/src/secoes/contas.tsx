@@ -73,6 +73,7 @@ import { useAcao, useAgora, useConsulta, useDados, useEstado, usePermissao } fro
 import {
   computadorQueUsa,
   estadoComputador,
+  podeReceberPedido,
   estadoConta,
   FORMATO_MODELO,
   janela,
@@ -87,7 +88,7 @@ import {
 } from "@/dados/derivados"
 import { ErroPainel, type CamposConta } from "@/dados/fonte"
 import { gravarCadastro } from "@/dados/gravacao"
-import type { Conta, Instantaneo, Provedor } from "@/dados/tipos"
+import type { Computador, Conta, Instantaneo, Provedor } from "@/dados/tipos"
 import { useT } from "@/i18n"
 import {
   ondeEsta,
@@ -825,8 +826,9 @@ function DialogoUsarAgora({ conta, aberto, aoFechar }: { conta: Conta | null; ab
   const acao = useAcao()
   const textoBloqueio = useTextoBloqueio()
   const ordem = { online: 0, atrasado: 1, parado: 2, revogado: 3 } as const
+  const situacaoDe = (pc: Computador) => estadoComputador(pc, agora, atualizadoEm, estado.config.intervaloS)
   const pcs = computadoresParaUsar(estado).sort(
-    (a, b) => ordem[estadoComputador(a, agora, atualizadoEm)] - ordem[estadoComputador(b, agora, atualizadoEm)] || a.nome.localeCompare(b.nome)
+    (a, b) => ordem[situacaoDe(a)] - ordem[situacaoDe(b)] || a.nome.localeCompare(b.nome)
   )
   const possiveis = conta ? pcs.filter((pc) => bloqueioUsar(conta, pc, estado) === null) : []
   const [escolha, setEscolha] = React.useState(possiveis.length === 1 ? possiveis[0]!.id : "")
@@ -855,7 +857,7 @@ function DialogoUsarAgora({ conta, aberto, aoFechar }: { conta: Conta | null; ab
           <RadioGroup value={escolha} onValueChange={setEscolha} aria-label={t("contas.usarAgora.computador")}>
             {pcs.map((pc) => {
               const bloqueio = bloqueioUsar(conta, pc, estado)
-              const situacao = estadoComputador(pc, agora, atualizadoEm)
+              const situacao = situacaoDe(pc)
               return (
                 <FieldLabel key={pc.id} htmlFor={`usar-${pc.id}`} className={cn(bloqueio && "opacity-60")}>
                   <Field orientation="horizontal">
@@ -867,7 +869,7 @@ function DialogoUsarAgora({ conta, aberto, aoFechar }: { conta: Conta | null; ab
                       </span>
                     </div>
                   </Field>
-                  {ofereceEntrarAqui(bloqueio) && situacao === "online" ? (
+                  {ofereceEntrarAqui(bloqueio) && podeReceberPedido(situacao) ? (
                     <Button variant="outline" size="sm" className="self-start" onClick={() => setEntrarEm(pc.id)}>
                       <KeyRoundIcon data-icon="inline-start" />
                       {t("contas.usarAgora.entrarAqui")}

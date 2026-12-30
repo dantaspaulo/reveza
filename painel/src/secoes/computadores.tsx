@@ -45,7 +45,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { useAcao, useAgora, useDados, useEstado, usePermissao } from "@/dados/contexto"
-import { compararVersao, estadoComputador, estadoConta, p5, p7, provedorDaConta, versaoMaisNova } from "@/dados/derivados"
+import { compararVersao, estadoComputador, estadoConta, p5, p7, podeReceberPedido, provedorDaConta, versaoMaisNova } from "@/dados/derivados"
 import type { Computador, Conta, EstadoLigacao, FaseLigacao, Instantaneo } from "@/dados/tipos"
 import { useDialogo } from "@/hooks/use-dialogo"
 import { useT } from "@/i18n"
@@ -144,7 +144,7 @@ function CartaoComputador({ pc, estado, agora }: { pc: Computador; estado: Insta
   const trocar = useDialogo()
   const renomear = useDialogo()
   const [revogar, setRevogar] = React.useState(false)
-  const situacao = estadoComputador(pc, agora, atualizadoEm)
+  const situacao = estadoComputador(pc, agora, atualizadoEm, estado.config.intervaloS)
   const Sistema = ICONE_SISTEMA[pc.sistema]
   const conta = estado.contas.find((c) => c.id === pc.atribuicao?.contaId)
   const outras = estado.contas.filter((c) => c.posse?.computadorId === pc.id && c.id !== conta?.id)
@@ -472,6 +472,7 @@ function DialogoTrocar({ pc, aberto, aoFechar }: { pc: Computador; aberto: boole
   const [enviando, setEnviando] = React.useState(false)
   // 0.28.0: o Entrar só neste computador, para a conta em uso em outro valer também nele
   const [entrar, setEntrar] = React.useState<Conta | null>(null)
+  const situacao = estadoComputador(pc, agora, atualizadoEm, estado.config.intervaloS)
   // esta troca é a da conta do Claude do computador; a do agy se troca pela tela Contas ("Usar agora" dela)
   const opcoes = estado.contas.filter((c) => provedorDaConta(c) === "claude" && c.id !== pc.atribuicao?.contaId)
   if (entrar)
@@ -508,7 +509,7 @@ function DialogoTrocar({ pc, aberto, aoFechar }: { pc: Computador; aberto: boole
                 {!bloqueio && passouDoTeto(c, agora) ? (
                   <span className="text-xs text-muted-foreground">{t("contas.usarAgora.tetoManual")}</span>
                 ) : null}
-                {ofereceEntrarAqui(bloqueio) && estadoComputador(pc, agora, atualizadoEm) === "online" ? (
+                {ofereceEntrarAqui(bloqueio) && podeReceberPedido(situacao) ? (
                   <Button variant="outline" size="sm" className="self-start" onClick={() => setEntrar(c)}>
                     <KeyRoundIcon data-icon="inline-start" />
                     {t("contas.usarAgora.entrarAqui")}
@@ -585,8 +586,11 @@ function LigarComputadorNovo() {
   const acao = useAcao()
   const ativos = estado.computadores.filter((c) => !c.revogado && c.sistema !== "pendente")
   const liberam = ativos.filter((c) => compararVersao(c.versao, VERSAO_MINIMA_PARA_LIBERAR) >= 0)
-  const online = (c: Computador) => estadoComputador(c, agora, atualizadoEm) === "online"
-  const [pc, setPc] = React.useState(() => (liberam.find(online) ?? liberam[0])?.id ?? "")
+  const situacao = (c: Computador) => estadoComputador(c, agora, atualizadoEm, estado.config.intervaloS)
+  const responde = (c: Computador) => podeReceberPedido(situacao(c))
+  const [pc, setPc] = React.useState(
+    () => (liberam.find((c) => situacao(c) === "online") ?? liberam.find(responde) ?? liberam[0])?.id ?? ""
+  )
   const [etapa, setEtapa] = React.useState<EtapaLigar>({ tipo: "inicio" })
   const [lig, setLig] = React.useState<EstadoLigacao | null>(null)
   // o nome do computador novo (pedido do Paulo, 06/11/2026): dado aqui, ele já entra com esse nome; vazio, vale o do sistema
@@ -651,7 +655,8 @@ function LigarComputadorNovo() {
     await acao(() => fonte.escolherAprovador(novoId, id), t("computadores.ligacao.janelaPedida", { computador: c?.nome ?? "" }))
   }
 
-  const nomeDe = (c: Computador) => (online(c) ? c.nome : t("computadores.ligacao.foraDoAr", { computador: c.nome }))
+  const nomeDe = (c: Computador) =>
+    situacao(c) === "online" ? c.nome : t(`computadores.ligacao.${responde(c) ? "atrasado" : "foraDoAr"}`, { computador: c.nome })
   const seletor = liberam.length > 1 && (
     <Select value={pc} onValueChange={(v) => void (etapa.tipo === "acompanhar" ? abrirJanela(v) : setPc(v))}>
       <SelectTrigger id="ligar-pc" className="w-full">

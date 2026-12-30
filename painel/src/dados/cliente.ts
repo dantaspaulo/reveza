@@ -29,7 +29,6 @@ export function supabase(): SupabaseClient {
       flowType: "implicit",
       storageKey: "reveza.sessao",
     },
-    realtime: { params: { eventsPerSecond: 5 } },
   })
   return cliente
 }

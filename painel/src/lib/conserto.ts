@@ -54,8 +54,8 @@ export function andamentoDoConserto(cmd: Comando | null, versao = ""): Andamento
 }
 
 /**
- * O diagnóstico a mostrar: o da resposta do conserto enquanto ele for o mais novo (o painel relê os computadores no
- * máximo a cada 15 s, e o agente manda a conferência nova só na busca seguinte); depois, o que o computador mandou.
+ * O diagnóstico a mostrar: o da resposta do conserto enquanto ele for o mais novo (o painel relê os computadores
+ * a cada 30 s, e o agente manda a conferência nova só na busca seguinte); depois, o que o computador mandou.
  */
 export function diagnosticoAtual(guardado: Diagnostico | null, andamento: AndamentoConserto | null): Diagnostico | null {
   return maisNovo(guardado, andamento?.fase === "feito" ? andamento.diagnostico : null)

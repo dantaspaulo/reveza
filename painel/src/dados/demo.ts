@@ -16,7 +16,6 @@ import {
   type CamposEmpresa,
   type CamposUnidade,
   type PassoUnidade,
-  type EstadoTempoReal,
   type Fonte,
   type Recursos,
   type ResultadoNuvem,
@@ -1162,10 +1161,8 @@ export class FonteDemo implements Fonte {
     return r
   }
 
-  assinar(aoMudar: () => void, aoEstado?: (estado: EstadoTempoReal) => void): () => void {
+  assinar(aoMudar: () => void): () => void {
     this.ouvintes.add(aoMudar)
-    // a demonstração não tem rede: o "tempo real" dela é o relógio deste navegador, sempre ligado
-    aoEstado?.("ligado")
     if (this.comRelogio && !this.relogio && typeof window !== "undefined") {
       this.relogio = setInterval(() => {
         const t = this.agora().getTime()
