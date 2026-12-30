@@ -7,6 +7,25 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.34.3 · 30/12/2026
+
+Conserto do Entrar pelo painel. A janela do login abria no computador e a pessoa entrava, mas a tela não ficava sabendo e seguia pedindo um
+código comprido. Colado, ele voltava como erro ("o login já terminou"), com a conta já dentro. Só o painel muda.
+
+### O que muda
+
+- **Com a janela aberta no computador, a tela não pede código.** Ela diz em qual janela entrar, confere aquele login a cada 3 segundos, avisa
+  "Pronto" quando ele termina e se fecha sozinha. O endereço e o código continuam lá para quem está longe do computador, em "Estou em outro
+  aparelho".
+- **"Pronto" só com o login guardado.** Entrar pelo computador B numa conta em uso no computador A termina o login e não troca o que vale:
+  só quem está com a conta pode trocar. A tela agora avisa isso antes de você clicar, com o nome do computador que está com ela, e, se o
+  login não ficar guardado, diz qual é a situação do de antes. Antes, nada dizia.
+- **O código colado depois do fim não vira erro.** Se a conta já entrou, a tela mostra que deu certo.
+- **O computador que não abre janela vem marcado na lista** (um servidor sem tela, por exemplo) e não vem mais escolhido quando há outro que
+  abre. O computador em que você entrou da última vez, neste navegador, vem primeiro.
+- **O login que ninguém terminou em 15 minutos diz que o tempo acabou**, e o que entrou na conta errada mostra o motivo.
+- O Pedir diagnóstico, em Computadores, também avisa quando o computador não pega o pedido a tempo.
+
 ## 0.34.2 · 30/12/2026
 
 Conserto do painel. Com os computadores ligados e em dia, o Entrar de novo podia responder "Nenhum computador ligado agora", e as

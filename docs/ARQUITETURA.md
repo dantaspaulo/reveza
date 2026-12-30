@@ -1679,6 +1679,11 @@ diário de leitura e escrita. O tamanho dos dados pesa pouco; o que pesa é a qu
   ritmo da busca (`intervalo_s`) mais 25 s, e nunca menos de 30 s; atrasado até 2 minutos, a mesma régua da nuvem;
   parado depois disso. O ligado e o atrasado recebem pedidos (Entrar, liberar um computador novo). A nuvem entrega um
   pedido só nos primeiros 2 minutos; passado isso sem resposta, a tela o dá por vencido (`useComando`).
+- O fim de um login pedido no painel (0.34.3, `lib/fim-do-login.ts` e `useFimDoLogin`) não espera a releitura: com a janela
+  do Entrar aberta, ela lê a cada 3 s só os eventos de login daquele computador, desde o pedido (índice `eventos_em`). São dois:
+  o do agente, com o número do login e se deu certo, e o da nuvem quando `agente_registrar_conta` guarda o login novo. Só o
+  segundo vale "Pronto": a conta em uso noutro computador termina o login e a nuvem recusa o registro. A tela avisa antes do
+  clique (`quemSegura`) e, se a pessoa seguir, diz que não foi guardado e o que é do login de antes. O login próprio não tem o segundo evento: a prova dele é a linha na nuvem.
 - A agenda grava uma linha por execução em `cron.job_run_details`, que o pg_cron nunca apaga (umas 5 mil por dia). A
   tarefa `reveza-limpeza-registro` (migração 0063, só no Supabase, 04:37 UTC) apaga as execuções terminadas há mais
   de 3 dias das tarefas do Reveza e das que já não existem; a em andamento e o registro de tarefas de outros sistemas
