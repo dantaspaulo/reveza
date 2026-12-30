@@ -589,7 +589,7 @@ export function gerarDemo(agora: Date, semente = 7, versao = versaoDemo()): Dado
     // os dois computadores com versões diferentes do assistente de código (o caso que pediu o cartão, 15/10/2026)
     assistente: { versao: assistente, autoDesligado: null, atualizando: false, paraVersao: true, ultima: null },
     itens: [
-      { id: "agente", ok: true, detalhe: `versão ${doComputador}, Node 22.12.0` },
+      { id: "agente", ok: true, detalhe: `versão ${doComputador}, Node 24.24.0` },
       { id: "servico", ok: true, detalhe: "rodando" },
       { id: "ponte", ok: true, detalhe: "o agente responde na porta local" },
       comProblema
@@ -1263,7 +1263,7 @@ export class FonteDemo implements Fonte {
       if (pc.diagnostico) {
         pc.diagnostico.versao = para
         pc.diagnostico.atualizacao = null
-        pc.diagnostico.itens = pc.diagnostico.itens.map((i) => (i.id === "agente" ? { ...i, detalhe: `versão ${para}, Node 22.12.0` } : i))
+        pc.diagnostico.itens = pc.diagnostico.itens.map((i) => (i.id === "agente" ? { ...i, detalhe: `versão ${para}, Node 24.24.0` } : i))
       }
       this.d.config.atualizacaoVez = { computadorId: pc.id, para, estado: "concluida", desde }
       this.evento("info", "atualizacao", { computador: pc.id, atualizacao: "concluida", de, para, comando: null, sozinho: true, modo: "assim_que_sair" })
@@ -1525,7 +1525,7 @@ export class FonteDemo implements Fonte {
           if (pc.diagnostico) {
             pc.diagnostico.versao = para
             pc.diagnostico.itens = pc.diagnostico.itens.map((i) =>
-              i.id === "agente" ? { ...i, detalhe: `versão ${para}, Node 22.12.0` } : i
+              i.id === "agente" ? { ...i, detalhe: `versão ${para}, Node 24.24.0` } : i
             )
           }
           this.evento("info", "atualizacao", { computador: computadorId, atualizacao: "concluida", de, para, sozinho: false })

@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { ARGS_DO_DIFF, FLUXOS, chamadoDireto, conferirAqui, ensaioVale, esperarFluxo, execucaoDoEnsaio, faltouMaquina, juntosNaNuvem, lerEnsaio, repositorioDoOrigin, soDocumentacao, testesQueFalharam } from "./ensaio.mjs";
+import { ARGS_DO_DIFF, FLUXOS, NODE_DA_PROVA, chamadoDireto, conferirAqui, ensaioVale, esperarFluxo, execucaoDoEnsaio, faltouMaquina, juntosNaNuvem, lerEnsaio, pastaDoNode, repositorioDoOrigin, soDocumentacao, testesQueFalharam } from "./ensaio.mjs";
 
 test("documentação e imagens não pedem ensaio; código, testes, scripts e travas pedem", () => {
   assert.equal(soDocumentacao(["README.md", "README.en.md", "docs/ARQUITETURA.md", "docs/imagens/pt/visao.webp"]), true);
@@ -42,6 +42,35 @@ test("os três testes do GitHub entram no ensaio, e cada fluxo aceita o ensaio p
     assert.ok(y.includes("[ \"${BASH_REMATCH[1]}\" = \"$DONO\" ]"), `${f} só aceita gist do dono do repositório`);
     assert.ok(y.includes("curl -fsS --proto =https --max-redirs 0"), `${f} não segue redirecionamento`);
   }
+});
+
+test("a prova é numa versão só do Node: os três fluxos do GitHub, o ponta a ponta em contêiner e o ensaio daqui", () => {
+  const ler = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+  for (const f of FLUXOS) {
+    const versoes = [...ler(`.github/workflows/${f}`).matchAll(/^\s*node-version:\s*(.*)$/gm)].map((m) => m[1].trim());
+    assert.deepEqual(versoes, [String(NODE_DA_PROVA)], f);
+  }
+  const imagens = [...ler("scripts/e2e-docker.sh").matchAll(/\bnode:([\w.-]+)/g)].map((m) => m[1]);
+  assert.deepEqual(imagens, [`${NODE_DA_PROVA}-alpine`]);
+});
+
+test("provar num Node mais novo não sobe o mínimo de quem já instalou", () => {
+  const ler = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+  for (const f of ["package.json", "agente/package.json", "painel/package.json"]) assert.equal(JSON.parse(ler(f)).engines.node, ">=20.19", f);
+  assert.ok(ler("instalador/instalar.mjs").includes("if (maior < 20 || (maior === 20 && menor < 19)) throw"), "o instalador aceita do 20.19 em diante");
+});
+
+test("o ensaio usa o Node da prova: o que já o roda, ou o do Homebrew; sem nenhum, o da pessoa", () => {
+  const doMac = "/opt/homebrew/opt/node@24/bin";
+  const doIntel = "/usr/local/opt/node@24/bin";
+  const com = (...pastas) => (d) => pastas.includes(d);
+  const exe = path.join(path.sep, "um", "node", "bin", "node");
+  assert.equal(NODE_DA_PROVA, 24);
+  assert.equal(pastaDoNode("24.24.0", exe, com(doMac)), path.dirname(exe), "já é o da prova: fica nele, sem procurar outro");
+  assert.equal(pastaDoNode("22.12.0", exe, com(doMac, doIntel)), doMac);
+  assert.equal(pastaDoNode("26.1.0", exe, com(doIntel)), doIntel, "mais novo também não é o da prova");
+  assert.equal(pastaDoNode("22.12.0", exe, com("/opt/homebrew/opt/node@22/bin")), null, "o 22 deixou de ser o da prova");
+  assert.equal(pastaDoNode("2.24.0", exe, com()), null, "vale o número maior, não um 24 em qualquer lugar");
 });
 
 test("a expressão do gist dos fluxos recusa outro usuário, '..', '@' e consulta", () => {

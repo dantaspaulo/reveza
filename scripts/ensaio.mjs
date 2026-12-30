@@ -156,12 +156,23 @@ export function testesQueFalharam(saida) {
 
 const git = (...a) => execFileSync("git", a, { cwd: RAIZ, encoding: "utf8" }).trim();
 const gh = (...a) => execFileSync("gh", a, { cwd: RAIZ, encoding: "utf8" }).trim();
-// o Node da pessoa; num Mac com o Node 22 do Homebrew ao lado de um mais novo, usa o 22 (o projeto é provado nele)
-const NODE22 = ["/opt/homebrew/opt/node@22/bin", "/usr/local/opt/node@22/bin"].find((d) => existsSync(d)) ?? null;
+
+/** O Node em que o projeto é provado, aqui e nos três fluxos do GitHub. O mínimo de quem instala é outro: 20.19. */
+export const NODE_DA_PROVA = 24;
+
+/**
+ * A pasta do Node em que os testes daqui rodam: a do que já roda o ensaio, quando é o da prova; senão, a do Homebrew ao
+ * lado de outra versão. Sem nenhum dos dois, null: vale o Node da pessoa, e o ensaio diz isso na tela.
+ */
+export function pastaDoNode(versao = process.versions.node, execPath = process.execPath, existe = existsSync) {
+  if (Number(versao.split(".")[0]) === NODE_DA_PROVA) return path.dirname(execPath);
+  return ["/opt/homebrew", "/usr/local"].map((d) => `${d}/opt/node@${NODE_DA_PROVA}/bin`).find((d) => existe(d)) ?? null;
+}
+const NODE = pastaDoNode();
 
 function rodarAqui(nome, cmd, args, cwd) {
   process.stdout.write(`· ${nome}... `);
-  const env = NODE22 ? { ...process.env, PATH: `${NODE22}${path.delimiter}${process.env.PATH}` } : process.env;
+  const env = NODE ? { ...process.env, PATH: `${NODE}${path.delimiter}${process.env.PATH}` } : process.env;
   const r = spawnSync(cmd, args, { cwd: path.join(RAIZ, cwd), env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, shell: process.platform === "win32" });
   if (r.status !== 0) {
     const tudo = (r.stdout || "") + (r.stderr || "");
@@ -209,6 +220,7 @@ const PASSOS_DAQUI = [
 
 /** A conferência local (`--so-aqui`). Não anota o ensaio: sem os três sistemas do GitHub, a versão não sai. */
 export function conferirAqui(rodar = rodarAqui) {
+  if (!NODE) console.log(`atenção: os testes daqui rodam no seu Node ${process.versions.node}; os do GitHub, no ${NODE_DA_PROVA}`);
   for (const p of PASSOS_DAQUI) rodar(...p);
 }
 
