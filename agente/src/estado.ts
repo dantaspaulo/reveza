@@ -45,6 +45,11 @@ export interface ContaLocal {
   proprio?: boolean;
   /** Versão do cofre próprio a que a cópia local corresponde (0.28.0). */
   versaoProprio?: number | null;
+  /**
+   * 0.34.4: desde quando (epoch em segundos) um login feito aqui espera para ser guardado na nuvem: a conta está com outro computador, ou
+   * a nuvem não respondeu. O agente tenta de novo sozinho.
+   */
+  loginEspera?: number | null;
 }
 
 export type TipoEvento = "troca" | "aviso" | "limite" | "retomada" | "conexao" | "erro" | "info" | "alerta";

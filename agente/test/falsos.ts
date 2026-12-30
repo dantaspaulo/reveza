@@ -663,10 +663,12 @@ export class NuvemFalsa implements Nuvem {
     const b = this.banco;
     const c = b.conta(email.toLowerCase(), organizacaoId, provedor);
     if (!c.organizacaoId && organizacaoId) c.organizacaoId = organizacaoId;
-    const dono = b.donoDaPosse(c.id);
-    if (dono && dono !== this.pc) return { ok: false, conta_id: null, versao: null, erro: "conta com outro computador agora" };
+    // como a 0068: a conta atribuída a outro computador pelo login comum, ou com a posse dele, não muda daqui
+    const dono = b.donoDaPosse(c.id) ?? [...b.atribuicao].find(([pc, a]) => pc !== this.pc && a.conta === c.id && !b.temProprio(c.id, pc))?.[0];
+    if (dono && dono !== this.pc) return { ok: false, conta_id: null, versao: null, erro: "conta com outro computador agora; tente de novo em instantes" };
     const versao = (c.cofre?.versao ?? 0) + 1;
     c.cofre = { cifrado, nonce, versao, expira_em: expiraEm };
+    c.precisaLogin = false;
     return { ok: true, conta_id: c.id, versao, erro: null };
   }
 

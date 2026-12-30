@@ -19,7 +19,7 @@ import { agyInstalado } from "./agycli.js";
 import { novoTrocadorAgy, pecasAgy } from "./montagem-agy.js";
 import { CICLO_S, COMANDO_VALIDO_S, FATOR_LEITURA_SOMBRA, FILA_VALIDA_OPENBOT_S, FILA_VALIDA_S, OPENBOT_APOS_TROCA_S, OPENBOT_INTERVALO_S, LEITURA_VALIDA_S, LER_ATIVA_PERTO_S, LER_ATIVA_S, LER_ESTACIONADA_AVISO_S, LER_ESTACIONADA_S, MEDIDA_FRESCA_S, POSSE_S, VERSAO, VENCIDO_EM_S, type Caminhos, type Sistema } from "./config.js";
 import { expiraEm, hashToken, temRenovacao } from "./credenciais/blob.js";
-import { PRINCIPAL } from "./credenciais/tipos.js";
+import { lerPasta, PRINCIPAL } from "./credenciais/tipos.js";
 import { CredenciaisSombra } from "./credenciais/sombra.js";
 import { CredenciaisGuardadas, GuardaDoLogin } from "./guardado.js";
 import type { Credenciais } from "./credenciais/tipos.js";
@@ -322,6 +322,8 @@ export class Agente {
   private chaveDaInstalacao: boolean | null = null;
   private chaveLidaEm = 0;
   private registroTentado = new Map<string, number>();
+  /** O último erro de cada login à espera do registro, já no log. */
+  private esperaAvisada = new Map<string, string>();
   /** Contas que já foram conferidas com a nuvem pela identidade (e-mail + organização, 0035). */
   private reconciliadas = new Set<string>();
   private reconciliacaoTentada = new Map<string, number>();
@@ -1643,6 +1645,7 @@ export class Agente {
       if (!this.d.sombra) {
         await this.limparPossesAntigas();
         await this.registrarPendentes();
+        await this.registrarEsperando();
         await this.reconciliarContas();
         await this.informarLogins();
         await this.garantirPosseDaAtiva();
@@ -2049,6 +2052,22 @@ export class Agente {
   }
 
   /**
+   * O login feito aqui que a nuvem ainda não guardou (a conta está com outro computador, ou a rede caiu): tenta de 5 em 5 min. Antes, o
+   * registro era recusado calado, e o login novo se perdia quando a conta voltava para cá com o de antes (0.34.4).
+   */
+  private async registrarEsperando(): Promise<void> {
+    if (!this.chave) return;
+    const t = this.d.relogio.agora();
+    // provedor: os dois (só a conta do Claude espera; registrarLogin usa a posse do provedor da conta)
+    for (const c of Object.values(this.estado.contas)) {
+      if (!c.loginEspera || t - Math.max(c.loginEspera, this.registroTentado.get(c.id) ?? 0) < 300) continue;
+      this.registroTentado.set(c.id, t);
+      // recusado, ou vencido e sem renovar: a próxima prova é no prazo de toda renovação que falha, e não em 5 min
+      if ((await this.registrarLogin(c.id, true)) === "sem prova") this.registroTentado.set(c.id, t + RECUO_RENOVAR_S - 300);
+    }
+  }
+
+  /**
    * A conta na nuvem é (e-mail, organização) desde a 0035. Antes disso, duas contas locais com o mesmo e-mail podiam
    * acabar apontando para a mesma conta da nuvem: aqui só essas duplicatas são conferidas, uma vez; o que falhar
    * tenta de novo em 5 min. Só a identidade muda; o cofre de cada uma é regravado com a cópia local.
@@ -2118,6 +2137,8 @@ export class Agente {
     const nuvem = this.d.nuvem;
     if (!nuvem || !c.contaId || this.d.sombra) return false;
     const precisa = c.precisaLogin === true;
+    // o recusado à espera de subir não é o login que a conta usa: por ele, a nuvem tiraria do rodízio uma conta que funciona (0.34.4)
+    if (precisa && c.loginEspera) return false;
     // o login próprio (0.28.0) caído ou de volta é só deste computador: nunca marca o login comum da conta
     const r = c.proprio
       ? await (nuvem.marcarLoginProprio?.(c.contaId, precisa) ?? Promise.resolve({ ok: false })).catch(() => ({ ok: false }))
@@ -3648,22 +3669,74 @@ export class Agente {
     if (!id) return;
     this.salvar();
     await this.loginGuardado?.entrou(id).catch((e) => this.d.log.erro(`login guardado: ${(e as Error).message}`));
-    await this.registrarLogin(id, !!login.esperou);
+    if ((await this.registrarLogin(id, !!login.esperou)) === "espera" && this.d.nuvem) {
+      // o mesmo login, contado de novo: quem entrou pelo painel fica sabendo que ele não se perdeu
+      const texto = `O login novo de ${login.email} está guardado neste computador e passa a valer sozinho quando a conta for solta pelo outro.`;
+      this.d.log.info(texto);
+      void this.d.nuvem
+        .evento("conexao", texto, { login_id: login.id, estado: login.estado, email: login.email, espera: true })
+        .catch(() => undefined);
+    }
     await this.lerUsoConta(id, true);
     this.salvar();
   }
 
   /**
-   * O login que esperou pode ser mais velho que o do cofre (0.33.3; os do agy, 0.33.5), e o registro grava sem comparar: antes,
-   * a posse curta deixa na pasta e no cofre o que vence depois. Sem a posse, não há registro: a conta está com outro computador,
-   * ou foi removida e voltaria com outro número.
+   * O login guardado da conta abre a conta agora? O que passou horas à espera pode ter sido cancelado, e entraria no cofre por cima de
+   * um vivo. Chamar com a posse: o acesso vencido se renova. Sem resposta, não se sabe, e ele segue esperando.
    */
-  private async registrarLogin(id: string, esperou: boolean): Promise<void> {
+  private async loginVale(id: string): Promise<boolean> {
+    await this.trocador.lerUso(id, true);
+    const c = this.estado.contas[id];
+    return !!c && !c.precisaLogin && expiraEm(await lerPasta(this.cred, this.trocador.entradaDe(id))) > this.d.relogio.agora();
+  }
+
+  /**
+   * O login que esperou pode ser mais velho que o do cofre (0.33.3; os do agy, 0.33.5), e o registro grava sem comparar: antes,
+   * a posse curta deixa na pasta e no cofre o mais novo. Sem a posse, não há registro: a conta está com outro computador,
+   * ou foi removida e voltaria com outro número. O que não se guardou na nuvem fica marcado, e a busca tenta de novo (0.34.4). Só se
+   * registra o que esperou, e não o do cofre que entrou no lugar dele: a nuvem tiraria da conta a marca de "precisa entrar de novo".
+   */
+  private async registrarLogin(id: string, esperou: boolean): Promise<"guardado" | "espera" | "sem prova" | "falhou"> {
     const c = this.estado.contas[id];
     const posse = c && provedorDe(c) === "agy" ? this.posseAgy : this.posse;
     const comparar = esperou && c?.contaId && !c.proprio && posse;
-    const pode = !comparar || (await posse.com(id, "login", async () => true).catch((e) => void this.d.log.erro(`login que esperou: ${(e as Error).message}`)));
-    if (pode) await this.registrarNaNuvem(id);
+    const marca = !!comparar && provedorDe(c) === "claude";
+    if (marca) c.loginEspera ??= this.d.relogio.agora(); // `sincronizar` tira a marca se o do cofre ganhar
+    // a posse pega agora acabou de comparar com o cofre; a que já estava na mão, ou a conta em uso, não
+    const comparou = marca && !posse.temPosse(id) && id !== this.estado.ativa && !this.trocador.trilhaDe(id);
+    let semProva = false;
+    let semVolta = false; // recusado antes, e o cofre não tem outro para pôr no lugar
+    const provar = async () => {
+      const x = this.estado.contas[id];
+      if (!marca) return true;
+      if (!x?.loginEspera) return false;
+      semVolta = x.precisaLogin && comparou;
+      semProva = x.precisaLogin || !(await this.loginVale(id));
+      return !semProva;
+    };
+    // null: a posse não veio, porque a conta está com outro computador
+    const pode =
+      !comparar ||
+      (await posse.com(id, "login", provar).catch((e: unknown) => {
+        const erro = (e as Error).message;
+        if (this.esperaAvisada.get(id) !== erro) this.d.log.erro(`login que esperou: ${erro}`);
+        this.esperaAvisada.set(id, erro);
+        return false;
+      }));
+    const guardou = !!pode && (await this.registrarNaNuvem(id));
+    if (guardou) this.esperaAvisada.delete(id);
+    // lida de novo: a conta pode ter saído daqui, ou passado ao login próprio, durante a espera
+    const agora = this.estado.contas[id];
+    if (!agora) return "falhou";
+    const perdeu = marca && !agora.loginEspera;
+    const acabou = perdeu || semVolta || (!marca && agora.precisaLogin);
+    const espera = !guardou && !acabou && !this.d.sombra && !!this.d.nuvem && !!this.chave && !agora.proprio && provedorDe(agora) === "claude";
+    if (espera) agora.loginEspera ??= this.d.relogio.agora();
+    else if (agora.loginEspera) agora.loginEspera = null;
+    if (guardou) return "guardado";
+    if (semProva) return "sem prova";
+    return espera && !agora.precisaLogin && (pode === null || (pode && !!posse?.comOutro(id))) ? "espera" : "falhou";
   }
 
   /**

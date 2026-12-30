@@ -11,7 +11,7 @@ import { t } from "./i18n.js";
 import { enderecoDoLogin } from "./navegador.js";
 import { expiraEmDe, hashToken, oauth, type Blob } from "./credenciais/blob.js";
 import { lerPasta, type Credenciais } from "./credenciais/tipos.js";
-import { FOLGA_FIM_MS, fimDoLogin } from "./prazo-do-login.js";
+import { maisNovo } from "./prazo-do-login.js";
 import { loginRespondeu } from "./recusa.js";
 import { LOGIN_A_CONFERIR, LOGIN_MORTO, PEDIR_LOGIN_APOS_S, RECUO_RENOVAR_S, type Trocador } from "./troca.js";
 import { apagarSemErro, gravarJson, lerJson } from "./util/arquivos.js";
@@ -685,10 +685,7 @@ export class Logins {
       const c = existente ? this.trocador.estado.contas[existente]! : null;
       if (!c || !this.aConferir.has(login.pasta) || c.precisaLogin || (login.proprio && !c.proprio)) return null;
       const atual = await lerPasta(this.cred, this.trocador.entradaDe(c.id));
-      // o login inteiro acaba dias depois de a pessoa entrar, renovado ou não: o que acaba depois é o que foi feito depois (0.34.0)
-      const [fim, fimAtual] = [fimDoLogin(blob), fimDoLogin(atual)];
-      if (oauth(atual).refreshToken && fim && fimAtual && Math.abs(fim - fimAtual) > FOLGA_FIM_MS) return fim < fimAtual ? "antigo" : null;
-      return oauth(atual).refreshToken && expiraEmDe(atual, "claude") >= expiraEmDe(blob, "claude") ? "antigo" : null;
+      return oauth(atual).refreshToken && maisNovo(atual, blob, "claude") >= 0 ? "antigo" : null;
     } catch {
       return "mudo";
     }
@@ -747,6 +744,11 @@ export class Logins {
       if (c) {
         const antiga = c.pasta;
         const versaoProprio = c.proprio ? c.versaoProprio ?? null : null;
+        if (c.loginEspera && antiga !== login.pasta) {
+          // o login comum que esperava para subir só existe aqui: fica numa cópia à parte antes de a pasta sair (0.34.4)
+          const comum = await lerPasta(this.cred, antiga);
+          if (oauth(comum).refreshToken && !this.trocador.guardarCopiaDaPrincipal(comum!)) return { impede: "mudo" };
+        }
         Object.assign(c, { pasta: login.pasta, precisaLogin: false, erro: null, contaId: pedido.contaId, proprio: true, versaoProprio });
         if (antiga !== login.pasta) await this.cred.apagar(antiga);
         id = c.id;

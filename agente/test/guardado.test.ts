@@ -713,6 +713,19 @@ describe("login guardado: /login, troca e login próprio (A6)", () => {
     assert.equal(g()!.marca, "de_pe");
   });
 
+  test("a pessoa entra de novo, e o de antes acabou de renovar: vale o login feito por último, e não o acesso mais longo (0.34.4)", async () => {
+    await preparar();
+    await guardarTudo();
+    const fim = (b: Blob, dias: number) => ({ ...b, claudeAiOauth: { ...b.claudeAiOauth, refreshTokenExpiresAt: (m.relogio.agora() + dias * 86_400) * 1000 } }) as Blob;
+    m.cred.d.set(contaA().pasta, fim(naPasta()!, 4));
+    vivos.set("A", "r-A9");
+    m.cred.d.set("principal", fim(blob("A9", true, 5 * 3600, m.relogio.agora()), 29));
+    serie = 9;
+    await busca(5);
+    assert.equal(renovacaoDe(principal()), null);
+    assert.equal(renovacaoDe(naPasta()), "r-A9");
+  });
+
   test("o Entrar de novo do painel (0.34.0): o login novo vira o guardado, as sessões ganham só o acesso, e a troca seguinte não o perde", async () => {
     await preparar();
     await guardarTudo();

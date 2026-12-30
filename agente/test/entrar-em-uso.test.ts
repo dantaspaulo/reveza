@@ -234,12 +234,23 @@ describe("a conta em uso na principal", () => {
   test("o que esperou foi feito antes do que está em uso: não entra por cima", async () => {
     await preparar();
     const voltar = calar(PRINCIPAL);
-    const l = await entrar(login("A2", 9, D2 - 2 * DIA));
+    const l = await entrar(login("A2", 9, D2 - 6 * DIA));
     voltar();
     m.cred.d.set(PRINCIPAL, login("A6", 5, D2)); // a pessoa entrou de novo à mão, no terminal, depois
     await minutos(1);
     assert.equal(em(PRINCIPAL), "r-A6");
     assert.equal(fs.existsSync(l.pasta), false);
+  });
+
+  test("os dois acabam a poucos dias um do outro: a data não diz qual é o mais novo, e fica o que renovou por último", async () => {
+    // cada login nasce valendo de 27 a 30 dias: o de hoje pode acabar antes do de ontem, e o que morreu não renova (0.34.4)
+    await preparar();
+    const voltar = calar(PRINCIPAL);
+    await entrar(login("A2", 9, D2 - 2 * DIA));
+    voltar();
+    m.cred.d.set(PRINCIPAL, login("A6", 5, D2));
+    await minutos(1);
+    assert.equal(em(PRINCIPAL), "r-A2");
   });
 
   test("o assistente está sem login: nada é gravado por cima do que a conferência de sempre cuida, e o novo não se perde", async () => {

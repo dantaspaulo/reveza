@@ -30,6 +30,7 @@ import { lerPasta, PRINCIPAL, type Credenciais } from "./credenciais/tipos.js";
 import { provedorDe, type ContaLocal, type EstadoLocal } from "./estado.js";
 import type { Nuvem } from "./nuvem/tipos.js";
 import type { PosseCofre } from "./posse.js";
+import { maisNovo } from "./prazo-do-login.js";
 import type { ResultadoRenovar, Trocador } from "./troca.js";
 import type { Log } from "./util/log.js";
 import { Trava } from "./util/trava.js";
@@ -602,7 +603,7 @@ export class GuardaDoLogin {
         let login = pasta;
         if (!g.girados.includes(h) || !temRenovacao(pasta)) {
           if (!(await t.principalEhDe(c.id, principal))) return false; // alguém entrou em outra conta: a conferência resolve
-          if (h === hashR(pasta) || !temRenovacao(pasta) || expiraEm(principal) >= expiraEm(pasta) || g.girados.includes(hashR(pasta)!)) {
+          if (h === hashR(pasta) || !temRenovacao(pasta) || maisNovo(principal, pasta, "claude") >= 0 || g.girados.includes(hashR(pasta)!)) {
             await this.d.bruta.gravar(c.pasta, comLogin(pasta, soLogin(principal)));
             login = principal;
             Object.assign(g, { privada: false, subida: null });

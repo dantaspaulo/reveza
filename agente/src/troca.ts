@@ -31,6 +31,7 @@ import {
   VENCIDO_EM_S,
   type Caminhos,
 } from "./config.js";
+import { maisNovo } from "./prazo-do-login.js";
 import { loginRespondeu, tipoDaRecusa } from "./recusa.js";
 import type { Resultado } from "./util/executor.js";
 import {
@@ -1070,7 +1071,7 @@ export class Trocador {
     }
     const copia = this.pastaMuda?.copia ?? null;
     this.pastaMuda = null;
-    if (this.hashP(visto) !== this.hashP(guardada) && this.expiraP(visto) >= this.expiraP(guardada)) {
+    if (this.hashP(visto) !== this.hashP(guardada) && maisNovo(visto, guardada, this.provedor) >= 0) {
       await this.cred.gravar(pasta, this.paraPasta(guardada, visto));
     }
     if (copia) await this.tirarCopia(copia, pasta);
@@ -1086,8 +1087,8 @@ export class Trocador {
       const b = this.cred.lerEstrito ? await this.cred.lerEstrito(pasta) : await this.cred.ler(pasta);
       const renovacao = this.oauthP(copia.login).refreshToken; // sem ele (a guarda do login), a cópia não tem nada que a pasta não tenha
       const mesmo = !!this.hashP(b) && this.hashP(b) === this.hashP(copia.login) && (!renovacao || this.oauthP(b).refreshToken === renovacao);
-      const maisNovo = this.temRenovP(b) && this.expiraP(b) > this.expiraP(copia.login) + FOLGA_COPIA_S;
-      if (!mesmo && !maisNovo) return;
+      const depois = this.temRenovP(b) && maisNovo(b, copia.login, this.provedor) > FOLGA_COPIA_S;
+      if (!mesmo && !depois) return;
       fs.rmSync(copia.arquivo);
       this.log.info(`a pasta da conta já tem o login: tirei a cópia dele em ${copia.arquivo}`);
     } catch (e) {
@@ -1937,7 +1938,7 @@ export class Trocador {
       }
       const daLista = c.precisaLogin ? null : naPasta;
       // a achada tem um login emitido depois (a conta que chegou do cofre e não se leu, um login que ninguém acompanhou)
-      const maisNova = !c.proprio && this.temRenovP(blob) && this.expiraP(blob) > this.expiraP(daLista) + FOLGA_COPIA_S;
+      const maisNova = !c.proprio && this.temRenovP(blob) && maisNovo(blob, daLista, this.provedor) > FOLGA_COPIA_S;
       if (
         existente !== this.ativaAtual &&
         !this.trilhaDe(existente) &&
@@ -1950,7 +1951,7 @@ export class Trocador {
           continue;
         }
         // o que sai vence depois do que entra: a conta pedia login, mas nada aqui prova que ele não vale (0.33.3)
-        const saiMaisNovo = this.temRenovP(naPasta) && this.expiraP(naPasta) > this.expiraP(blob) + FOLGA_COPIA_S;
+        const saiMaisNovo = this.temRenovP(naPasta) && maisNovo(naPasta, blob, this.provedor) > FOLGA_COPIA_S;
         if (saiMaisNovo && !this.guardarCopiaDaPrincipal(naPasta!)) continue;
         await this.cred.apagar(c.pasta);
         Object.assign(c, { pasta, precisaLogin: false, erro: null });

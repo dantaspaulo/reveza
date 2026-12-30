@@ -4,7 +4,7 @@
 // velha de uma conta que entrou de novo noutro computador tem outra versão, e a nuvem não a aceita. Por isso ela vai de novo a cada
 // versão, mesmo igual: sem isso a nuvem não sabe se o login que mudou ainda é aquele.
 
-import { oauth, type Blob } from "./credenciais/blob.js";
+import { expiraEmDe, oauth, type Blob, type Provedor } from "./credenciais/blob.js";
 import type { ContaLocal } from "./estado.js";
 import { ErroNuvem, type Nuvem } from "./nuvem/tipos.js";
 import type { Log } from "./util/log.js";
@@ -17,13 +17,30 @@ export const PRAZO_RECUO_S = 300;
 
 /** A nuvem aceita até tantas contas por pedido. */
 export const PRAZO_LOTE = 200;
-/** Duas datas a menos disto uma da outra são do mesmo login. */
-export const FOLGA_FIM_MS = 3_600_000;
+/**
+ * Cada login nasce valendo de 27 a 30 dias (medido em 26/12/2026): o que acaba mais que isto depois do outro foi feito depois dele. Mais
+ * perto, a data não diz qual é o mais novo, e os dois valem quase o mesmo tempo.
+ */
+export const FOLGA_FEITO_MS = 5 * 86_400_000;
 
 /** A data do fim do login, em milissegundos. O que não é uma data dos nossos tempos (vazio, zero, texto, segundos) é "não se sabe". */
 export function fimDoLogin(blob: Blob | null | undefined): number | null {
   const v = oauth(blob).refreshTokenExpiresAt;
   return typeof v === "number" && Number.isFinite(v) && v > 1e12 && v < 1e13 ? v : null;
+}
+
+/** O login que acaba em `a` foi feito depois do que acaba em `b`? Maior que zero, sim; menor, antes; 0, não se sabe (em segundos). */
+export function feitoDepois(a: number | null | undefined, b: number | null | undefined): number {
+  return a && b && Math.abs(a - b) > FOLGA_FEITO_MS ? (a - b) / 1000 : 0;
+}
+
+/**
+ * Qual dos dois logins vale: maior que zero, o `a`; menor, o `b` (a diferença, em segundos). O feito por último, quando as datas dizem
+ * qual é. Só o acesso não diz: cada renovação dá horas a um login velho, e ele passava por mais novo que o que a pessoa acabou de fazer
+ * noutro computador (0.34.4). No mesmo login, ou sem saber, o acesso que vence depois é o que ainda renova.
+ */
+export function maisNovo(a: Blob | null | undefined, b: Blob | null | undefined, provedor: Provedor): number {
+  return feitoDepois(fimDoLogin(a), fimDoLogin(b)) || expiraEmDe(a, provedor) - expiraEmDe(b, provedor);
 }
 
 export interface DepsPrazo {

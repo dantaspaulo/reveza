@@ -32,7 +32,7 @@ import {
 import { lerPasta, type Credenciais } from "./credenciais/tipos.js";
 import { provedorDe, type ContaLocal, type EstadoLocal } from "./estado.js";
 import type { CofreNuvem, MotivoPosse, Nuvem } from "./nuvem/tipos.js";
-import { fimDoLogin } from "./prazo-do-login.js";
+import { feitoDepois, fimDoLogin, maisNovo } from "./prazo-do-login.js";
 import type { Trocador } from "./troca.js";
 import type { Log } from "./util/log.js";
 import { noPrazo } from "./util/prazo.js";
@@ -42,6 +42,9 @@ import { POSSE_CURTA_S, POSSE_S } from "./config.js";
 
 /** Diferença no vencimento que separa dois logins: menor que isto é o mesmo, com o horário arredondado. */
 const FOLGA_VENCE_S = 60;
+
+/** A recusa do registro de um login de conta que outro computador usa, como a nuvem a escreve. */
+const COM_OUTRO = "conta com outro computador agora; tente de novo em instantes";
 
 /** A conta em uso que a nuvem já trocou por outra: de quanto em quanto pedir a posse de novo (ela vale 2 minutos). */
 export const SEGURAR_S = 45;
@@ -155,6 +158,8 @@ export class PosseCofre {
   versaoServidor = new Map<string, number>();
   /** Quando vence o login que está no cofre, como a última posse ou devolução mostrou (epoch em segundos). */
   private venceNoCofre = new Map<string, number>();
+  /** Até quando vale o login que está no cofre (a data dele, em ms): é ela que diz qual de dois logins foi feito por último (0.34.4). */
+  private fimNoCofre = new Map<string, number>();
   /**
    * Contas cujo login daqui é mais novo que o do cofre: renovado pelas sessões ou pelo agente, ou achado assim. O de
    * antes já não renova, então quem pegasse a conta pelo cofre receberia um login morto. Sai quando a cópia sobe, ou
@@ -168,6 +173,10 @@ export class PosseCofre {
   private saidaPresaAvisada = new Set<string>();
   /** Contas cuja cópia daqui saiu de uso sem login renovável (avisadas no log uma vez; sai quando uma devolução dá certo). */
   private semLoginAvisada = new Set<string>();
+  /** O login à espera que perdeu e já tem cópia à parte (o hash): a gravação que falha e se repete não faz outra. */
+  private copiadaAParte = new Map<string, string>();
+  /** O motivo da última recusa do registro de cada conta: ele vai ao log uma vez, e não a cada tentativa (sai quando é aceito). */
+  private registroRecusado = new Map<string, string>();
   /** Contas cuja saída deu erro (avisadas no log uma vez; sai quando a conta sai da lista). */
   private erroSaidaAvisado = new Set<string>();
   /** Contas cuja saída não anda (avisadas no log uma vez por saída: a nova apaga a marca). */
@@ -217,6 +226,7 @@ export class PosseCofre {
     this.semLoginAvisada.delete(id);
     this.versaoServidor.delete(id);
     this.venceNoCofre.delete(id);
+    this.fimNoCofre.delete(id);
     this.renovadas.delete(id);
     this.semConfirmar.delete(id);
     this.naoSubiu.delete(id);
@@ -399,9 +409,9 @@ export class PosseCofre {
    * A cópia do cofre entra no lugar da local quando é mais nova. Nunca para a conta em uso (a principal é a fonte),
    * a não ser com `principalSemConta`: o assistente saiu da conta, e a principal deixou de ser a fonte de nada.
    *
-   * "Mais nova" é a que vence depois, não a de versão maior (0.16.4). O token de renovação gira: o login emitido por
-   * último (login feito agora ou renovação) é o único que ainda renova, e o de versão maior pode ser só uma cópia
-   * velha que outro computador devolveu ao sair dela. Caso de 16/11/2026: uma conta entrou de novo num computador, o
+   * "Mais nova" é a do login feito por último e, no mesmo login, a que vence depois (`maisNovo`), não a de versão maior (0.16.4). O
+   * token de renovação gira: o login emitido por último (login feito agora ou renovação) é o único que ainda renova, e o de versão maior
+   * pode ser só uma cópia velha que outro computador devolveu ao sair dela. Caso de 16/11/2026: uma conta entrou de novo num computador, o
    * login novo não chegou ao cofre, e o outro computador seguia devolvendo a cópia morta com versão maior; a próxima
    * sincronização trocaria o login vivo pelo morto. Devolve true quando a cópia local é a mais nova e precisa subir.
    *
@@ -427,7 +437,8 @@ export class PosseCofre {
     // na trilha de uma empresa (0.18.0) o login vivo é o da trilha, como o da principal
     if (this.trocador.trilhaDe(id)) return false;
     const local = await lerPasta(this.cred, c.pasta);
-    if (c.versaoCofre !== null && cofre.versao <= c.versaoCofre && local) {
+    const recusado = this.esperouERecusado(c);
+    if (c.versaoCofre !== null && cofre.versao <= c.versaoCofre && local && !recusado) {
       // a mesma versão com login mais novo aqui: uma renovação daqui que não chegou à nuvem
       if (!this.venceDepoisDoCofre(id, local)) return false;
       this.renovadas.add(id);
@@ -445,8 +456,9 @@ export class PosseCofre {
       return false;
     }
     const login = aberto.login;
-    if (aberto.registro && local && expiraEmDe(local, prov) >= expiraEmDe(login, prov)) return false;
-    if (local && oauthDe(local, prov).refreshToken && expiraEmDe(local, prov) > expiraEmDe(login, prov)) {
+    const diferenca = this.contraOCofre(c, local, login);
+    if (aberto.registro && local && diferenca >= 0) return false;
+    if (local && oauthDe(local, prov).refreshToken && diferenca > 0) {
       // A cópia local foi emitida depois da do cofre (login feito aqui, renovação daqui, ou importada): fica a local,
       // e ela sobe na devolução seguinte.
       this.renovadas.add(id);
@@ -455,11 +467,38 @@ export class PosseCofre {
     // o do cofre é o que vale: mesmo que ele não se grave aqui, não há nada daqui a subir
     this.renovadas.delete(id);
     this.naoSubiu.delete(id);
+    const h = hashTokenDe(local, prov);
+    const outro = h !== hashTokenDe(login, prov);
+    const perdeu = !!c.loginEspera && (outro || recusado);
+    if (perdeu && outro && oauthDe(local, prov).refreshToken && this.copiadaAParte.get(id) !== h) {
+      // o que esperava para subir perdeu: foi recusado, ou a pessoa entrou de novo no outro computador, depois. Ele fica numa cópia à parte
+      if (!this.trocador.guardarCopiaDaPrincipal(local!)) throw new Error("a cópia do login daqui não se gravou");
+      this.copiadaAParte.set(id, h!);
+    }
     await this.cred.gravar(c.pasta, comLoginDe(local, login, prov));
+    // só agora: com a gravação recusada, a marca é o que segura o recusado aqui (`devolver`)
+    if (perdeu) c.loginEspera = null;
     c.versaoCofre = cofre.versao;
     c.precisaLogin = false;
     c.tokenExpiraEm = expiraEmDe(login, prov) || null;
     return false;
+  }
+
+  /** O login feito aqui foi recusado à espera de subir: o do cofre é o que a conta usava até aqui, e volta para o lugar dele. */
+  private esperouERecusado(c: ContaLocal): boolean {
+    return !!c.loginEspera && c.precisaLogin;
+  }
+
+  /**
+   * A cópia daqui contra a do cofre (`maisNovo`). A daqui recusada (`precisaLogin`) não ganha pela data, porque um login morto entraria
+   * no lugar de um que ainda renova: a favor dela só vale o acesso. Contra ela a data vale: o do cofre foi feito depois. A que foi recusada
+   * à espera perde sempre.
+   */
+  private contraOCofre(c: ContaLocal, local: Blob | null, cofre: Blob): number {
+    const prov = this.prov(c);
+    if (this.esperouERecusado(c)) return -1;
+    const diferenca = maisNovo(local, cofre, prov);
+    return c.precisaLogin && diferenca > 0 ? expiraEmDe(local, prov) - expiraEmDe(cofre, prov) : diferenca;
   }
 
   async pegar(id: string, motivo: MotivoPosse, segundos = POSSE_S): Promise<{ ok: boolean; erro: string | null; cofre: CofreNuvem | null }> {
@@ -476,12 +515,21 @@ export class PosseCofre {
     return r;
   }
 
-  /** O que a nuvem disse da cópia dela: a versão e quando o login vence. */
+  /** O que a nuvem disse da cópia dela: a versão, quando o acesso vence e, com o login aberto aqui, até quando ele vale. */
   anotarCofre(id: string, cofre: CofreNuvem): void {
     this.versaoServidor.set(id, cofre.versao);
     const vence = cofre.expira_em ? Date.parse(cofre.expira_em) / 1000 : NaN;
     if (Number.isFinite(vence)) this.venceNoCofre.set(id, vence);
     else this.venceNoCofre.delete(id);
+    const c = this.conta(id);
+    const k = this.chave();
+    this.anotarFim(id, k && c?.contaId ? abrirCofre(k, c.contaId, c.email, cofre) : null);
+  }
+
+  private anotarFim(id: string, noCofre: Blob | null): void {
+    const fim = fimDoLogin(noCofre);
+    if (fim) this.fimNoCofre.set(id, fim);
+    else this.fimNoCofre.delete(id);
   }
 
   /** Este login foi emitido depois do que está no cofre? Sem saber quando o do cofre vence, não. */
@@ -490,7 +538,10 @@ export class PosseCofre {
     const c = this.conta(id);
     if (!c || vence === undefined) return false;
     const prov = this.prov(c);
-    return !!oauthDe(blob, prov).refreshToken && expiraEmDe(blob, prov) > vence + FOLGA_VENCE_S;
+    if (!oauthDe(blob, prov).refreshToken) return false;
+    const depois = feitoDepois(fimDoLogin(blob), this.fimNoCofre.get(id));
+    if (depois < 0 || (depois && !c.precisaLogin)) return depois > 0;
+    return expiraEmDe(blob, prov) > vence + FOLGA_VENCE_S;
   }
 
   /**
@@ -534,10 +585,12 @@ export class PosseCofre {
   }
 
   /**
-   * O cofre guarda um login emitido depois deste? Acontece quando a posse venceu e outro computador renovou a conta: o
-   * daqui já não renova, e mandá-lo por cima deixaria a conta sem login vivo em lugar nenhum.
+   * O cofre guarda um login emitido depois deste? Acontece quando a posse venceu e outro computador renovou a conta, ou entrou de
+   * novo nela: o daqui já não renova, ou acaba antes, e mandá-lo por cima deixaria a conta com ele.
    */
   private cofreMaisNovo(id: string, blob: Blob | null): boolean {
+    const depois = feitoDepois(this.fimNoCofre.get(id), fimDoLogin(blob));
+    if (depois > 0 || (depois && !this.conta(id)?.precisaLogin)) return depois > 0;
     const vence = expiraEmDe(blob, this.trocador.provedor);
     return !!vence && (this.venceNoCofre.get(id) ?? 0) > vence + FOLGA_VENCE_S;
   }
@@ -592,6 +645,8 @@ export class PosseCofre {
     if (blob === undefined) throw new Error("o login não se leu agora");
     if (!oauthDe(blob, prov).refreshToken) return false;
     if (this.cofreMaisNovo(id, blob)) return "cofre";
+    // o login que espera só sobe provado vivo: recusado, ou vencido e sem renovar, ele tomaria o lugar do que a conta usa
+    if (c.loginEspera && (this.esperouERecusado(c) || expiraEmDe(blob, prov) <= this.relogio.agora())) return "cofre";
     const anterior = this.versaoServidor.get(id) ?? c.versaoCofre ?? 0;
     const nova = anterior + 1;
     const { cifrado, nonce } = cifrarLoginDe(k, aadConta(c.contaId, nova), blob!, prov);
@@ -621,6 +676,7 @@ export class PosseCofre {
     c.versaoCofre = r.versao ?? nova;
     this.versaoServidor.set(id, c.versaoCofre);
     if (exp) this.venceNoCofre.set(id, exp);
+    this.anotarFim(id, blob);
     this.salvar();
     return true;
   }
@@ -876,8 +932,8 @@ export class PosseCofre {
         const depois = await hash();
         const mudou = antes !== depois || depois === undefined;
         let pode = true;
-        // a cópia daqui é mais nova que a do cofre: sobe já, mesmo sem mudar agora
-        if (!curta.largada && (opcoes.devolverSempre || subir || mudou)) pode = await this.devolver(id).catch(() => false);
+        // a cópia daqui é mais nova que a do cofre: sobe já, mesmo sem mudar agora. Se é o de lá que vale, não há o que tentar de novo: solta
+        if (!curta.largada && (opcoes.devolverSempre || subir || mudou)) pode = (await this.devolver(id).catch(() => false)) || !this.naoSubiu.has(id);
         if (curta.largada) {
           // a saída já cuidou da conta, e a posse de agora pode ser de outra leitura; o login que mudou ainda precisa subir
           if (mudou) this.marcarParaSair(id, this.relogio.agora(), { novaSaida: false });
@@ -921,7 +977,7 @@ export class PosseCofre {
         throw new CopiaNaoConferida(`o login que veio do cofre não se leu depois de renovar (${e.message})`);
       });
       this.montadas.delete(contaId);
-      if (novo && oauthDe(novo, prov).refreshToken && expiraEmDe(novo, prov) > expiraEmDe(login, prov)) vivo = novo;
+      if (novo && oauthDe(novo, prov).refreshToken && maisNovo(novo, login, prov) > 0) vivo = novo;
       return novo;
     };
     if (deAntes) await lerNova();
@@ -954,9 +1010,9 @@ export class PosseCofre {
     // (a pasta é a mesma quando o agente adotou a nova enquanto esta montagem esperava)
     if (existente && c.pasta !== pasta) {
       try {
-        // a conta já estava aqui, ainda fora da nuvem: fica o login que vence depois, como em `sincronizar`
+        // a conta já estava aqui, ainda fora da nuvem: fica o login mais novo, como em `sincronizar`
         const local = await lerPasta(this.cred, c.pasta);
-        daqui = !!oauthDe(local, prov).refreshToken && expiraEmDe(local, prov) > expiraEmDe(vivo, prov);
+        daqui = !!oauthDe(local, prov).refreshToken && maisNovo(local, vivo, prov) > 0;
         if (!daqui) await this.cred.gravar(c.pasta, comLoginDe(local, vivo, prov));
       } catch (e) {
         if (renovado) await this.guardarRenovado(contaId, cofre, vivo);
@@ -984,6 +1040,11 @@ export class PosseCofre {
     return final;
   }
 
+  /** O último registro desta conta foi recusado porque ela está com outro computador? */
+  comOutro(id: string): boolean {
+    return this.registroRecusado.get(id) === COM_OUTRO;
+  }
+
   /**
    * Conta conectada aqui entra na nuvem (registro com `<email>|registro`) e é regravada com `conta_id|versao`.
    * Desde a v3 a conta do agy também entra: o registro da nuvem (0057) recebe o provedor e a identidade dela é
@@ -1005,11 +1066,13 @@ export class PosseCofre {
     const r = await this.nuvem.registrarConta(c.email, c.org, c.plano, nivelDoTier(c.tier), cifrado, nonce, exp ? epochParaIso(exp) : null, c.orgUuid, c.accountUuid, prov);
     if (!r.ok || !r.conta_id) {
       // conta em uso em outro computador é rotina na conferência de identidade: não é erro deste computador
-      if (r.erro !== "conta com outro computador agora; tente de novo em instantes") {
+      if (r.erro !== COM_OUTRO && this.registroRecusado.get(id) !== (r.erro ?? "")) {
         this.log.erro(`a nuvem não registrou ${c.email}: ${r.erro ?? "sem motivo"}`);
       }
+      this.registroRecusado.set(id, r.erro ?? "");
       return false;
     }
+    this.registroRecusado.delete(id);
     c.contaId = r.conta_id;
     c.versaoCofre = r.versao;
     if (r.versao !== null) this.versaoServidor.set(id, r.versao);
@@ -1104,6 +1167,8 @@ export class PosseCofre {
       this.tirarDaSaida(id);
       return;
     }
+    // o login feito aqui que espera para subir (0.34.4): quem pega a posse, prova e sobe é a busca (`registrarEsperando`)
+    if (!this.posses.has(id) && c.loginEspera) return this.tirarDaSaida(id);
     if (!this.posses.has(id)) {
       // Saiu de uso sem posse (a nuvem não a tinha atribuído aqui, ou a posse curta venceu): posse curta só para
       // devolver. Com outro computador usando a conta, tenta de novo daqui a pouco, sem desistir: a cópia daqui pode
@@ -1137,9 +1202,10 @@ export class PosseCofre {
         return;
       }
     }
-    if (await this.devolver(id).catch(() => false)) {
-      // ainda com a posse: a nuvem só aceita a marca de login de quem está com a conta
-      await this.aposDevolver(id).catch(() => undefined);
+    const subiu = await this.devolver(id).catch(() => false);
+    if (subiu || !this.naoSubiu.has(id)) {
+      // ainda com a posse: a nuvem só aceita a marca de login de quem está com a conta. Se é o do cofre que vale, nada subiu, e só solta
+      if (subiu) await this.aposDevolver(id).catch(() => undefined);
       this.semLoginAvisada.delete(id);
       await this.soltar(id); // sem resposta da nuvem, fica na lista e solta na próxima busca
       this.tirarDaSaida(id);
