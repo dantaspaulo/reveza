@@ -28,7 +28,21 @@ const { canal } = vi.hoisted(() => {
   c.subscribe = () => c
   return { canal: vi.fn(() => c) }
 })
-vi.mock("./cliente", () => ({ supabase: () => ({ channel: canal, removeChannel: async () => "ok" }) }))
+/** Uma consulta que anota o que se pediu e responde `linhas`. */
+const banco = vi.hoisted(() => ({ pedidos: [] as unknown[][], linhas: [] as unknown[] }))
+vi.mock("./cliente", () => {
+  const consulta = (tabela: string) => {
+    banco.pedidos = [["from", tabela]]
+    const q: Record<string, unknown> = { then: (r: (v: unknown) => unknown) => Promise.resolve({ data: banco.linhas, error: null }).then(r) }
+    for (const m of ["select", "in", "eq", "gte", "order", "limit"])
+      q[m] = (...a: unknown[]) => {
+        banco.pedidos.push([m, ...a])
+        return q
+      }
+    return q
+  }
+  return { supabase: () => ({ channel: canal, removeChannel: async () => "ok", from: consulta }) }
+})
 
 describe("FonteSupabase (partes puras)", () => {
   it("distingue cofre vazio de leitura indisponível e não aceita lista incompleta", () => {
@@ -44,6 +58,34 @@ describe("FonteSupabase (partes puras)", () => {
     expect(canal).not.toHaveBeenCalled()
     cancelar()
     expect(aoMudar).not.toHaveBeenCalled()
+  })
+
+  it("o fim do login lê só os eventos daquele computador, desde o pedido (0.34.3)", async () => {
+    banco.linhas = [{ id: "7", em: "2026-12-30T13:39:35Z", tipo: "conexao", texto: "x", dados: null }]
+    expect(await new FonteSupabase().eventosDoLogin("pc-1", "2026-12-30T13:37:33Z")).toEqual([
+      { id: 7, em: "2026-12-30T13:39:35Z", tipo: "conexao", texto: "x", dados: {} },
+    ])
+    expect(banco.pedidos).toEqual([
+      ["from", "eventos"],
+      ["select", "id,em,tipo,texto,dados"],
+      ["in", "tipo", ["conexao", "aviso"]],
+      ["eq", "dados->>computador", "pc-1"],
+      ["gte", "em", "2026-12-30T13:37:33Z"],
+      ["order", "em", { ascending: false }],
+      ["limit", 30],
+    ])
+  })
+
+  it("quem abre janela: vale o último Entrar de cada computador, sem trazer o endereço do login (0.34.3)", async () => {
+    banco.linhas = [
+      { computador_id: "vps", janela: { aberto: false } },
+      { computador_id: "air", janela: null },
+      { computador_id: "vps", janela: { aberto: true } },
+      { computador_id: "air", janela: { aberto: true, privado: true } },
+      { computador_id: "mini", janela: null },
+    ]
+    expect(await new FonteSupabase().janelasDoLogin()).toEqual({ vps: false, air: true })
+    expect(banco.pedidos.find((p) => p[0] === "select")).toEqual(["select", "computador_id,janela:resposta->janela"])
   })
 
   it("mensagens das funções do banco viram códigos traduzíveis", () => {

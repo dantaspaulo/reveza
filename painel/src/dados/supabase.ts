@@ -573,6 +573,22 @@ export function paraConta(l: Linha, janelas: Linha[], posse: Linha | undefined, 
   }
 }
 
+async function sel(q: PromiseLike<{ data: unknown; error: PostgrestError | null }>): Promise<Linha[]> {
+  const { data, error } = await q
+  if (error) erro(error)
+  return (data ?? []) as Linha[]
+}
+
+function paraEvento(e: Linha): Evento {
+  return {
+    id: Number(e.id),
+    em: String(e.em),
+    tipo: e.tipo as Evento["tipo"],
+    texto: String(e.texto),
+    dados: (e.dados as Evento["dados"]) ?? {},
+  }
+}
+
 function paraComando(c: Linha): Comando {
   return {
     id: Number(c.id),
@@ -631,11 +647,6 @@ export class FonteSupabase implements Fonte {
 
   async carregar(): Promise<Instantaneo> {
     const sb = supabase()
-    const sel = async (q: PromiseLike<{ data: unknown; error: PostgrestError | null }>) => {
-      const { data, error } = await q
-      if (error) erro(error)
-      return (data ?? []) as Linha[]
-    }
     const eu = await this.eu()
     const admin = eu.papel === "admin"
     const nada = Promise.resolve([] as Linha[])
@@ -792,13 +803,7 @@ export class FonteSupabase implements Fonte {
         }
       }),
       config: cfg,
-      eventos: eventos.map((e): Evento => ({
-        id: Number(e.id),
-        em: String(e.em),
-        tipo: e.tipo as Evento["tipo"],
-        texto: String(e.texto),
-        dados: (e.dados as Evento["dados"]) ?? {},
-      })),
+      eventos: eventos.map(paraEvento),
       alertas: alertas.map((a): Alerta => {
         const destino = (a.destino as Record<string, unknown> | null) ?? {}
         return {
@@ -1290,6 +1295,39 @@ export class FonteSupabase implements Fonte {
       .maybeSingle()
     if (error) erro(error)
     return data ? paraComando(data) : null
+  }
+
+  async eventosDoLogin(computadorId: string, desde: string): Promise<Evento[]> {
+    const linhas = await sel(
+      supabase()
+        .from("eventos")
+        .select("id,em,tipo,texto,dados")
+        .in("tipo", ["conexao", "aviso"])
+        .eq("dados->>computador", computadorId)
+        .gte("em", desde)
+        .order("em", { ascending: false })
+        .limit(30)
+    )
+    return linhas.map(paraEvento)
+  }
+
+  async janelasDoLogin(): Promise<Record<string, boolean>> {
+    // só a parte da janela: o resto da resposta traz o endereço do login, que não tem por que vir
+    const linhas = await sel(
+      supabase()
+        .from("comandos")
+        .select("computador_id,janela:resposta->janela")
+        .in("acao", ["conectar", "entrar_de_novo", "entrar_proprio"])
+        .eq("estado", "feito")
+        .order("id", { ascending: false })
+        .limit(60)
+    )
+    const abre: Record<string, boolean> = {}
+    for (const l of linhas) {
+      const aberto = (l.janela as Linha | null)?.aberto
+      if (typeof aberto === "boolean") abre[String(l.computador_id)] ??= aberto
+    }
+    return abre
   }
 
   async atualizarNuvem(): Promise<ResultadoNuvem> {

@@ -259,6 +259,11 @@ function CartaoComputador({ pc, estado, agora }: { pc: Computador; estado: Insta
           </div>
         </dl>
         <ResultadoConserto andamento={corrigir.andamento} compacto />
+        {diag.venceu ? (
+          <p className="text-xs text-atencao" role="status">
+            {t("saude.naoPegou")}
+          </p>
+        ) : null}
         <LinhaAtualizacao andamento={atualizar.andamento} />
       </CardContent>
       <CardFooter className="flex-wrap gap-2">

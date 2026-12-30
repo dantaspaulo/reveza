@@ -1600,6 +1600,15 @@ export class FonteDemo implements Fonte {
     return c ? structuredClone(c) : null
   }
 
+  /** Na demonstração a conta muda junto com a resposta do pedido, e é por ela que a tela vê o fim. */
+  async eventosDoLogin(): Promise<Evento[]> {
+    return []
+  }
+
+  async janelasDoLogin(): Promise<Record<string, boolean>> {
+    return {}
+  }
+
   async criarAcessoComputador(): Promise<{ codigo: string; computadorId: string | null }> {
     await esperar(this.atrasoMs)
     // como na nuvem: a identidade pendente aparece na lista desde já, e pode ser revogada

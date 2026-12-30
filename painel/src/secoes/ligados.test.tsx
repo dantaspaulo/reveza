@@ -164,6 +164,18 @@ describe("o pedido que o computador não pegou a tempo diz isso, em vez de calar
     expect(botoes("Rodar agora")).toHaveLength(3)
   })
 
+  it("Computadores, Rodar diagnóstico (0.34.3)", async () => {
+    const pedido = (estado: Comando["estado"]): Comando => ({
+      id: 700, computadorId: "pc-notebook", acao: "diagnostico", estado, criadoEm: new Date().toISOString(), resposta: null,
+    })
+    vi.spyOn(FonteDemo.prototype, "comando").mockResolvedValue(pedido("pendente"))
+    vi.spyOn(FonteDemo.prototype, "lerComando").mockResolvedValue(pedido("expirado"))
+    await desenhar(<Computadores />, EM_DIA)
+    expect(document.body.textContent).not.toContain(VENCEU)
+    await clicar(botoes("Pedir diagnóstico")[0]!)
+    expect(document.body.textContent!.split(VENCEU)).toHaveLength(2)
+  })
+
   it.each([
     ["Corrigir", <ResultadoConserto andamento={{ fase: "falhou", motivo: "expirado" }} />],
     ["Atualizar", <LinhaAtualizacao andamento={{ fase: "falhou", motivo: "expirado", para: null }} />],

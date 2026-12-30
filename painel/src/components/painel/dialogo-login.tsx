@@ -1,7 +1,8 @@
 // Conectar uma conta nova ou entrar de novo numa conta: o painel só pede; quem abre o login oficial é um computador
 // (comando "conectar" ou "entrar_de_novo" com o e-mail), numa janela anônima do navegador dele, e termina sozinho quando
 // a pessoa entra na conta. O endereço que o painel mostra é para outro aparelho: lá a página dá um código, que vai por
-// "codigo_login".
+// "codigo_login". Com a janela aberta, o endereço e o código ficam atrás de "Estou em outro aparelho", e a tela acompanha o
+// fim do login e se fecha (0.34.3, useFimDoLogin).
 //
 // Desde a v4 vale para os dois provedores: o do assistente (as ações de sempre) e o do AGY (ações com _agy, 0058).
 // O fluxo é o mesmo na tela — endereço, código, estados — mas o endereço do agy é o do login do Google, o
@@ -13,7 +14,7 @@
 // aparecer (ou voltar a valer) na lista da nuvem.
 
 import * as React from "react"
-import { CheckCircle2Icon, ExternalLinkIcon, Loader2Icon, XCircleIcon } from "lucide-react"
+import { CheckCircle2Icon, ExternalLinkIcon, Loader2Icon, TriangleAlertIcon, XCircleIcon } from "lucide-react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -31,10 +32,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { BotaoCopiar } from "@/components/painel/copiar"
+import { useFimDoLogin } from "@/components/painel/usar-fim-do-login"
 import { useAcao, useAgora, useDados, useEstado } from "@/dados/contexto"
 import { estadoComputador, podeReceberPedido, provedorDaConta } from "@/dados/derivados"
 import type { AcaoComando, Comando, Computador, Conta, Provedor } from "@/dados/tipos"
 import { useT } from "@/i18n"
+import { computadorDaPessoa, lembrarComputador, naOrdemDoLogin, type OndeAbrir } from "@/lib/fim-do-login"
 import { fmtDiaMesHora } from "@/lib/formato"
 import { loginRenovado, prazoDoLogin } from "@/lib/prazo-login"
 
@@ -65,17 +68,37 @@ export function computadoresDoLogin(ligados: Computador[], agy: boolean, contaCo
  * O computador que já vem marcado no login (0.31.0): o que está com a conta (a posse dela ou, sem posse, a conta em uso
  * nele), se for uma das opções; sem isso, só quando há uma opção. Com mais de uma e nada que diga qual, null: a pessoa
  * escolhe, porque a janela do login abre na tela daquele computador. Antes vinha o primeiro da lista, e o login abria
- * longe de quem pediu (14/12/2026).
+ * longe de quem pediu (14/12/2026). O que não abre janela (um servidor) só vem sem outro que abra: nele, entrar é colar
+ * um código comprido (0.34.3).
  */
-export function computadorSugerido(conta: Conta | undefined, opcoes: Computador[]): string | null {
-  if (conta) {
-    const agy = provedorDaConta(conta) === "agy"
-    const daPosse = opcoes.find((c) => c.id === conta.posse?.computadorId)
-    const emUso = opcoes.find((c) => (agy ? c.atribuicaoAgy : c.atribuicao)?.contaId === conta.id)
-    const achado = daPosse ?? emUso
-    if (achado) return achado.id
-  }
-  return opcoes.length === 1 ? opcoes[0]!.id : null
+export function computadorSugerido(
+  conta: Conta | undefined,
+  opcoes: Computador[],
+  { abre, daPessoa }: OndeAbrir = { abre: {}, daPessoa: null }
+): string | null {
+  const agy = !!conta && provedorDaConta(conta) === "agy"
+  const daConta =
+    conta &&
+    (opcoes.find((c) => c.id === conta.posse?.computadorId) ??
+      opcoes.find((c) => (agy ? c.atribuicaoAgy : c.atribuicao)?.contaId === conta.id))
+  if (daConta && abre[daConta.id] !== false) return daConta.id
+  const comJanela = opcoes.filter((c) => abre[c.id] !== false)
+  if (!comJanela.length) return daConta?.id ?? (opcoes.length === 1 ? opcoes[0]!.id : null)
+  return comJanela.find((c) => c.id === daPessoa)?.id ?? (comJanela.length === 1 ? comJanela[0]!.id : null)
+}
+
+/**
+ * O computador que está com a conta pelo login comum, fora este: enquanto ele a tem, a nuvem não troca o login dela por um feito
+ * noutro lugar (0.34.3). A posse de um minuto (uma leitura, uma renovação) não conta, nem quem a usa pelo login próprio.
+ */
+export function quemSegura(conta: Conta, computadores: Computador[], fora: string | null): Computador | undefined {
+  const agy = provedorDaConta(conta) === "agy"
+  const comPosse = conta.posse?.motivo === "uso" ? conta.posse.computadorId : null
+  return computadores.find((c) => {
+    if (c.id === fora) return false
+    const a = agy ? c.atribuicaoAgy : c.atribuicao
+    return c.id === comPosse || (a?.contaId === conta.id && !a.loginProprio)
+  })
 }
 
 /** O login guardado da conta ainda vale: entrar de novo abre uma janela à toa (0.31.0: a tela avisa antes). */
@@ -132,6 +155,11 @@ export function respostaDoCodigo(c: Comando | null): RespostaDoCodigo | null {
   return { tipo: "esperando", texto: null }
 }
 
+/** A tela com o "Pronto" se fecha sozinha depois deste tempo à vista. */
+const FECHA_EM_MS = 5_000
+/** O que se sabe das janelas de cada computador vem da nuvem: não segura a escolha por mais que isto. */
+const JANELAS_ATE_MS = 2_000
+
 /** A nuvem só entrega um pedido ao computador nos primeiros 2 minutos dele; aqui, com 5 s de folga para a rede. */
 const PEDIDO_VENCE_MS = 125_000
 
@@ -154,7 +182,7 @@ export function useComando(id: number | null) {
       const venceu = c?.estado === "pendente" && perguntou - inicio > PEDIDO_VENCE_MS
       if (c) setLido(venceu ? { ...c, estado: "expirado" } : c)
       if (c && (venceu || ["feito", "recusado", "expirado"].includes(c.estado))) return
-      if (Date.now() - inicio < 5 * 60_000) setTimeout(ler, 1500)
+      if (perguntou - inicio < 5 * 60_000) setTimeout(ler, 1500)
     }
     void ler()
     return () => {
@@ -204,9 +232,7 @@ export function DialogoLogin({
   const atrasado = (c: Computador) => situacaoDe(c) === "atrasado"
   // 0.34.2: o atrasado (até 2 min sem sinal) também serve, depois dos que estão em dia: ele pega o pedido quando voltar a
   // buscar. Só com os em dia, um atraso de segundos dizia "nenhum computador ligado" a quem precisava entrar na conta
-  const ligados = estado.computadores
-    .filter((c) => podeReceberPedido(situacaoDe(c)))
-    .sort((a, b) => Number(atrasado(a)) - Number(atrasado(b)))
+  const ligados = estado.computadores.filter((c) => podeReceberPedido(situacaoDe(c)))
   // quem abre passa key={chave da abertura}: o formulário nasce limpo a cada vez
   const [email, setEmail] = React.useState(conta?.email ?? "")
   const [cmdId, setCmdId] = React.useState<number | null>(null)
@@ -218,14 +244,39 @@ export function DialogoLogin({
   const [provedorSel, setProvedorSel] = React.useState<Provedor>("claude")
   const provedor: Provedor = conta ? provedorDaConta(conta) : provedorSel
   const agy = provedor === "agy"
+  // 0.34.3: quem abre janela, pelo último Entrar de cada um, e onde a pessoa entrou da última vez neste navegador. Até a
+  // resposta chegar nada vem marcado, para a escolha não mudar debaixo do clique. No agy, quem abre o navegador é ele
+  const soDele = !!proprio
+  const [janelas, setJanelas] = React.useState<Record<string, boolean> | null>(soDele ? {} : null)
+  React.useEffect(() => {
+    if (soDele) return
+    let vivo = true
+    const semSaber = () => vivo && setJanelas((j) => j ?? {})
+    const limite = setTimeout(semSaber, JANELAS_ATE_MS)
+    fonte.janelasDoLogin().then((j) => vivo && setJanelas(j), semSaber)
+    return () => {
+      vivo = false
+      clearTimeout(limite)
+    }
+  }, [fonte, soDele])
+  const [daPessoa] = React.useState(() => computadorDaPessoa())
+  const onde: OndeAbrir = { abre: agy ? {} : (janelas ?? {}), daPessoa }
+  const semJanela = (id: string) => onde.abre[id] === false
   // 0.25.0: o login do agy só serve num computador que tem o agy (a nuvem só dá conta do agy a quem o roda)
-  const opcoes = proprio ? ligados.filter((c) => c.id === proprio.computadorId) : computadoresDoLogin(ligados, agy, conta?.id)
+  const opcoes = proprio
+    ? ligados.filter((c) => c.id === proprio.computadorId)
+    : naOrdemDoLogin(computadoresDoLogin(ligados, agy, conta?.id), { ...onde, atrasado })
   // 0.31.0: o que vem marcado não muda sozinho quando a lista de ligados muda. O marcado que desligou deixa o campo sem
   // escolha (e volta a valer se ele religar); sem nada marcado, vale a sugestão da hora
-  const sugerido = computadorSugerido(conta, opcoes)
+  const sugerido = janelas ? computadorSugerido(conta, opcoes, onde) : null
   // 0.34.2: o atrasado pode ter acabado de ser fechado; com outro em dia na lista, ele só vai se a pessoa o escolher
   const marca = opcoes.some((c) => c.id === sugerido && atrasado(c)) && opcoes.some((c) => !atrasado(c)) ? null : sugerido
-  const [marcado, setMarcado] = React.useState<string>(() => proprio?.computadorId ?? marca ?? "")
+  const [marcado, setMarcado] = React.useState<string>(proprio?.computadorId ?? "")
+  const [marcou, setMarcou] = React.useState(soDele)
+  if (janelas && !marcou) {
+    setMarcou(true)
+    if (!marcado && marca) setMarcado(marca)
+  }
   const pc = marcado || (marca ?? "")
   const pcLigado = opcoes.some((c) => c.id === pc)
   const cmd = useComando(cmdId)
@@ -253,6 +304,21 @@ export function DialogoLogin({
   const conectada = proprio
     ? !!cmdId && !!antes && !!loginProprio && !loginProprio.precisaLogin && loginProprio.gravadoEm !== antes.proprio
     : !!cmdId && !!antes && !!alvo && !alvo.precisaLogin && (antes.existia ? antes.precisava || renovada : true)
+
+  // 0.34.3: o fim deste login, perguntado à parte. A conta em uso noutro computador termina o login e não o guarda: o
+  // "Pronto" só vem com a prova de que o novo está na nuvem
+  const [outroAparelho, setOutroAparelho] = React.useState(false)
+  const {
+    fim,
+    naoGuardou,
+    esgotou: acabouOTempo,
+    conferir,
+  } = useFimDoLogin(
+    cmd && loginId && pcDoPedido
+      ? { loginId, computadorId: pcDoPedido, contaId: conta?.id ?? null, email: email.trim().toLowerCase(), desde: cmd.criadoEm }
+      : null,
+    { aberto, naLista: conectada }
+  )
 
   const pedir = async () => {
     // o destino é o que estava na tela no clique, mesmo que a lista de ligados mude no meio do pedido
@@ -287,7 +353,99 @@ export function DialogoLogin({
     }
   }
 
+  const entrou = fim.fase === "entrou" || fim.fase === "guardado"
+  const pronto = conectada || fim.fase === "guardado"
+  const naoDeu = !pronto && fim.fase === "erro"
+  const aviso = !pronto && fim.fase === "esperando" ? fim.aviso : null
+  const esgotou = !pronto && !aviso && acabouOTempo
+
+  // o código colado depois do fim volta como recusa ("o login já terminou"): antes de mostrar, confere se a conta entrou
+  const tipoCodigo = respCodigo?.tipo
+  const [codigoConferido, setCodigoConferido] = React.useState<number | null>(null)
+  React.useEffect(() => {
+    if (cmdCodigoId === null || (tipoCodigo !== "erro" && tipoCodigo !== "ok")) return
+    let vivo = true
+    void conferir().then(() => vivo && setCodigoConferido(cmdCodigoId))
+    return () => {
+      vivo = false
+    }
+  }, [cmdCodigoId, tipoCodigo, conferir])
+
+  // entrou pela janela, sem código: é nesse computador que a pessoa está
+  const pelaJanela = entrou && !!janela?.aberto && cmdCodigoId === null ? pcDoPedido : null
+  React.useEffect(() => {
+    if (pelaJanela) lembrarComputador(pelaJanela)
+  }, [pelaJanela])
+
+  // "Pronto" na tela: fecha sozinha, contando só depois de a pessoa ver (o painel costuma estar atrás da janela do login)
+  const fechar = React.useRef(aoFechar)
+  React.useLayoutEffect(() => {
+    fechar.current = aoFechar
+  })
+  // e só com o fim deste login: a renovação de rotina, sozinha, também muda o que a nuvem mostra da conta
+  const acabou = pronto && entrou
+  React.useEffect(() => {
+    if (!acabou) return
+    let id: ReturnType<typeof setTimeout> | undefined
+    const contar = () => {
+      if (document.visibilityState !== "hidden") id ??= setTimeout(() => fechar.current(), FECHA_EM_MS)
+    }
+    contar()
+    document.addEventListener("visibilitychange", contar)
+    return () => {
+      clearTimeout(id)
+      document.removeEventListener("visibilitychange", contar)
+    }
+  }, [acabou])
+
   const estadoCmd = cmd?.estado ?? (cmdId ? "pendente" : null)
+  const falhou = estadoCmd === "recusado" || estadoCmd === "expirado" || naoDeu || esgotou
+  // o que ainda depende da pessoa: com a janela aberta no computador, só entrar nela
+  const pedindo = estadoCmd === "feito" && !pronto && !entrou && !naoDeu && !esgotou && !aviso
+  const porAqui = pedindo && (!janela?.aberto || outroAparelho)
+  // quem está com a conta é quem pode trocar o login dela: a tela diz isso antes do clique, e de novo se o login não ficar
+  const comOutro = conta && alvo && !proprio ? quemSegura(alvo, estado.computadores, pcDoPedido ?? pc) : undefined
+  const podeEscolher = !!comOutro && opcoes.some((c) => c.id === comOutro.id)
+  const oLoginDeAntes = () => {
+    if (!alvo || alvo.precisaLogin) return t("contas.login.naoGuardou.continuaSem")
+    if (!prazo) return t("contas.login.naoGuardou.valeAntes")
+    return t(prazo.fase === "passou" ? "contas.login.naoGuardou.passou" : "contas.login.naoGuardou.valeAte", { ate: fmtDiaMesHora(prazo.ate, idioma) })
+  }
+  const textoNaoGuardou = () =>
+    [
+      comOutro
+        ? t("contas.login.naoGuardou.emUso", { computador: nomePc, outro: comOutro.nome })
+        : t("contas.login.naoGuardou.semMotivo", { computador: nomePc }),
+      conta && !proprio ? oLoginDeAntes() : null,
+      podeEscolher ? t("contas.login.naoGuardou.oQueFazer", { outro: comOutro.nome }) : null,
+    ]
+      .filter(Boolean)
+      .join(" ")
+  const andamento = pronto
+    ? renovada && alvo?.loginAte
+      ? t("contas.login.renovada", { ate: fmtDiaMesHora(alvo.loginAte, idioma) })
+      : t("contas.login.conectada")
+    : naoDeu
+      ? ((fim.fase === "erro" && fim.texto) || t("contas.login.naoDeu"))
+      : naoGuardou
+        ? textoNaoGuardou()
+        : entrou
+          ? t("contas.login.guardando")
+          : esgotou
+            ? t("contas.login.esgotou")
+            : aviso
+              ? aviso
+              : estadoCmd === "feito" && janela
+                ? textoDaJanela(t, janela, nomePc, email.trim().toLowerCase())
+                : estadoCmd
+                  ? t(`contas.login.estados.${estadoCmd}`)
+                  : null
+  const rotuloDoPc = (c: Computador) =>
+    atrasado(c)
+      ? t(semJanela(c.id) ? "contas.login.computadorAtrasadoSemJanela" : "contas.login.computadorAtrasado", { computador: c.nome })
+      : semJanela(c.id)
+        ? t("contas.login.computadorSemJanela", { computador: c.nome })
+        : c.nome
   return (
     <Dialog open={aberto} onOpenChange={(v) => !v && aoFechar()}>
       <DialogContent className="sm:max-w-md">
@@ -360,7 +518,7 @@ export function DialogoLogin({
                     <SelectContent>
                       {opcoes.map((c) => (
                         <SelectItem key={c.id} value={c.id}>
-                          {atrasado(c) ? t("contas.login.computadorAtrasado", { computador: c.nome }) : c.nome}
+                          {rotuloDoPc(c)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -372,11 +530,18 @@ export function DialogoLogin({
                 )}
                 {pcLigado ? (
                   <p className="text-sm font-semibold" role="status">
-                    {t("contas.login.ondeAbre", { computador: nomePc })}
+                    {t(semJanela(pc) ? "contas.login.semJanelaAqui" : "contas.login.ondeAbre", { computador: nomePc })}
                   </p>
                 ) : null}
               </Field>
-              {conta && prazo && prazo.fase !== "longe" ? (
+              {pcLigado && comOutro ? (
+                <Alert>
+                  <AlertDescription>
+                    {t("contas.login.ficaDeFora", { computador: nomePc, outro: comOutro.nome })}
+                    {podeEscolher ? ` ${t("contas.login.escolhaOutro", { outro: comOutro.nome })}` : null}
+                  </AlertDescription>
+                </Alert>
+              ) : conta && prazo && prazo.fase !== "longe" ? (
                 <Alert>
                   <AlertDescription>
                     {t(`contas.login.convite.${prazo.fase}`, { ate: fmtDiaMesHora(prazo.ate, idioma) })}
@@ -393,28 +558,25 @@ export function DialogoLogin({
           <div className="flex flex-col gap-4">
             <p className="text-sm font-semibold">{t("contas.login.pedidoEm", { computador: nomePc })}</p>
             <div className="flex items-start gap-3 rounded-lg border p-3 text-sm" role="status" aria-live="polite">
-              {estadoCmd === "feito" ? (
+              {pronto || (pedindo && !janela?.aberto) ? (
                 <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-ok" />
-              ) : estadoCmd === "recusado" || estadoCmd === "expirado" ? (
+              ) : falhou ? (
                 <XCircleIcon className="mt-0.5 size-4 shrink-0 text-erro" />
+              ) : naoGuardou ? (
+                <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-atencao" />
               ) : (
                 <Loader2Icon className="mt-0.5 size-4 shrink-0 animate-spin text-muted-foreground" />
               )}
-              <span>
-                {conectada
-                  ? renovada && alvo?.loginAte
-                    ? t("contas.login.renovada", { ate: fmtDiaMesHora(alvo.loginAte, idioma) })
-                    : t("contas.login.conectada")
-                  : estadoCmd === "feito" && janela
-                    ? textoDaJanela(t, janela, nomePc, email.trim().toLowerCase())
-                    : estadoCmd
-                      ? t(`contas.login.estados.${estadoCmd}`)
-                      : null}
-              </span>
+              <span className="min-w-0 break-words">{andamento}</span>
             </div>
-            {estadoCmd === "feito" && url && !conectada ? (
+            {pedindo && !porAqui ? (
+              <Button variant="link" size="sm" className="h-auto self-start p-0 underline" onClick={() => setOutroAparelho(true)}>
+                {t("contas.login.estouEmOutro")}
+              </Button>
+            ) : null}
+            {porAqui && url ? (
               <div className="flex flex-col items-start gap-2 text-sm text-muted-foreground">
-                <p>{janela?.aberto ? t("contas.login.outroAparelho") : t("contas.login.abrirAqui")}</p>
+                <p>{t("contas.login.abrirAqui")}</p>
                 <div className="flex flex-wrap gap-2">
                   <Button asChild variant="outline" size="sm">
                     <a href={url} target="_blank" rel="noopener noreferrer">
@@ -427,17 +589,17 @@ export function DialogoLogin({
                 {janela?.privado ? null : <p className="text-xs">{t("contas.login.anonima")}</p>}
               </div>
             ) : null}
-            {estadoCmd === "feito" && !url && !conectada ? (
+            {porAqui && !url ? (
               <p className="text-sm text-muted-foreground">
                 {t(agy ? "contas.login.semEnderecoAgy" : "contas.login.semEndereco", { email: email.trim().toLowerCase() })}
               </p>
             ) : null}
-            {estadoCmd === "feito" && !conectada ? (
+            {porAqui ? (
               <p className="text-xs text-muted-foreground">
                 {t(agy ? "contas.login.terminalAgy" : "contas.login.terminal", { email: email.trim().toLowerCase() })}
               </p>
             ) : null}
-            {estadoCmd === "feito" && loginId && !conectada ? (
+            {porAqui && loginId ? (
               <form
                 className="flex flex-col gap-2"
                 onSubmit={async (e) => {
@@ -479,15 +641,15 @@ export function DialogoLogin({
                   id="login-codigo-resposta"
                   role="status"
                   aria-live="polite"
-                  className={
-                    doEmail || respCodigo?.tipo === "erro" ? "text-xs text-erro" : "text-xs text-muted-foreground"
-                  }
+                  className={doEmail || (tipoCodigo === "erro" && codigoConferido === cmdCodigoId) ? "text-xs text-erro" : "text-xs text-muted-foreground"}
                 >
                   {doEmail
                     ? t("contas.login.codigoDoEmail")
                     : respCodigo?.tipo === "esperando"
                       ? t("contas.login.codigoEsperando")
-                      : respCodigo?.tipo === "erro"
+                      : respCodigo?.tipo === "erro" && codigoConferido !== cmdCodigoId
+                        ? t("contas.login.codigoConferindo")
+                        : respCodigo?.tipo === "erro"
                         ? (respCodigo.texto ?? t("contas.login.codigoSemResposta"))
                         : respCodigo?.tipo === "ok"
                           ? (respCodigo.texto ?? t("contas.login.codigoRecebido"))
@@ -508,7 +670,7 @@ export function DialogoLogin({
                 {t("contas.login.enviar")}
               </Button>
             </>
-          ) : conectada || estadoCmd === "recusado" || estadoCmd === "expirado" ? (
+          ) : pronto || falhou || entrou ? (
             <Button onClick={aoFechar}>{t("comum.fechar")}</Button>
           ) : (
             <>

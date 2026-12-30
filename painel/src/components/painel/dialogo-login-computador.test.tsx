@@ -107,6 +107,24 @@ describe("computadorSugerido", () => {
     expect(computadorSugerido(undefined, [pc("a")])).toBe("a")
     expect(computadorSugerido(undefined, [])).toBeNull()
   })
+  it("o que não abre janela não vem sugerido quando há outro que abre (0.34.3)", () => {
+    const [vps, air, mini] = [pc("vps"), pc("air"), pc("mini")]
+    const naVps = conta({ posse: posse("vps") })
+    const sem = { abre: { vps: false }, daPessoa: null }
+    expect(computadorSugerido(naVps, [vps, air], sem)).toBe("air")
+    expect(computadorSugerido(naVps, [vps, air, mini], sem)).toBeNull()
+    expect(computadorSugerido(naVps, [vps, air, mini], { ...sem, daPessoa: "air" })).toBe("air")
+    // só ele: vai ele, e a tela avisa do código
+    expect(computadorSugerido(naVps, [vps], sem)).toBe("vps")
+    expect(computadorSugerido(conta(), [vps], sem)).toBe("vps")
+    // nenhum abre: segue o que está com a conta
+    expect(computadorSugerido(naVps, [vps, air], { abre: { vps: false, air: false }, daPessoa: null })).toBe("vps")
+    // o que está com a conta e abre janela vence o lembrado: é ele que guarda o login
+    expect(computadorSugerido(conta({ posse: posse("mini") }), [vps, air, mini], { ...sem, daPessoa: "air" })).toBe("mini")
+    // o lembrado que não está na lista, ou que não abre, não vale
+    expect(computadorSugerido(conta(), [vps, air, mini], { ...sem, daPessoa: "longe" })).toBeNull()
+    expect(computadorSugerido(conta(), [vps, air, mini], { ...sem, daPessoa: "vps" })).toBeNull()
+  })
   it("a conta do AGY olha a atribuição do AGY", () => {
     const b = pc("b", { atribuicaoAgy: { contaId: "x" } as Computador["atribuicao"] })
     expect(computadorSugerido(conta({ provedor: "agy" }), [pc("a"), b])).toBe("b")
@@ -393,5 +411,127 @@ describe("quem aparece para abrir o login (0.34.2)", () => {
     expect(texto()).toContain(SEM)
     expect(nomes()).toEqual([])
     expect(botao("Abrir o login no computador").disabled).toBe(true)
+  })
+})
+
+describe("o computador que não abre janela (0.34.3)", () => {
+  const CONTA = "conta-pessoal"
+  /** Abre a lista e lê o que está nela. */
+  const nomes = async () => {
+    Element.prototype.scrollIntoView ??= () => {}
+    await act(async () => {
+      document.body.querySelector("#login-pc")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+    })
+    return [...document.body.querySelectorAll("[role=option]")].map((o) => o.textContent)
+  }
+  const com = (abre: Record<string, boolean> | Error, ligados = ["pc-notebook", "pc-desktop"], dona = "pc-desktop", extra: Partial<Conta> = {}) => {
+    const s = vi.spyOn(FonteDemo.prototype, "janelasDoLogin")
+    if (abre instanceof Error) s.mockRejectedValue(abre)
+    else s.mockResolvedValue(abre)
+    return montar((b) => {
+      const estado = estadoCom(b, ligados, { id: CONTA, precisaLogin: true, posse: posse(dona), ...extra })
+      return { estado, conta: daBase(estado, CONTA) }
+    })
+  }
+
+  it("com outro que abre, não vem escolhido, mesmo com a conta nele", async () => {
+    const { comando } = await com({ "pc-desktop": false, "pc-notebook": true })
+    expect(texto()).toContain("A janela do login vai abrir em Notebook.")
+    await clicar(botao("Abrir o login no computador"))
+    expect(comando.mock.calls[0]?.slice(0, 2)).toEqual(["pc-notebook", "entrar_de_novo"])
+  })
+
+  it("a conta está em uso noutro computador: diz antes do clique que o login novo não fica, e quem escolher", async () => {
+    const AVISO = "Esta conta está em uso em Desktop. Entrando por Notebook, o login novo não fica guardado. Para trocar o login, escolha Desktop."
+    const quatroDias = new Date(Date.now() + 4 * 86_400_000).toISOString()
+    await com({ "pc-desktop": false, "pc-notebook": true }, undefined, undefined, { precisaLogin: false, loginAte: quatroDias })
+    expect(texto()).toContain(AVISO)
+    // o convite promete trocar o login, o que por ali não acontece
+    expect(texto()).not.toContain("Entrar agora troca por um login novo")
+    const lista = document.body.querySelector<HTMLSelectElement>("form select")!
+    await act(async () => {
+      lista.value = "pc-desktop"
+      lista.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+    expect(texto()).not.toContain("não fica guardado")
+    expect(texto()).toContain("Entrar agora troca por um login novo")
+  })
+
+  it("em uso num computador desligado: o aviso não manda escolher quem não está na lista", async () => {
+    await com({}, ["pc-notebook"])
+    expect(texto()).toContain("Esta conta está em uso em Desktop. Entrando por Notebook, o login novo não fica guardado.")
+    expect(texto()).not.toContain("escolha Desktop")
+  })
+
+  it.each(["leitura", "renovacao", "login"] as const)("a posse de um minuto (%s) noutro computador não é a conta em uso lá", async (motivo) => {
+    await com({}, ["pc-notebook"], "pc-desktop", { posse: { ...posse("pc-desktop"), motivo } })
+    expect(texto()).not.toContain("não fica guardado")
+  })
+
+  it("quem usa a conta pelo login próprio dele não segura o comum", async () => {
+    vi.spyOn(FonteDemo.prototype, "janelasDoLogin").mockResolvedValue({})
+    await montar((b) => {
+      const e = estadoCom(b, ["pc-notebook"], { id: CONTA, precisaLogin: true, posse: null })
+      const estado = {
+        ...e,
+        computadores: e.computadores.map((c) =>
+          c.id === "pc-desktop" ? { ...c, atribuicao: { contaId: CONTA, motivo: "x", decididoEm: e.agora, loginProprio: true } } : c
+        ),
+      }
+      return { estado, conta: daBase(estado, CONTA) }
+    })
+    expect(texto()).toContain("A janela do login vai abrir em Notebook.")
+    expect(texto()).not.toContain("em uso em")
+  })
+
+  it("a lista diz quem não abre, no fim", async () => {
+    await com({ "pc-notebook": false, "pc-desktop": true })
+    expect(await nomes()).toEqual(["Desktop", "Notebook (não abre janela)"])
+  })
+
+  it("só ele ligado: vem escolhido, e a tela avisa que vai ter código", async () => {
+    const { comando } = await com({ "pc-desktop": false }, ["pc-desktop"])
+    expect(texto()).toContain("Desktop não abre janela")
+    expect(texto()).not.toContain("vai abrir em Desktop")
+    await clicar(botao("Abrir o login no computador"))
+    expect(comando.mock.calls[0]?.slice(0, 2)).toEqual(["pc-desktop", "entrar_de_novo"])
+  })
+
+  it("sem conseguir ler o histórico, tudo como antes", async () => {
+    await com(new Error("rede"))
+    expect(texto()).toContain("A janela do login vai abrir em Desktop.")
+    expect(await nomes()).toEqual(["Notebook", "Desktop"])
+  })
+
+  it("o histórico que demora não segura a escolha, e não muda o que a pessoa marcou", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] })
+    try {
+      let soltar: (v: Record<string, boolean>) => void = () => {}
+      vi.spyOn(FonteDemo.prototype, "janelasDoLogin").mockImplementation(() => new Promise((r) => { soltar = r }))
+      await montar((b) => {
+        const estado = estadoCom(b, ["pc-notebook", "pc-desktop"], { id: CONTA, precisaLogin: true, posse: posse("pc-desktop") })
+        return { estado, conta: daBase(estado, CONTA) }
+      })
+      // ainda não se sabe quem abre janela: nada vem marcado, para não trocar debaixo do clique
+      expect(botao("Abrir o login no computador").disabled).toBe(true)
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_100) })
+      expect(texto()).toContain("A janela do login vai abrir em Desktop.")
+      const lista = document.body.querySelector<HTMLSelectElement>("form select")!
+      await act(async () => {
+        lista.value = "pc-desktop"
+        lista.dispatchEvent(new Event("change", { bubbles: true }))
+      })
+      await act(async () => soltar({ "pc-desktop": false }))
+      expect(texto()).toContain("Desktop não abre janela")
+      expect(botao("Abrir o login no computador").disabled).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("no agy nada disso vale: quem abre o navegador é o programa dele", async () => {
+    await com({ "pc-desktop": false }, ["pc-notebook", "pc-desktop"], "pc-desktop", { provedor: "agy" })
+    expect(texto()).toContain("A janela do login vai abrir em Desktop.")
+    expect((await nomes()).join()).not.toContain("não abre janela")
   })
 })

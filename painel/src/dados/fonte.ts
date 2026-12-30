@@ -11,6 +11,7 @@ import type {
   DadosEmpresas,
   Empresa,
   EscopoChave,
+  Evento,
   EventoAlerta,
   Idioma,
   Instantaneo,
@@ -132,6 +133,10 @@ export interface Fonte {
   enxugarComputador(computadorId: string, ligado: boolean): Promise<void>
   comando(computadorId: string, acao: AcaoComando, corpo?: Record<string, unknown>): Promise<Comando>
   lerComando(id: number): Promise<Comando | null>
+  /** Os eventos de login deste computador desde a hora do pedido: por eles a tela sabe que o login acabou (0.34.3). */
+  eventosDoLogin(computadorId: string, desde: string): Promise<Evento[]>
+  /** Se o último Entrar de cada computador abriu uma janela nele (o servidor sem tela, não). Quem nunca contou não vem. */
+  janelasDoLogin(): Promise<Record<string, boolean>>
   /**
    * Cria a identidade pendente de um computador novo (administrador com duas etapas) e devolve o código de acesso que
    * o instalador pede (--ligar, rvzc_). O código só deixa o computador novo pedir para entrar: não abre o cofre.

@@ -192,6 +192,11 @@ export default secao({
         },
         semComputador: "Nenhum computador ligado agora. Ligue um para conectar contas.",
         computadorAtrasado: "{computador} (atrasado)",
+        computadorSemJanela: "{computador} (não abre janela)",
+        computadorAtrasadoSemJanela: "{computador} (atrasado, não abre janela)",
+        semJanelaAqui: "{computador} não abre janela: você entra por aqui e cola um código no fim.",
+        ficaDeFora: "Esta conta está em uso em {outro}. Entrando por {computador}, o login novo não fica guardado.",
+        escolhaOutro: "Para trocar o login, escolha {outro}.",
         semComputadorAgy: "Nenhum computador ligado tem o AGY. Instale o AGY num computador e ligue-o para conectar a conta.",
         enviar: "Abrir o login no computador",
         estados: {
@@ -203,19 +208,30 @@ export default secao({
         },
         janela: {
           anonimaDo:
-            "O login abriu numa janela anônima do {navegador} em {computador}. Entre lá na conta {email} e pronto: o login termina sozinho.",
+            "Entre na conta {email} na janela anônima do {navegador} que abriu em {computador}. Esta tela fecha sozinha quando terminar.",
           anonima:
-            "O login abriu numa janela anônima em {computador}. Entre lá na conta {email} e pronto: o login termina sozinho.",
+            "Entre na conta {email} na janela anônima que abriu em {computador}. Esta tela fecha sozinha quando terminar.",
           normal:
-            "O login abriu no navegador de {computador}. Entre lá na conta {email} e pronto: o login termina sozinho. Se ele abriu já logado em outra conta, termine por aqui.",
+            "Entre na conta {email} no navegador que abriu em {computador}. Esta tela fecha sozinha quando terminar. Se ele abriu já dentro de outra conta, use Estou em outro aparelho.",
           naoAbriu: "{computador} não conseguiu abrir o navegador. Termine o login por aqui.",
         },
         conectada: "Pronto: a conta está conectada.",
         renovada: "Pronto: login novo, valendo até {ate}.",
         abrirAqui:
           "Abra o login e entre na conta (o código que chega no e-mail vai na própria página). No fim, cole abaixo o código comprido que a página mostrar.",
-        outroAparelho:
-          "Não está nesse computador? Abra o login aqui e entre na conta (o código que chega no e-mail vai na própria página). No fim, cole abaixo o código comprido que a página mostrar.",
+        estouEmOutro: "Estou em outro aparelho",
+        guardando: "Você entrou. Guardando o login novo…",
+        naoGuardou: {
+          emUso: "Você entrou em {computador}, mas o login novo não foi guardado: a conta está em uso em {outro}, e só ele pode trocar o login dela agora.",
+          semMotivo: "Você entrou em {computador}, mas o login novo não foi guardado.",
+          valeAte: "Continua valendo o login de antes, até {ate}.",
+          valeAntes: "Continua valendo o login de antes.",
+          passou: "O login de antes chegou ao prazo em {ate} e pode parar a qualquer hora.",
+          continuaSem: "A conta continua precisando de login.",
+          oQueFazer: "Para trocar o login, entre de novo escolhendo {outro}.",
+        },
+        naoDeu: "O login terminou sem entrar na conta. Feche e comece de novo.",
+        esgotou: "O tempo deste login acabou (15 minutos). Feche e comece de novo.",
         abrirLogin: "Abrir o login",
         copiarLogin: "Copiar o endereço",
         anonima:
@@ -234,6 +250,7 @@ export default secao({
         codigoDoEmail:
           "Esse é o código que chegou no e-mail: ele vai na página do login, no navegador. Digite lá, clique em Autorizar e cole aqui só o código comprido que a página mostrar depois.",
         codigoEsperando: "Enviando o código ao computador…",
+        codigoConferindo: "Conferindo se a conta já entrou…",
         codigoRecebido:
           "O login recebeu o código. Se a conta não aparecer conectada em alguns segundos, comece de novo pelo Entrar de novo.",
         codigoSemResposta: "O computador não respondeu a tempo. Confira se ele está ligado e comece de novo.",
@@ -429,6 +446,11 @@ export default secao({
         },
         semComputador: "No computer is on right now. Turn one on to connect accounts.",
         computadorAtrasado: "{computador} (late)",
+        computadorSemJanela: "{computador} (opens no window)",
+        computadorAtrasadoSemJanela: "{computador} (late, opens no window)",
+        semJanelaAqui: "{computador} opens no window: you sign in here and paste a code at the end.",
+        ficaDeFora: "This account is in use on {outro}. If you sign in on {computador}, the new sign-in is not saved.",
+        escolhaOutro: "To replace the sign-in, choose {outro}.",
         semComputadorAgy: "No computer that is on has AGY. Install AGY on a computer and turn it on to connect the account.",
         enviar: "Open the sign-in on the computer",
         estados: {
@@ -440,19 +462,30 @@ export default secao({
         },
         janela: {
           anonimaDo:
-            "The sign-in opened in a {navegador} private window on {computador}. Sign in to {email} there and that's it: the sign-in finishes on its own.",
+            "Sign in to {email} in the {navegador} private window that opened on {computador}. This screen closes on its own when it is done.",
           anonima:
-            "The sign-in opened in a private window on {computador}. Sign in to {email} there and that's it: the sign-in finishes on its own.",
+            "Sign in to {email} in the private window that opened on {computador}. This screen closes on its own when it is done.",
           normal:
-            "The sign-in opened in the browser on {computador}. Sign in to {email} there and that's it: the sign-in finishes on its own. If it opened already signed in to another account, finish here.",
+            "Sign in to {email} in the browser that opened on {computador}. This screen closes on its own when it is done. If it opened already signed in to another account, use I'm on another device.",
           naoAbriu: "{computador} could not open the browser. Finish the sign-in here.",
         },
         conectada: "Done: the account is connected.",
         renovada: "Done: new sign-in, valid until {ate}.",
         abrirAqui:
           "Open the sign-in and sign in to the account (the code that arrives by email goes on the page itself). At the end, paste below the long code the page shows.",
-        outroAparelho:
-          "Not at that computer? Open the sign-in here and sign in to the account (the code that arrives by email goes on the page itself). At the end, paste below the long code the page shows.",
+        estouEmOutro: "I'm on another device",
+        guardando: "You're in. Saving the new sign-in…",
+        naoGuardou: {
+          emUso: "You signed in on {computador}, but the new sign-in was not saved: the account is in use on {outro}, and only that computer can replace its sign-in now.",
+          semMotivo: "You signed in on {computador}, but the new sign-in was not saved.",
+          valeAte: "The previous sign-in is still the valid one, until {ate}.",
+          valeAntes: "The previous sign-in is still the valid one.",
+          passou: "The previous sign-in reached its date on {ate} and may stop working at any time.",
+          continuaSem: "The account still needs a sign-in.",
+          oQueFazer: "To replace it, sign in again and choose {outro}.",
+        },
+        naoDeu: "The sign-in ended without signing in to the account. Close this and start again.",
+        esgotou: "This sign-in ran out of time (15 minutes). Close this and start again.",
         abrirLogin: "Open the sign-in",
         copiarLogin: "Copy the address",
         anonima:
@@ -470,6 +503,7 @@ export default secao({
         codigoDoEmail:
           "That is the code that arrived by email: it goes on the sign-in page, in the browser. Enter it there, click Authorize and paste here only the long code the page shows afterwards.",
         codigoEsperando: "Sending the code to the computer…",
+        codigoConferindo: "Checking whether the account is already in…",
         codigoRecebido:
           "The sign-in got the code. If the account does not show as connected in a few seconds, start again with Sign in again.",
         codigoSemResposta: "The computer did not answer in time. Check that it is on and start again.",
