@@ -197,6 +197,9 @@ export default secao({
         semJanelaAqui: "{computador} não abre janela: você entra por aqui e cola um código no fim.",
         ficaDeFora: "Esta conta está em uso em {outro}. Entrando por {computador}, o login novo não fica guardado.",
         escolhaOutro: "Para trocar o login, escolha {outro}.",
+        ficaGuardado:
+          "Esta conta está em uso em {outro}. Entrando por {computador}, o login novo fica guardado nele e passa a valer sozinho quando {outro} soltar a conta.",
+        paraValerJa: "Para valer já, escolha {outro}.",
         semComputadorAgy: "Nenhum computador ligado tem o AGY. Instale o AGY num computador e ligue-o para conectar a conta.",
         enviar: "Abrir o login no computador",
         estados: {
@@ -221,6 +224,12 @@ export default secao({
           "Abra o login e entre na conta (o código que chega no e-mail vai na própria página). No fim, cole abaixo o código comprido que a página mostrar.",
         estouEmOutro: "Estou em outro aparelho",
         guardando: "Você entrou. Guardando o login novo…",
+        espera: {
+          emUso:
+            "Você entrou, e o login novo está guardado em {computador}. A conta está em uso em {outro}: ele passa a valer sozinho quando {outro} soltar a conta.",
+          semNome:
+            "Você entrou, e o login novo está guardado em {computador}. A conta está com outro computador agora: ele passa a valer sozinho quando ela for solta.",
+        },
         naoGuardou: {
           emUso: "Você entrou em {computador}, mas o login novo não foi guardado: a conta está em uso em {outro}, e só ele pode trocar o login dela agora.",
           semMotivo: "Você entrou em {computador}, mas o login novo não foi guardado.",
@@ -451,6 +460,9 @@ export default secao({
         semJanelaAqui: "{computador} opens no window: you sign in here and paste a code at the end.",
         ficaDeFora: "This account is in use on {outro}. If you sign in on {computador}, the new sign-in is not saved.",
         escolhaOutro: "To replace the sign-in, choose {outro}.",
+        ficaGuardado:
+          "This account is in use on {outro}. If you sign in on {computador}, the new sign-in is kept there and takes effect on its own when {outro} releases the account.",
+        paraValerJa: "For it to take effect now, choose {outro}.",
         semComputadorAgy: "No computer that is on has AGY. Install AGY on a computer and turn it on to connect the account.",
         enviar: "Open the sign-in on the computer",
         estados: {
@@ -475,6 +487,12 @@ export default secao({
           "Open the sign-in and sign in to the account (the code that arrives by email goes on the page itself). At the end, paste below the long code the page shows.",
         estouEmOutro: "I'm on another device",
         guardando: "You're in. Saving the new sign-in…",
+        espera: {
+          emUso:
+            "You're in, and the new sign-in is kept on {computador}. The account is in use on {outro}: it takes effect on its own when {outro} releases the account.",
+          semNome:
+            "You're in, and the new sign-in is kept on {computador}. Another computer has the account now: it takes effect on its own when the account is released.",
+        },
         naoGuardou: {
           emUso: "You signed in on {computador}, but the new sign-in was not saved: the account is in use on {outro}, and only that computer can replace its sign-in now.",
           semMotivo: "You signed in on {computador}, but the new sign-in was not saved.",

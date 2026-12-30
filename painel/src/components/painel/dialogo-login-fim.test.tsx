@@ -108,6 +108,8 @@ async function entrar({ janela = JANELA as object | null, emUsoEm = null as stri
   return {
     conta, comando, aoFechar, ler, fonte, criadoEm, desenhar,
     terminou: () => evento({ login_id: LOGIN, estado: "ok" }, `${conta.email} entrou de novo.`),
+    /** O computador contou que o login novo ficou nele, à espera de a conta ser solta (agente 0.34.4). */
+    ficouNele: () => evento({ login_id: LOGIN, estado: "ok", espera: true }, `O login novo de ${conta.email} está guardado neste computador.`),
     errou: (texto: string) => evento({ login_id: LOGIN, estado: "erro" }, texto),
     avisou: (texto: string) => evento({ login: LOGIN }, texto, "aviso"),
     guardou: () => evento({ conta: CONTA, organizacao_id: null }, `${conta.email} (Org) conectada.`),
@@ -227,6 +229,33 @@ describe("o fim do login aparece sozinho, sem a releitura do painel", () => {
     await passar(3_100)
     expect(texto()).toContain("Pronto: a conta está conectada.")
     expect(texto()).not.toContain("não foi guardado")
+  })
+
+  it("a conta está em uso noutro, e o login novo ficou guardado no computador: diz isso, sem Pronto, e deixa de perguntar", async () => {
+    const l = await entrar({ emUsoEm: "pc-desktop" })
+    l.terminou()
+    l.ficouNele()
+    await passar(3_100)
+    expect(texto()).toContain("o login novo está guardado em Notebook. A conta está em uso em Desktop: ele passa a valer sozinho quando Desktop soltar a conta.")
+    expect(texto()).toContain(`Continua valendo o login de antes, até ${fmtDiaMesHora(ATE, "pt-BR")}`)
+    expect(texto()).not.toContain("Pronto")
+    expect(document.body.querySelector("[role=status] .text-ok")).not.toBeNull()
+    expect(achar("Cancelar o login")).toBeUndefined()
+    const lidas = l.ler.mock.calls.length
+    await passar(60_000)
+    expect(texto()).not.toContain("não foi guardado")
+    expect(l.ler.mock.calls.length).toBe(lidas)
+    expect(l.aoFechar).not.toHaveBeenCalled()
+  })
+
+  it("ficou guardado, e o login de antes já tinha caído: não promete que ele continua valendo", async () => {
+    const l = await entrar({ extra: { precisaLogin: true } })
+    l.terminou()
+    l.ficouNele()
+    await passar(3_100)
+    expect(texto()).toContain("A conta está com outro computador agora: ele passa a valer sozinho quando ela for solta.")
+    expect(texto()).not.toContain("Continua valendo")
+    expect(texto()).not.toContain("continua precisando de login")
   })
 
   it("não foi guardado e ninguém está com a conta: sem inventar o motivo nem a data", async () => {
@@ -437,8 +466,9 @@ describe("onde a pessoa está", () => {
   })
 })
 
-describe("o login só deste computador, que a nuvem não anuncia num evento", () => {
-  async function entrarSoAqui() {
+describe("com a releitura de verdade do painel", () => {
+  /** `proprio`: o login só deste computador, que a nuvem não anuncia num evento. */
+  async function entrarSoAqui({ proprio = true } = {}) {
     const fonte = new FonteDemo({ atrasoMs: 0, relogio: false })
     const base = await fonte.carregar()
     const agora = new Date().toISOString()
@@ -452,7 +482,7 @@ describe("o login só deste computador, que a nuvem não anuncia num evento", ()
       })),
     }))
     const pedido: Comando = {
-      id: 700, computadorId: "pc-notebook", acao: "entrar_proprio", estado: "feito", criadoEm: agora,
+      id: 700, computadorId: "pc-notebook", acao: proprio ? "entrar_proprio" : "entrar_de_novo", estado: "feito", criadoEm: agora,
       resposta: { login_id: LOGIN, url: "https://claude.ai/oauth/authorize?code=true", janela: JANELA },
     }
     vi.spyOn(fonte, "comando").mockResolvedValue(pedido)
@@ -461,7 +491,7 @@ describe("o login só deste computador, que a nuvem não anuncia num evento", ()
     vi.spyOn(fonte, "eventosDoLogin").mockImplementation(async () => [...eventos])
     const conta = base.contas.find((c) => c.id === CONTA)!
     const aoFechar = vi.fn()
-    const Pronta = () => (useDados().estado ? <DialogoLogin aberto conta={conta} proprio={{ computadorId: "pc-notebook" }} aoFechar={aoFechar} /> : null)
+    const Pronta = () => (useDados().estado ? <DialogoLogin aberto conta={conta} proprio={proprio ? { computadorId: "pc-notebook" } : undefined} aoFechar={aoFechar} /> : null)
     // aba escondida: a releitura de 30 s do painel não corre, só a do login
     escondida = true
     tela = document.createElement("div")
@@ -475,12 +505,19 @@ describe("o login só deste computador, que a nuvem não anuncia num evento", ()
       )
     })
     await passar(1_000)
+    const lista = document.body.querySelector<HTMLSelectElement>("form select")
+    if (lista && !proprio) {
+      await act(async () => {
+        lista.value = "pc-notebook"
+        lista.dispatchEvent(new Event("change", { bubbles: true }))
+      })
+    }
     await clicar("Abrir o login no computador")
     await passar(6_000)
     expect(texto()).toContain(ESPERA)
     return {
       carregar, aoFechar,
-      terminou: () => void eventos.push({ id: 1, em: new Date().toISOString(), tipo: "conexao", texto: "x", dados: { computador: "pc-notebook", login_id: LOGIN, estado: "ok" } }),
+      terminou: (extra = {}) => void eventos.push({ id: 1, em: new Date().toISOString(), tipo: "conexao", texto: "x", dados: { computador: "pc-notebook", login_id: LOGIN, estado: "ok", ...extra } }),
       gravou: () => { gravadoEm = new Date().toISOString() },
       /** A pessoa volta à aba do painel, e ele relê. */
       voltar: async () => {
@@ -491,7 +528,18 @@ describe("o login só deste computador, que a nuvem não anuncia num evento", ()
     }
   }
 
-  it("terminou: o painel relê até a linha dele aparecer, e só então diz Pronto e fecha", async () => {
+  it("ficou guardado no computador, à espera: relê uma vez, e não de novo a cada 5 s", async () => {
+    const l = await entrarSoAqui({ proprio: false })
+    const antes = l.carregar.mock.calls.length
+    l.terminou({ espera: true })
+    await passar(4_000)
+    expect(texto()).toContain("o login novo está guardado em Notebook")
+    expect(l.carregar.mock.calls.length).toBe(antes + 1)
+    await passar(20_000)
+    expect(l.carregar.mock.calls.length).toBe(antes + 1)
+  })
+
+  it("só deste computador: o painel relê até a linha dele aparecer, e só então diz Pronto e fecha", async () => {
     const l = await entrarSoAqui()
     const antes = l.carregar.mock.calls.length
     l.terminou()

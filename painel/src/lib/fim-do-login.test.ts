@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { Computador, Evento } from "@/dados/tipos"
-import { computadorDaPessoa, fimDoLogin, lembrarComputador, naOrdemDoLogin } from "./fim-do-login"
+import { computadorDaPessoa, fimDoLogin, guardaAteSoltar, lembrarComputador, naOrdemDoLogin } from "./fim-do-login"
 
 const LOGIN = "81f8d17e6e0e8e970db8152eca47a87c"
 const pedido = { loginId: LOGIN, computadorId: "pc-a", contaId: "conta-1", email: "x@exemplo.com" }
@@ -38,6 +38,15 @@ describe("fimDoLogin: o que os eventos provam", () => {
     expect(fimDoLogin([doAgente, terminou("39:35")], pedido)).toEqual({ fase: "entrou" })
   })
 
+  it("a conta em uso noutro computador: o login novo espera neste, até a nuvem guardar", () => {
+    const espera = (em: string, extra: Evento["dados"] = {}) => terminou(em, { espera: true, ...extra })
+    expect(fimDoLogin([espera("39:36"), terminou("39:35")], pedido)).toEqual({ fase: "espera" })
+    // os dois saem juntos do computador, e a ordem de chegada pode trocar
+    expect(fimDoLogin([terminou("39:36"), espera("39:35")], pedido)).toEqual({ fase: "espera" })
+    expect(fimDoLogin([espera("39:36", { login_id: "outro" }), terminou("39:35")], pedido)).toEqual({ fase: "entrou" })
+    expect(fimDoLogin([guardou("52:00"), espera("39:36"), terminou("39:35")], pedido)).toEqual({ fase: "guardado" })
+  })
+
   it("conta nova: vale pelo e-mail, inteiro", () => {
     const nova = { ...pedido, contaId: null }
     expect(fimDoLogin([guardou("39:36"), terminou("39:35")], nova)).toEqual({ fase: "guardado" })
@@ -68,6 +77,12 @@ describe("em qual computador o login abre", () => {
     expect(ids(naOrdemDoLogin([a, b, c], { atrasado: () => false, abre: { a: false }, daPessoa: "c" }))).toBe("cba")
     // atrasado vai para o fim, mesmo sendo o da pessoa; e quem não abre janela, só depois de quem abre
     expect(ids(naOrdemDoLogin([a, b, c], { atrasado: (x) => x.id === "c", abre: { a: false }, daPessoa: "c" }))).toBe("bac")
+  })
+
+  it("só a partir da 0.34.4 o computador guarda o login novo até a conta ser solta", () => {
+    const na = (versao: string | null) => guardaAteSoltar({ id: "a", versao } as unknown as Computador)
+    expect([na("0.34.3"), na(null), guardaAteSoltar(undefined)]).toEqual([false, false, false])
+    expect([na("0.34.4"), na("0.35.0"), na("1.0.0")]).toEqual([true, true, true])
   })
 
   it("lembra, neste navegador, onde a pessoa entrou pela janela", () => {

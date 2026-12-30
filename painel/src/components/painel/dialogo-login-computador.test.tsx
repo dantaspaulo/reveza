@@ -40,7 +40,8 @@ const LOGIN = "login-1"
 /** Os computadores da demonstração, todos vistos agora; `ligados` diz quais e em que ordem. */
 function estadoCom(base: Instantaneo, ligados: string[], conta: Partial<Conta> & { id: string }): Instantaneo {
   const agora = new Date().toISOString()
-  const pcs = ligados.map((id) => ({ ...base.computadores.find((c) => c.id === id)!, vistoEm: agora, revogado: false, atribuicao: null }))
+  // antes da 0.34.4, em que o computador passou a guardar o login novo de uma conta em uso noutro
+  const pcs = ligados.map((id) => ({ ...base.computadores.find((c) => c.id === id)!, vistoEm: agora, revogado: false, atribuicao: null, versao: "0.34.3" }))
   const fora = base.computadores.filter((c) => !ligados.includes(c.id)).map((c) => ({ ...c, vistoEm: null, atribuicao: null }))
   return {
     ...base,
@@ -424,12 +425,13 @@ describe("o computador que não abre janela (0.34.3)", () => {
     })
     return [...document.body.querySelectorAll("[role=option]")].map((o) => o.textContent)
   }
-  const com = (abre: Record<string, boolean> | Error, ligados = ["pc-notebook", "pc-desktop"], dona = "pc-desktop", extra: Partial<Conta> = {}) => {
+  const naVersao = (e: Instantaneo, versao: string) => ({ ...e, computadores: e.computadores.map((c) => ({ ...c, versao })) })
+  const com = (abre: Record<string, boolean> | Error, ligados = ["pc-notebook", "pc-desktop"], dona = "pc-desktop", extra: Partial<Conta> = {}, versao = "0.34.3") => {
     const s = vi.spyOn(FonteDemo.prototype, "janelasDoLogin")
     if (abre instanceof Error) s.mockRejectedValue(abre)
     else s.mockResolvedValue(abre)
     return montar((b) => {
-      const estado = estadoCom(b, ligados, { id: CONTA, precisaLogin: true, posse: posse(dona), ...extra })
+      const estado = naVersao(estadoCom(b, ligados, { id: CONTA, precisaLogin: true, posse: posse(dona), ...extra }), versao)
       return { estado, conta: daBase(estado, CONTA) }
     })
   }
@@ -455,6 +457,18 @@ describe("o computador que não abre janela (0.34.3)", () => {
     })
     expect(texto()).not.toContain("não fica guardado")
     expect(texto()).toContain("Entrar agora troca por um login novo")
+  })
+
+  it("o computador guarda o login novo até a conta ser solta (0.34.4), e o aviso diz isso", async () => {
+    const { base, desenhar } = await com({ "pc-desktop": false }, undefined, undefined, {}, "0.34.4")
+    expect(texto()).toContain("Entrando por Notebook, o login novo fica guardado nele e passa a valer sozinho quando Desktop soltar a conta. Para valer já, escolha Desktop.")
+    await desenhar(naVersao(estadoCom(base, ["pc-notebook", "pc-desktop"], { id: CONTA, precisaLogin: true, posse: posse("pc-desktop") }), "0.34.3"))
+    expect(texto()).toContain("o login novo não fica guardado")
+  })
+
+  it("o login do agy não espera no computador: segue dizendo que não fica", async () => {
+    await com({}, ["pc-desktop"], "pc-notebook", { provedor: "agy" }, "0.34.4")
+    expect(texto()).toContain("Entrando por Desktop, o login novo não fica guardado.")
   })
 
   it("em uso num computador desligado: o aviso não manda escolher quem não está na lista", async () => {

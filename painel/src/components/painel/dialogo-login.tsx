@@ -37,7 +37,7 @@ import { useAcao, useAgora, useDados, useEstado } from "@/dados/contexto"
 import { estadoComputador, podeReceberPedido, provedorDaConta } from "@/dados/derivados"
 import type { AcaoComando, Comando, Computador, Conta, Provedor } from "@/dados/tipos"
 import { useT } from "@/i18n"
-import { computadorDaPessoa, lembrarComputador, naOrdemDoLogin, type OndeAbrir } from "@/lib/fim-do-login"
+import { computadorDaPessoa, guardaAteSoltar, lembrarComputador, naOrdemDoLogin, type OndeAbrir } from "@/lib/fim-do-login"
 import { fmtDiaMesHora } from "@/lib/formato"
 import { loginRenovado, prazoDoLogin } from "@/lib/prazo-login"
 
@@ -353,7 +353,8 @@ export function DialogoLogin({
     }
   }
 
-  const entrou = fim.fase === "entrou" || fim.fase === "guardado"
+  const espera = fim.fase === "espera"
+  const entrou = fim.fase === "entrou" || espera || fim.fase === "guardado"
   const pronto = conectada || fim.fase === "guardado"
   const naoDeu = !pronto && fim.fase === "erro"
   const aviso = !pronto && fim.fase === "esperando" ? fim.aviso : null
@@ -421,25 +422,38 @@ export function DialogoLogin({
     ]
       .filter(Boolean)
       .join(" ")
+  const textoEspera = () =>
+    [
+      comOutro
+        ? t("contas.login.espera.emUso", { computador: nomePc, outro: comOutro.nome })
+        : t("contas.login.espera.semNome", { computador: nomePc }),
+      alvo && !alvo.precisaLogin ? oLoginDeAntes() : null,
+    ]
+      .filter(Boolean)
+      .join(" ")
+  // o login do agy não espera no computador: lá, o que não se guardou na hora se perde
+  const ficaGuardado = !agy && guardaAteSoltar(estado.computadores.find((c) => c.id === pc))
   const andamento = pronto
     ? renovada && alvo?.loginAte
       ? t("contas.login.renovada", { ate: fmtDiaMesHora(alvo.loginAte, idioma) })
       : t("contas.login.conectada")
     : naoDeu
       ? ((fim.fase === "erro" && fim.texto) || t("contas.login.naoDeu"))
-      : naoGuardou
-        ? textoNaoGuardou()
-        : entrou
-          ? t("contas.login.guardando")
-          : esgotou
-            ? t("contas.login.esgotou")
-            : aviso
-              ? aviso
-              : estadoCmd === "feito" && janela
-                ? textoDaJanela(t, janela, nomePc, email.trim().toLowerCase())
-                : estadoCmd
-                  ? t(`contas.login.estados.${estadoCmd}`)
-                  : null
+      : espera
+        ? textoEspera()
+        : naoGuardou
+          ? textoNaoGuardou()
+          : entrou
+            ? t("contas.login.guardando")
+            : esgotou
+              ? t("contas.login.esgotou")
+              : aviso
+                ? aviso
+                : estadoCmd === "feito" && janela
+                  ? textoDaJanela(t, janela, nomePc, email.trim().toLowerCase())
+                  : estadoCmd
+                    ? t(`contas.login.estados.${estadoCmd}`)
+                    : null
   const rotuloDoPc = (c: Computador) =>
     atrasado(c)
       ? t(semJanela(c.id) ? "contas.login.computadorAtrasadoSemJanela" : "contas.login.computadorAtrasado", { computador: c.nome })
@@ -537,8 +551,8 @@ export function DialogoLogin({
               {pcLigado && comOutro ? (
                 <Alert>
                   <AlertDescription>
-                    {t("contas.login.ficaDeFora", { computador: nomePc, outro: comOutro.nome })}
-                    {podeEscolher ? ` ${t("contas.login.escolhaOutro", { outro: comOutro.nome })}` : null}
+                    {t(ficaGuardado ? "contas.login.ficaGuardado" : "contas.login.ficaDeFora", { computador: nomePc, outro: comOutro.nome })}
+                    {podeEscolher ? ` ${t(ficaGuardado ? "contas.login.paraValerJa" : "contas.login.escolhaOutro", { outro: comOutro.nome })}` : null}
                   </AlertDescription>
                 </Alert>
               ) : conta && prazo && prazo.fase !== "longe" ? (
@@ -558,7 +572,7 @@ export function DialogoLogin({
           <div className="flex flex-col gap-4">
             <p className="text-sm font-semibold">{t("contas.login.pedidoEm", { computador: nomePc })}</p>
             <div className="flex items-start gap-3 rounded-lg border p-3 text-sm" role="status" aria-live="polite">
-              {pronto || (pedindo && !janela?.aberto) ? (
+              {pronto || espera || (pedindo && !janela?.aberto) ? (
                 <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-ok" />
               ) : falhou ? (
                 <XCircleIcon className="mt-0.5 size-4 shrink-0 text-erro" />

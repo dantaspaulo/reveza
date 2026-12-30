@@ -3,6 +3,7 @@
 // nuvem registra outro quando guarda o login novo. Os dois são precisos: a conta em uso noutro computador termina o login e não
 // o guarda, e aí "Pronto" seria mentira (30/12/2026).
 
+import { compararVersao } from "@/dados/derivados"
 import type { Computador, Evento } from "@/dados/tipos"
 
 export type FimDoLogin =
@@ -10,6 +11,8 @@ export type FimDoLogin =
   | { fase: "esperando"; aviso: string | null }
   /** Terminou no computador; a nuvem ainda não disse que guardou. */
   | { fase: "entrou" }
+  /** A conta está em uso noutro computador: o login novo ficou guardado neste, que o manda sozinho quando ela for solta (0.34.4). */
+  | { fase: "espera" }
   | { fase: "guardado" }
   | { fase: "erro"; texto: string | null }
 
@@ -38,7 +41,8 @@ export function fimDoLogin(eventos: Evento[], pedido: PedidoDeLogin): FimDoLogin
       Date.parse(e.em) >= Date.parse(fim.em) - JUNTOS_MS &&
       (pedido.contaId ? e.dados.conta === pedido.contaId : e.texto.startsWith(`${pedido.email} (`))
   )
-  return { fase: guardou ? "guardado" : "entrou" }
+  if (guardou) return { fase: "guardado" }
+  return { fase: daqui.some((e) => e.dados.login_id === pedido.loginId && e.dados.espera === true) ? "espera" : "entrou" }
 }
 
 /** O que se sabe de cada computador na hora de escolher onde o login abre. */
@@ -56,6 +60,11 @@ export function naOrdemDoLogin(
 ): Computador[] {
   const peso = (c: Computador) => (atrasado(c) ? 4 : 0) + (abre[c.id] === false ? 2 : 0) + (c.id === daPessoa ? 0 : 1)
   return [...computadores].sort((a, b) => peso(a) - peso(b))
+}
+
+/** O computador guarda o login novo de uma conta em uso noutro até ela ser solta (agente 0.34.4). Antes, ele se perdia. */
+export function guardaAteSoltar(pc: Computador | undefined): boolean {
+  return compararVersao(pc?.versao || "0", "0.34.4") >= 0
 }
 
 const CHAVE = "reveza.login.computador"

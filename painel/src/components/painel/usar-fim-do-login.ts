@@ -38,7 +38,7 @@ export function useFimDoLogin(pedido: (PedidoDeLogin & { desde: string }) | null
   const loginId = pedido?.loginId ?? null
   const fim = lido && lido.loginId === loginId ? lido.fim : ESPERANDO
   const { fase } = fim
-  const parar = !aberto || (naLista && fase === "entrou")
+  const parar = !aberto || (naLista && (fase === "entrou" || fase === "espera"))
   const atual = React.useRef(pedido)
   React.useLayoutEffect(() => {
     atual.current = pedido
@@ -59,7 +59,8 @@ export function useFimDoLogin(pedido: (PedidoDeLogin & { desde: string }) | null
           const eventos = p ? await comPrazo(fonte.eventosDoLogin(p.computadorId, p.desde)) : []
           if (!vivo || !p) return
           const fim = fimDoLogin(eventos, p)
-          acabou = fim.fase === "guardado" || fim.fase === "erro"
+          // o que espera pode levar horas: daí em diante quem conta é a releitura do painel, pela data do login
+          acabou = fim.fase === "guardado" || fim.fase === "espera" || fim.fase === "erro"
           setLido({ loginId, fim })
         } catch {
           // uma leitura que não veio: a próxima vez pergunta de novo
@@ -99,9 +100,9 @@ export function useFimDoLogin(pedido: (PedidoDeLogin & { desde: string }) | null
   // o resto do painel (a lista de contas, quem está com ela, a data) acompanha. O login só de um computador não tem evento de
   // guardado: quem o mostra é a releitura, que por isso se repete enquanto ele não aparece
   React.useEffect(() => {
-    if (parar || (fase !== "entrou" && fase !== "guardado")) return
+    if (parar || fase === "esperando" || fase === "erro") return
     void recarregar()
-    if (fase === "guardado" || naoGuardou) return
+    if (fase !== "entrou" || naoGuardou) return
     const id = setInterval(() => void recarregar(), RELER_MS)
     return () => clearInterval(id)
   }, [fase, naoGuardou, parar, recarregar])
