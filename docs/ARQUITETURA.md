@@ -1666,10 +1666,19 @@ Modo demonstração: `?demo=1` ou instalação `--demo` liga dados de exemplo ge
 
 No plano grátis do Supabase o banco tem pouca memória, e o que passa dela vai para o disco, que tem um orçamento
 diário de leitura e escrita. O tamanho dos dados pesa pouco; o que pesa é a quantidade de leituras e gravações.
-- O painel (`dados/contexto.tsx`) relê o instantâneo pelo aviso do tempo real, no máximo a cada 15 s. Com a aba
-  escondida não relê (nem pelo aviso nem pelo relógio) e relê uma vez ao voltar. A rede de segurança relê a cada 30 s com o
-  tempo real caído e a cada 5 minutos com ele ligado (ele pode perder um aviso sem cair). As consultas que dependem do
-  instantâneo (uso de hoje, conselheiro de contas) seguem a mesma regra, porque só releem quando ele muda.
+- O painel (`dados/contexto.tsx`) relê o instantâneo a cada 30 s com a aba visível. Com a aba escondida não relê, e relê
+  uma vez ao voltar; relê também quando a rede volta e depois de cada ação. As consultas que dependem do instantâneo
+  (uso de hoje, conselheiro de contas) seguem a mesma regra, porque só releem quando ele muda.
+- O painel não usa o Realtime do Supabase (0.34.2). Até a 0.34.1 ele abria um canal para sete tabelas e, com o canal
+  "inscrito", relia só a cada 5 minutos. O aviso não chegava: a publicação `supabase_realtime` nasce vazia, nem o
+  instalador nem as migrações põem tabela nela, e o canal responde `SUBSCRIBED` do mesmo jeito (o erro vem depois, num
+  evento `system`). Publicar as tabelas não compensa: `computadores` e `uso_janelas` são gravadas a cada busca de cada
+  computador, o banco passaria a decodificar e a conferir a regra de membro em cada gravação para cada painel aberto,
+  também com a aba escondida, e o aviso sem parar faria o painel reler a cada 15 s, o dobro de leituras.
+- Ligado, atrasado ou parado (`estadoComputador`, em `dados/derivados.ts`): ligado enquanto o último sinal cabe no
+  ritmo da busca (`intervalo_s`) mais 25 s, e nunca menos de 30 s; atrasado até 2 minutos, a mesma régua da nuvem;
+  parado depois disso. O ligado e o atrasado recebem pedidos (Entrar, liberar um computador novo). A nuvem entrega um
+  pedido só nos primeiros 2 minutos; passado isso sem resposta, a tela o dá por vencido (`useComando`).
 - A agenda grava uma linha por execução em `cron.job_run_details`, que o pg_cron nunca apaga (umas 5 mil por dia). A
   tarefa `reveza-limpeza-registro` (migração 0063, só no Supabase, 04:37 UTC) apaga as execuções terminadas há mais
   de 3 dias das tarefas do Reveza e das que já não existem; a em andamento e o registro de tarefas de outros sistemas

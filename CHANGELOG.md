@@ -7,6 +7,26 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.34.2 · 30/12/2026
+
+Conserto do painel. Com os computadores ligados e em dia, o Entrar de novo podia responder "Nenhum computador ligado agora", e as
+telas mostravam "Atrasado" ou "Parado" em quem estava funcionando, até por alguns minutos. A troca de conta não era afetada: ela é
+decidida na nuvem. Só o painel muda; o programa dos computadores e a nuvem são os mesmos.
+
+### O que muda
+
+- **"Ligado" acompanha o "Tempo de atualização"** (Troca automática, Mais ajustes). O painel dava o computador por atrasado com mais
+  de 30 segundos sem notícia, um limite feito para quem conversa com a nuvem a cada 5 segundos. Com o tempo em 30 segundos, todos
+  passavam do limite sem ter atrasado nada, e sumiam da lista do Entrar. Agora o limite é o tempo escolhido mais 25 segundos.
+- **O Entrar aceita o computador atrasado.** Até 2 minutos sem notícia ele continua na lista, com "(atrasado)" ao lado, e pega o
+  pedido quando voltar a conversar com a nuvem. Com outro em dia, ele só é usado se você o escolher. Vale também no "Entrar neste
+  computador" e na escolha de quem libera um computador novo.
+- **O pedido que o computador não pegou em 2 minutos diz isso na tela.** A nuvem não o entrega mais depois desse tempo, e a janela
+  ficava esperando sem fim. Atualizar, Corrigir e Rodar agora dizem o mesmo, no lugar de "expirado" ou de nada.
+- **O painel aberto relê a nuvem a cada 30 segundos.** Desde a 0.26.1 ele podia ficar 5 minutos sem reler, contando com um aviso ao
+  vivo do banco que a instalação do Reveza nunca ligou: o canal dizia "inscrito", e nada chegava. O canal saiu, e com ele as
+  consultas que fazia à toa no banco. Com a aba escondida o painel segue sem reler, e relê na hora em que você volta.
+
 ## 0.34.1 · 27/12/2026
 
 Conserto para quem usa a opção "Emprestar a conta de um computador fora do ar" (Troca automática, Mais ajustes). Algumas vezes por
