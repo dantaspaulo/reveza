@@ -198,6 +198,14 @@ computer on an older version) has no date and no alert. `rvz_vigiar_login_vence`
 may stop, one message for all accounts at that moment; a new date resets them. The panel shows the date under Accounts, one banner on
 the overview, and an invitation in the sign-in dialog, where the date moving forward is the proof that an early sign-in worked.
 
+Since 0.34.4 the date also says which of two sign-ins of the same account was made last (`maisNovo`): the one that ends more than 5 days
+later. Access validity alone does not, because every renewal moves it, and an old sign-in passed for the newer one. Closer than that, the
+access decides. Signing in on computer B to an account computer A is using: the cloud refuses it, because only the computer holding the
+account may replace its sign-in. The new one stays on B, marked (`loginEspera`), and B tries again at most every 5 minutes: once A
+releases the account, B compares with the vault, proves that the sign-in still opens the account, uploads and registers it. If it was
+refused meanwhile, the one in the vault goes back to the folder and the refused one is kept in a separate copy. The panel hears about the
+wait in a second event of the same sign-in (`espera: true`).
+
 ## 7. Cloud: tables (all with RLS on)
 
 | Table | Who reads | Who writes |

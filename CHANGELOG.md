@@ -7,6 +7,26 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.34.4 · 30/12/2026
+
+Conserto para quem usa a mesma conta em mais de um computador. Entrar de novo pelo computador B numa conta que o computador A estava usando
+não adiantava: a nuvem recusava o login novo sem avisar, e ele se perdia quando a conta voltava para o B. Mudam o programa dos computadores
+e o painel; a nuvem é a mesma.
+
+### O que muda
+
+- **O login novo não se perde mais.** Ele fica guardado no computador em que você entrou e vai para a nuvem sozinho, em até 5 minutos,
+  quando o outro soltar a conta. Ninguém perde o acesso no meio: quem está com ela segue com o login de antes até trocar.
+- **Entre dois logins da mesma conta, vale o que foi feito por último.** O Reveza olhava só a validade do acesso, que anda a cada
+  renovação, e um login perto de acabar passava por mais novo que o de hoje. Agora ele olha a data em que cada login acaba.
+- **Antes de trocar, o Reveza confere que o login guardado ainda abre a conta.** Se ele foi cancelado enquanto esperava, fica valendo o que a
+  conta já usava.
+- **A tela diz o que vai acontecer.** Antes de você clicar, ela avisa que a conta está em uso noutro computador e que o login novo espera.
+  Depois, diz em qual ele ficou guardado. Com o computador numa versão anterior a esta, o aviso segue sendo que ele não fica.
+
+Vale com todos os computadores nesta versão. Um que ainda esteja na anterior pode voltar com o login de antes até se atualizar; o novo fica
+guardado no outro e entra depois.
+
 ## 0.34.3 · 30/12/2026
 
 Conserto do Entrar pelo painel. A janela do login abria no computador e a pessoa entrava, mas a tela não ficava sabendo e seguia pedindo um

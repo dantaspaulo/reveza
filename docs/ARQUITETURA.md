@@ -102,7 +102,10 @@ O token de renovação gira a cada uso. Dois computadores com a mesma cópia que
   Corrigir lê na hora.
 - A cópia mais nova vence (0.16.4). Ao pegar a posse, o computador compara a cópia local com a do cofre: a local com
   token de renovação e validade mais longa é um login mais novo (entrada de novo feita aqui, renovação que não chegou a
-  subir) e fica, e é ela que sobe ao cofre ao soltar; senão vale a do cofre. Antes, a do cofre sempre passava por cima:
+  subir) e fica, e é ela que sobe ao cofre ao soltar; senão vale a do cofre. Desde a 0.34.4, quando as datas em que os dois
+  logins acabam (6m) diferem em mais de 5 dias, é a data que decide, em toda comparação (`maisNovo`): a validade do acesso de um
+  login velho anda a cada renovação, e passava a do novo. A cópia já recusada aqui não ganha pela data, mas perde por ela. Antes, a do
+  cofre sempre passava por cima:
   em 16/11/2026 um login refeito num computador nunca chegou ao cofre, e os outros seguiram recebendo a cópia cancelada.
   A devolução recusada por "sem posse" (a posse venceu e outro pegou) larga a posse local e avisa uma vez, sem repetir
   a cada busca; a retomada para devolver na saída que a nuvem recusa volta a tentar 5 minutos depois.
@@ -198,7 +201,7 @@ O token de renovação gira a cada uso. Dois computadores com a mesma cópia que
   antiga sai em seguida, e o login novo tem de estar guardado. O acesso que venceu na espera se renova antes
   (`renovarNaEspera`), porque sem essa prova um login morto tomaria o lugar do bom; se não renovar em 3 horas, sai um aviso, e
   nada é apagado. O login que esperou, numa conta que já está neste computador, só vai à nuvem com a posse curta dela, que o
-  compara com o do cofre: fica o que vence depois. Uma versão de antes ignora a anotação, e a varredura dela adota a pasta como
+  compara com o do cofre: fica o mais novo. Uma versão de antes ignora a anotação, e a varredura dela adota a pasta como
   adotava.
 - No macOS, a pasta de uma conta se lê como o Claude Code a lê (0.33.3): o chaveiro e, se ele responde que não há nada, o
   `.credentials.json` da pasta. Com o chaveiro trancado, o login termina com "Login successful" e vai para esse arquivo (medido
@@ -1031,8 +1034,24 @@ que ele pode parar até 3 dias antes dela.
   no lugar, e ele tenta de novo. Só lê o chaveiro quando a versão da conta muda. O login próprio (5b) fica de fora: é outro login.
 - **Entrar de novo na conta em uso** (`Trocador.porEmUso`): o login novo entra na principal, ou na trilha, antes de a conta mudar de
   pasta. Só na pasta, as sessões e o cofre seguiam com o de antes, e a troca seguinte o gravava por cima do novo. Se a entrada não se lê
-  ou não grava, nada muda, e o login espera (0.33.3). Entre o que esperou e o que está em uso, fica o que acaba depois: renovar adia a
-  validade do acesso, e não a data do login.
+  ou não grava, nada muda, e o login espera (0.33.3). Entre o que esperou e o que está em uso, fica o mais novo.
+- **Qual de dois logins foi feito por último** (`maisNovo`, 0.34.4): o que acaba mais de 5 dias depois. Renovar adia a validade do
+  acesso, e não a data do login. Mais perto que isso a data não diz (um login pode nascer com 27 dias e o anterior com 30), e decide
+  o acesso: quem ainda renova ganha do que morreu. Sobra um caso raro: o de antes, com menos de 5 dias de diferença, renovou depois de a
+  pessoa entrar e só então morreu. Ele ganha, a conta segue pedindo login, e o novo fica em `~/.reveza/copias`.
+- **Entrar de novo na conta em uso noutro computador** (0.34.4): a nuvem recusa o registro, porque só quem está com a conta troca o
+  login dela. O login novo fica na pasta deste, a conta ganha `loginEspera` no estado, e a busca refaz o registro no máximo a cada
+  5 min (`registrarEsperando`): com a posse curta, compara com o cofre, prova que o login ainda abre a conta (renova o acesso, se
+  venceu), sobe e registra, o que também tira o "precisa entrar de novo". Quem usa a conta segue com o login de antes até soltá-la,
+  e recebe o novo na próxima vez.
+  - Se o do cofre ganhar (a pessoa entrou de novo também lá), ou se o daqui for recusado à espera, nada se registra: o do cofre volta
+    para a pasta, e o daqui vai para uma cópia à parte. A marca só sai com o do cofre gravado. A nuvem não ouve essa recusa: ela não é
+    do login que a conta usa, e tiraria do rodízio uma conta que funciona.
+  - Vencido e sem dar para renovar agora, ele segue esperando, com uma prova a cada 30 min.
+  - Marcado, e recusado ou vencido, ele não sobe por caminho nenhum (`devolver`), e a posse curta solta a conta mesmo sem ter o que subir.
+    A lista de saída não cuida dele: quem pega a posse, prova e sobe é a busca.
+  - A nuvem ouve do mesmo login um segundo evento, com `espera: true`, para a tela. Antes, a recusa era calada, e o login se perdia
+    quando a conta voltava com o de antes.
 - **A nuvem só aceita a data do login de agora** (0078): a versão mandada tem de ser a do cofre. O computador que ficou com a cópia de
   antes do último Entrar tem outra versão. Na mesma versão vale a maior.
 - **A data não sobrevive ao login.** `contas.login_ate_versao` é a versão em que ela foi vista, e o agente a manda de novo a cada versão
@@ -1683,7 +1702,8 @@ diário de leitura e escrita. O tamanho dos dados pesa pouco; o que pesa é a qu
   do Entrar aberta, ela lê a cada 3 s só os eventos de login daquele computador, desde o pedido (índice `eventos_em`). São dois:
   o do agente, com o número do login e se deu certo, e o da nuvem quando `agente_registrar_conta` guarda o login novo. Só o
   segundo vale "Pronto": a conta em uso noutro computador termina o login e a nuvem recusa o registro. A tela avisa antes do
-  clique (`quemSegura`) e, se a pessoa seguir, diz que não foi guardado e o que é do login de antes. O login próprio não tem o segundo evento: a prova dele é a linha na nuvem.
+  clique (`quemSegura`) e, se a pessoa seguir, diz que o login novo ficou guardado no computador, à espera (`espera: true`, agente
+  0.34.4), ou, no computador de antes disso, que não foi guardado. O login próprio não tem o segundo evento: a prova dele é a linha na nuvem.
 - A agenda grava uma linha por execução em `cron.job_run_details`, que o pg_cron nunca apaga (umas 5 mil por dia). A
   tarefa `reveza-limpeza-registro` (migração 0063, só no Supabase, 04:37 UTC) apaga as execuções terminadas há mais
   de 3 dias das tarefas do Reveza e das que já não existem; a em andamento e o registro de tarefas de outros sistemas
