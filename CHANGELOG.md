@@ -7,6 +7,25 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.34.7 · 31/12/2026
+
+Mais três cuidados com chave e senha. Mudam o programa dos computadores e a nuvem, e não há nada a fazer.
+
+### O que muda
+
+- **Cada computador confere os próprios registros.** Uma vez por dia o Reveza procura na pasta de registros dele algo com cara de senha, chave ou
+  login. Se achar, a página Saúde do painel e o `reveza doctor` dizem quantos e de que tipo, e o que fazer. O valor nunca aparece, nem um pedaço dele.
+  A busca reconhece o formato das chaves mais comuns; uma senha sem formato próprio passa sem ser vista.
+- **Um computador que você revogou pode voltar.** Antes, se ele ainda tivesse a chave do cofre, a volta parava num erro. Agora é o caminho de um
+  computador novo: no painel, Computadores, Ligar computador novo; nele, o instalador com `--ligar`; e o código que aparece na tela é digitado num
+  computador que já está dentro. Sem isso ele continua de fora, como antes.
+- **A chave do cofre só é criada quando a nuvem confirma que ainda não existe uma.** Se ela não responder, o comando tenta de novo por 2 minutos e
+  avisa, em vez de criar uma segunda chave, que um computador não abriria do outro.
+- **Limpeza do histórico de gravações do painel.** A nuvem guardava para sempre uma linha por mudança feita em projetos e pastas. Agora apaga, uma vez
+  por dia, as que têm mais de 90 dias. Contas, projetos, computadores e uso não são tocados.
+
+Para quem mantém o código: os testes passam a rodar no Node 24. Para usar o Reveza, o mínimo continua o Node 20.19.
+
 ## 0.34.6 · 31/12/2026
 
 Conserto do computador que ficava sem trocar de conta depois de uma falha rápida da nuvem. De hora em hora cada computador renova o acesso

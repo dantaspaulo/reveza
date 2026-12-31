@@ -65,6 +65,10 @@ Rules inherited from the router (proven on October 10 and 11, with a test):
   the new computer's id) and delivers it through the cloud, which sees ciphertext only and erases the envelope on the
   first read. The new one only opens an envelope made with its own drawn part and still checks the fingerprint of `K`
   against the installation's before storing it. Details in section 8.
+- One key per installation (0.34.7): `reveza cofre iniciar` creates `K` only when the cloud ANSWERS that there is none (`agente_registrar` accepted
+  and `agente_cofre_impressao` came back empty). A blocked sign-in, no network or a server error is not an answer: it tries 4 times over about 2
+  minutes and leaves without creating. It does not create one either when the access is refused, or when the installation uses the cloud and this
+  computer's access is not in the keychain. A second key would split the vault: what one computer stored, the other could not open.
 - Emergency (a computer already linked that lost `K`): the **emergency phrase** of 6 words. The computer that has `K`
   generates the words (`reveza ligar --mostrar-frase`), derives a key with scrypt and publishes `K` wrapped for 10
   minutes; the other one types the words (`reveza ligar --frase`) and unwraps it. The phrase does not go to the cloud and
@@ -72,6 +76,15 @@ Rules inherited from the router (proven on October 10 and 11, with a test):
   request).
 - Lost every computer: the vault does not come back (that is the price of the cloud not being able to read it). The
   accounts are connected again through the official sign-in.
+- **Secrets in the logs** (0.34.7, `agente/src/registros.ts`): the agent does not write secrets to the log, but the log of a resumed session is the
+  assistant's output, and anything can be in there. Once a day (hourly while something is found), with or without the cloud, each computer looks in
+  `~/.reveza/logs` for whatever has the shape of a secret: assistant sign-in, API key, signed session, private key, sign-in code, password inside an
+  address and keys of common services. The `registros` check of `doctor` says ONLY how many different values and of what kind. The value, a piece of it,
+  a hash of it, the file name (a resumed session's name carries the session id) and the system's error message never leave the search, because the
+  check goes to the cloud and to the panel's Health page. Run now, Fix and `reveza doctor` search on the spot; `--so-ver` reads the last one. It only
+  reads: replacing what leaked and deleting the log is up to the person. It reads in 256 KB pieces and yields between them (the agent keeps answering
+  the sessions), at most 32 MB and 20 s, from the newest log to the oldest, and says how much was left out. It does not follow links. The cloud's public
+  key does not count. Limit: the vault key and the computer's password have no shape of their own, and the search does not recognize them.
 
 ## 5. Account ownership (one account, one computer at a time)
 
@@ -404,6 +417,12 @@ waiting for the publication, failed with the reason, cloud from before 0.3.0).
   5. The new computer reads the envelope once (the database erases it), decrypts it with the private key and the drawn
      part, checks the fingerprint against `cofre_impressao` and stores `K` in the keychain; only then does it register
      as a computer. The panel follows it through `ligacao_pedidos` (without the public key and without the envelope).
+  - A revoked computer that comes back (0.34.7): it is this same path, from the start. Revoking bans the old access, and the key `K` it still has in the
+    keychain is no shortcut at any step: the cloud is what stops it (`agente_registrar` refuses the new access until it reads an envelope delivered by a
+    computer already in), and nothing changed there. Only the command changed: `reveza ligar` on a computer that has `K` tried to let another computer
+    in and stopped; now, if the cloud says it has not received the key yet, it asks to join and shows the code. Blocked or offline does not become a
+    request, and whoever is asking lets nobody in. The same key is not stored again; if it is another one (another installation), the previous key stays
+    in the keychain as `chave-cofre-antes-<start of the fingerprint>`. The agent uses the new access when the service restarts (the installer does it).
   What a leaked code can do: the `rvzc_` before use lets someone register a public key in the request (the real computer
   then gets an error, and the computer approving it does not have the intruder's code on screen); after use, the request does
   not accept another key. It does not open the vault and does not become an active computer. Whoever writes straight to

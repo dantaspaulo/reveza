@@ -70,6 +70,10 @@ Regras herdadas do roteador (provadas em 10 e 11/10, com teste):
   novo) e entrega pela nuvem, que só vê texto cifrado e apaga o envelope na primeira leitura. O novo só abre envelope
   feito com a parte sorteada dele e ainda confere a impressão de `K` contra a da instalação antes de guardar. Detalhes
   na seção 8.
+- Uma chave só por instalação (0.34.7): `reveza cofre iniciar` cria `K` apenas quando a nuvem RESPONDE que não há nenhuma (`agente_registrar`
+  aceitou e `agente_cofre_impressao` voltou vazia). Login barrado, sem rede ou erro do servidor não são resposta: tenta 4 vezes em uns 2 minutos
+  e sai sem criar. Também não cria com o acesso recusado, nem quando a instalação usa a nuvem e o acesso deste computador não está no chaveiro.
+  Uma segunda chave dividiria o cofre: o que um computador guardasse o outro não abriria.
 - Emergência (computador já ligado que perdeu `K`): a **frase de 6 palavras**. O computador que tem `K` gera as
   palavras (`reveza ligar --mostrar-frase`), deriva uma chave com scrypt e publica `K` embrulhado por 10 minutos; o
   outro digita as palavras (`reveza ligar --frase`) e desembrulha. A frase não vai à nuvem e não liga computador
@@ -87,6 +91,15 @@ Regras herdadas do roteador (provadas em 10 e 11/10, com teste):
   conferência `treino` do `doctor`, que a Saúde do painel já mostra sem mudança; `reveza doctor --so-ver` só lê o
   último, e `reveza doctor` faz um agora. Ficou de fora: avisar de conta parada sem leitura há 24 h (alarme falso em
   computador que não usa aquela conta; a que precisa de login já tem aviso).
+- **Segredo nos registros** (0.34.7, `agente/src/registros.ts`): o agente não escreve segredo no registro, mas o de uma retomada é a saída do
+  assistente, e ali cabe qualquer coisa. Uma vez por dia (de hora em hora enquanto houver achado), com nuvem ou sem, cada computador procura em
+  `~/.reveza/logs` o que tem formato de segredo: login do assistente, chave de API, sessão assinada, chave privada, código de login, senha dentro
+  de um endereço e chaves de serviços comuns. A conferência `registros` do `doctor` diz SÓ quantos valores diferentes e de que tipo. O valor, um
+  pedaço, um resumo dele, o nome do arquivo (o de uma retomada leva o id da sessão) e a mensagem de erro do sistema nunca saem da busca, porque
+  a conferência vai à nuvem e à Saúde do painel. O Rodar agora, o Corrigir e o `reveza doctor` procuram na hora; `--so-ver` lê a última. Só lê: quem
+  troca o que vazou e apaga o registro é a pessoa. Lê aos pedaços de 256 KB e devolve o processo entre um e outro (o agente responde às
+  sessões), no máximo 32 MB e 20 s, do registro mais novo para o mais velho, e diz quanto ficou de fora. Não segue atalho. A chave pública da nuvem
+  não conta. Limite: a chave do cofre e a senha do computador não têm formato próprio, e a busca não as reconhece.
 
 ## 5. Posse das contas (uma conta, um computador de cada vez)
 
@@ -535,6 +548,10 @@ pessoa, "operação já usada". Na tela, apagar um projeto salvo fica bloqueado 
 (apagaria por baixo do rascunho), e depois de uma recusa por leitura velha o Salvar espera o Descartar. Nuvem sem a
 0048: o painel lê sem revisão e grava pelas funções antigas. Painel aberto de versão anterior grava pelas antigas até
 recarregar; a revisão dele não existe, mas a tranca do caminho novo espera por ele.
+
+O resultado guardado serve por minutos (a mesma gravação repetida). Desde a 0.34.7, a tarefa `reveza-limpeza-cadastro` (0081, só no
+Supabase, 04:47 UTC) chama a `rvz_limpar_cadastro_operacoes` (0080) e apaga, só desta tabela, as gravações terminadas há mais de 90 dias. A
+sem fim fica. Ninguém de fora chama a função.
 
 Limites conhecidos: a revisão resume o conteúdo, então uma mudança e a volta exata dela entre a leitura da revisão e a
 das tabelas (frações de segundo) passariam (um contador por gatilho resolveria).
@@ -1537,6 +1554,12 @@ de status do mod).
   5. O computador novo lê o envelope uma vez (o banco o apaga), decifra com a chave privada e a parte sorteada,
      confere a impressão contra `cofre_impressao` e guarda `K` no chaveiro; só então se registra como computador. O
      painel acompanha por `ligacao_pedidos` (sem a chave pública e sem o envelope).
+  - Computador revogado que volta (0.34.7): o caminho é este mesmo, do começo. A revogação bane o acesso antigo, e a chave `K` que ele ainda tem no
+    chaveiro não vale de atalho em nenhum passo: quem barra é a nuvem (`agente_registrar` recusa o acesso novo até ele ler um envelope entregue por
+    um computador de dentro), e nada nela mudou. Mudou só o comando: `reveza ligar` num computador com `K` tentava liberar outro computador e parava;
+    agora, se a nuvem diz que ele ainda não recebeu a chave, ele pede para entrar e mostra o código. Barrado ou sem rede não vira pedido, e quem
+    está pedindo não libera ninguém. A chave igual não é regravada; se for outra (outra instalação), a de antes fica no chaveiro como
+    `chave-cofre-antes-<começo da impressão>`. O agente usa o acesso novo quando o serviço religa (o instalador religa sozinho).
   O que um código vazado consegue: o `rvzc_` antes do uso deixa registrar uma chave pública no pedido (o computador
   verdadeiro então recebe erro, e quem libera não tem o código do intruso na tela); depois do uso, o pedido não aceita
   outra chave. Não abre o cofre nem vira computador ativo. Quem escreve direto no banco (dono do banco, chave de
