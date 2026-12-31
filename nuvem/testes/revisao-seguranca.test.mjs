@@ -281,6 +281,55 @@ test("código de login some também quando o pedido vence sem o computador pegar
   assert.equal(linha.corpo.codigo, undefined);
 });
 
+// 0079: com o computador desligado, quem vence o pedido é a vigia
+test("código de login some em minutos mesmo com o computador desligado, e a vigia não mexe em mais nada", async () => {
+  const { b, admin, leitor } = await cenario();
+  const pc = await b.computador("pc");
+  const pedir = async (acao, corpo, minutos) => {
+    const { id } = await b.rpc(admin, "painel_comando", { p_computador: pc.pc, p_acao: acao, p_corpo: corpo });
+    if (minutos) await b.sql("update public.comandos set criado_em = now() - make_interval(mins => $2) where id = $1", [id, minutos]);
+    return id;
+  };
+  const codigo = { codigo: "CODIGO-1", login_id: "a1b2c3d4" };
+  const velho = await pedir("codigo_login", codigo, 3);
+  const velhoAgy = await pedir("codigo_login_agy", codigo, 3);
+  const novo = await pedir("codigo_login", codigo, 1);
+  const outro = await pedir("atualizar", {}, 3);
+  const linha = async (id) => (await b.como(leitor, "select estado::text as estado, corpo from public.comandos where id = $1", [id]))[0];
+  // um passo da vigia com defeito não segura este
+  await b.sql("alter table public.contas rename column sai_em to sai_em_x");
+  await b.sql("select public.vigiar()");
+  await b.sql("alter table public.contas rename column sai_em_x to sai_em");
+  for (const id of [velho, velhoAgy]) assert.deepEqual(await linha(id), { estado: "expirado", corpo: { login_id: "a1b2c3d4" } });
+  assert.deepEqual(await linha(novo), { estado: "pendente", corpo: codigo }, "o que ainda vale chega ao computador");
+  assert.equal((await b.rpc(pc, "agente_reservar_comando", { p_id: novo })).comando.corpo.codigo, "CODIGO-1");
+  assert.equal((await linha(outro)).estado, "pendente");
+  assert.equal((await b.rpc(pc, "agente_reservar_comando", { p_id: velho })).ok, false);
+  for (const quem of [pc, admin, "anon"]) await assert.rejects(b.como(quem, "select public.rvz_vencer_codigos()"), /permission denied/);
+  // e um defeito neste passo não segura os outros: o aviso de computador parado sai
+  await b.sql("create or replace function public.rvz_vencer_codigos() returns void language plpgsql as $$ begin raise exception 'defeito'; end $$");
+  await b.sql("update public.computadores set visto_em = now() - interval '10 minutes' where id = $1", [pc.pc]);
+  await b.sql("select public.vigiar()");
+  const [{ n }] = await b.sql("select count(*)::int as n from public.eventos where dados ->> 'motivo' = 'computador_parado' and dados ->> 'computador' = $1", [pc.pc]);
+  assert.equal(n, 1);
+});
+
+test("a 0079 tira o código que já esperava antes dela, e rodar de novo não muda nada", async () => {
+  const b = await banco({ ate: "0078" });
+  const admin = { id: await b.usuario("admin"), aal: "aal2" };
+  const pc = await b.computador("pc");
+  const { id } = await b.rpc(admin, "painel_comando", { p_computador: pc.pc, p_acao: "codigo_login", p_corpo: { codigo: "CODIGO-1", login_id: "a1b2c3d4" } });
+  await b.sql("update public.comandos set criado_em = now() - interval '9 days' where id = $1", [id]);
+  await b.sql("select public.vigiar()");
+  const corpo = async () => (await b.sql("select corpo from public.comandos where id = $1", [id]))[0].corpo;
+  assert.equal((await corpo()).codigo, "CODIGO-1", "antes dela, a vigia não olhava os pedidos");
+  await b.migrarDe("0079", { ate: "0079" });
+  const [{ pode }] = await b.sql("select has_function_privilege('authenticated', 'public.rvz_vencer_codigos()', 'execute') as pode");
+  assert.equal(pode, false, "fechada já nela, sem esperar as permissões da 0099");
+  await b.migrarDe("0079");
+  assert.deepEqual(await corpo(), { login_id: "a1b2c3d4" });
+});
+
 test("trocar agora pelo painel recusa conta pausada; API de admin sem duas etapas para quando a instalação exige", async () => {
   const { b, admin } = await cenario();
   const pc = await b.computador("pc");
