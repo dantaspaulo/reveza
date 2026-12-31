@@ -428,8 +428,8 @@ waiting for the publication, failed with the reason, cloud from before 0.3.0).
   - Mixed versions: an older computer does not send the key, and the panel sends the code as it is; an older panel does not encrypt, and the
     new computer accepts it. With the key in the answer, the panel encrypts or does not send (outside https the browser does not encrypt).
   - Limit: it protects from whoever reads the database. Whoever writes to it can replace the public key on the way. In the assistant's sign-in,
-    the code alone is not enough: exchanging it asks for the verifier (PKCE) that only the program that opened it has. In agy's, this
-    was not checked.
+    the code alone is not enough: exchanging it asks for the verifier (PKCE) that only the program that opened it has. So does agy's: it
+    generates the verifier and only sends the challenge (seen in its program, without a real sign-in).
   - The agent removes the pasted code from each line of the login output before keeping it (`CodigoDoLogin.limpar`): the message, the
     answer to the panel and, in agy, the event that goes to the cloud all come from there.
 - Public sign-up off; you only get in by invitation (single-use link, expires in 72 h).
@@ -437,6 +437,12 @@ waiting for the publication, failed with the reason, cloud from before 0.3.0).
 - Session: a 1-hour JWT with renewal; session list and "sign out of all" (it revokes the user's refresh tokens).
 - Computer: its own Auth user, role `computador`, a long random password in the computer's keychain; revoking the
   computer = disabling that user.
+  - Its session lives in the agent's transport (`SessaoDoComputador`, 0.34.6), not in the library, which drops it on any answer it does not
+    understand and keeps calling with the public key ("permission denied"). Each call carries the access in its header: no access, no call.
+  - One access request at a time. A failed renewal does not drop the session, only one the cloud really refuses. When blocked or refused, it
+    waits from 30 s to 10 min, separately for the renewal and for the password, because Supabase's protection blocks the two separately (12/31/2026).
+  - Without getting in, the agent says it is out of the cloud (`nuvem.online`), and `nuvem.semEntrar` says whether it is a
+    wait or a refusal. On a wait, the update does not roll back; on both, the doctor does not restart the service.
 - Personal API keys (for scripts and n8n): visible prefix, stored hash, scopes (`ler`, `trocar`), revocable.
 
 ## 9. Panel

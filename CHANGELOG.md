@@ -7,6 +7,25 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.34.6 · 31/12/2026
+
+Conserto do computador que ficava sem trocar de conta depois de uma falha rápida da nuvem. De hora em hora cada computador renova o acesso
+dele à nuvem. Se nessa hora o Supabase respondesse com uma página de aviso (excesso de pedidos, por exemplo), o computador perdia o acesso e
+não pedia outro: a conta em uso seguia a mesma até encher, o painel o mostrava parado, e só religar o Reveza resolvia. Vem desde a primeira
+versão. Muda só o programa dos computadores, e não há nada a fazer.
+
+### O que muda
+
+- **O computador volta sozinho.** Ele guarda o acesso que ainda vale, tenta renovar de novo e, se precisar, entra outra vez.
+- **Com excesso de pedidos, ele espera em vez de insistir:** 30 segundos, depois 1 minuto, 2, 4, 8 e 10, sem bater na nuvem no meio. E, quando
+  várias partes do programa precisam entrar ao mesmo tempo, sai um pedido só.
+- **O estado diz a verdade.** O `reveza status` e o `reveza doctor` diziam "nuvem online" com o computador do lado de fora. Agora mostram que ele
+  está sem a nuvem, e quando é ela que mandou esperar.
+- **Uma atualização feita durante a espera não volta para a versão anterior.**
+
+Se um computador seu parou de aparecer no painel, mas está ligado e com internet, é este o caso: ele também não recebe a atualização sozinho.
+Reinicie esse computador, e ele entra de novo e se atualiza.
+
 ## 0.34.5 · 31/12/2026
 
 Mais proteção para o código do login. Quem entra numa conta por outro aparelho cola no painel o código que a página do login mostra, e ele

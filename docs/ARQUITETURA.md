@@ -1560,7 +1560,8 @@ de status do mod).
   - Convivência: computador de antes não manda a chave, e o painel manda o código como ele é; painel de antes não cifra, e o computador novo
     aceita. Com a chave na resposta, o painel cifra ou não manda (fora do https o navegador não cifra).
   - Limite: protege de quem lê o banco. Quem escreve nele pode trocar a chave pública no caminho. No login do assistente, o código sozinho
-    não basta: a troca pelo login pede o verificador (PKCE) que só o programa que o abriu tem. No do agy, isso não foi conferido.
+    não basta: a troca pelo login pede o verificador (PKCE) que só o programa que o abriu tem. No do agy também: ele gera o
+    verificador e só manda o desafio (visto no programa dele, sem um login de verdade).
   - O agente tira o código colado de cada linha da saída do login antes de guardá-la (`CodigoDoLogin.limpar`): dela saem a mensagem, a
     resposta ao painel e, no agy, o evento que vai à nuvem.
 - Cadastro público desligado; entra só por convite (link de uso único, expira em 72 h).
@@ -1568,6 +1569,12 @@ de status do mod).
 - Sessão: JWT de 1 h com renovação; lista de sessões e "sair de todas" (revoga os refresh tokens do usuário).
 - Computador: usuário próprio do Auth, papel `computador`, senha aleatória longa no chaveiro do computador; revogar o
   computador = desativar esse usuário.
+  - A sessão dele fica no transporte do agente (`SessaoDoComputador`, 0.34.6), e não na biblioteca, que a larga em qualquer resposta que não
+    entende e segue chamando com a chave pública ("permission denied"). Cada chamada leva o acesso no cabeçalho: sem acesso, não há chamada.
+  - Um pedido de acesso por vez. A renovação que falha não larga a sessão, só a que a nuvem recusa de verdade. Barrado ou recusado, espera de
+    30 s a 10 min, à parte para a renovação e para a senha, porque a proteção do Supabase barra as duas em separado (31/12/2026).
+  - Sem entrar, o agente se diz fora da nuvem (`nuvem.online`), e `nuvem.semEntrar` diz se é espera
+    ou recusa. Na espera, a atualização não volta de versão; nas duas, o doctor não religa o serviço.
 - Chaves de API pessoais (para script e n8n): prefixo visível, hash guardado, escopos (`ler`, `trocar`), revogáveis.
 
 ## 9. Painel
