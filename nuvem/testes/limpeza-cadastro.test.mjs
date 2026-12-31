@@ -23,7 +23,7 @@ test("sai só a gravação terminada há mais de 90 dias; a de 89, a sem fim e a
   const b = await banco();
   const admin = { id: await b.usuario("admin"), aal: "aal2" };
   const pc = await b.computador("um");
-  await b.conta(pc, "a@exemplo.com", 10);
+  await b.conta(pc, "a@empresa.exemplo", 10);
   const guardar = async (quando, resultado) => {
     const id = randomUUID();
     await b.sql(`insert into public.cadastro_operacoes (id, autor, pedido, resultado, criado_em)
@@ -54,6 +54,14 @@ test("ninguém de fora chama a limpeza, nem o administrador", async () => {
   const pc = await b.computador("um");
   for (const quem of ["anon", admin, pc]) {
     await assert.rejects(b.como(quem, "select public.rvz_limpar_cadastro_operacoes()"), /permission denied/);
+  }
+});
+
+test("a 0080 já nasce fechada, sem esperar a migração final de permissões", async () => {
+  const b = await banco({ ate: "0080" });
+  for (const papel of ["anon", "authenticated"]) {
+    const [{ pode }] = await b.sql("select has_function_privilege($1, 'public.rvz_limpar_cadastro_operacoes()', 'execute') as pode", [papel]);
+    assert.equal(pode, false, `${papel} não pode chamar a limpeza`);
   }
 });
 

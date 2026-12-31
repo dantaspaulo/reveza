@@ -16,8 +16,8 @@ export const PROCURAR_S = 24 * 3600;
 export const PROCURAR_COM_ACHADO_S = 3600;
 
 /** O que uma busca lê no máximo (os registros mais novos primeiro, e de cada um o fim) e quanto ela pode durar. */
-export const TETO_BYTES = 32 * 1024 ** 2;
-export const PRAZO_BUSCA_MS = 20_000;
+export const TETO_BYTES = 256 * 1024 ** 2;
+export const PRAZO_BUSCA_MS = 30_000;
 /** Lido por vez: entre um pedaço e outro o agente volta a responder às sessões. */
 const PEDACO = 256 * 1024;
 /** O fim de um pedaço que se olha de novo com o seguinte: o valor cortado na divisa aparece inteiro ali. */
@@ -29,7 +29,18 @@ interface Tipo {
   nome: () => string;
   /** Com um grupo, o valor é o grupo; sem, é o achado inteiro. */
   padrao: RegExp;
+  /** Tem o formato, mas é exemplo, público ou outra coisa: não conta. */
+  naoVale?: (achado: RegExpMatchArray) => boolean;
 }
+
+/** O que termina em letra ou número e mesmo assim separa: a escapada do JSON (`\n`, `\u003d`), a do endereço (`%22`) e a cor do terminal (`[32m`). */
+const SEPARA = "(?<=\\\\(?:[nrt]|[ux][0-9A-Fa-f]{2,4}))|(?<=%[0-9A-Fa-f]{2})|(?<=\\[[0-9;]{0,12}m)";
+
+/**
+ * O começo de um valor: nada de letra, número, `_` ou `-` (o `colado`) logo antes. Sem isto, `task-` viraria uma chave
+ * `sk-`; e um texto feito de começos colados faria a busca recomeçar a conta a cada letra.
+ */
+const solto = (r: RegExp, colado = "A-Za-z0-9_-") => new RegExp(`(?:(?<![${colado}])|${SEPARA})(?:${r.source})`, r.flags);
 
 /** A chave pública da nuvem (a `sb_publishable_`, ou a sessão de papel `anon`) tem o formato, mas o painel a mostra a qualquer um. */
 function ehPublica(valor: string): boolean {
@@ -42,34 +53,61 @@ function ehPublica(valor: string): boolean {
   }
 }
 
+/** Endereço do próprio computador ou de documentação: a senha dele não é segredo de ninguém. */
+function enderecoDeExemplo(achado: RegExpMatchArray): boolean {
+  const { usuario = "", senha = "", casa = "" } = achado.groups ?? {};
+  return (
+    /^(?:localhost|127\.[\d.]+|0\.0\.0\.0|host|hostname|(?:.*\.)?example(?:\.\w+)?|(?:.*\.)?exemplo(?:\.\w+)?)$/i.test(casa) ||
+    senha.toLowerCase() === usuario.toLowerCase() ||
+    // a variável ($SENHA, $(comando)), a senha escondida e a porta de um endereço que leva um e-mail (localhost:3000&email=...)
+    /^\$(?:\(|[A-Za-z_]\w*$)|\*{3}|^\d{2,5}&[\w.-]+=/.test(senha) ||
+    /^(?:your|sua|minha|my)?[-_]?(?:db[-_]?)?(?:password|passwd|senha|secret|segredo|changeme|postgres|x+|\.+)(?:[-_]?here|[-_]?aqui)?$/i.test(senha)
+  );
+}
+
 const LOGIN_ACESSO = () => t("login do assistente (acesso)", "assistant sign-in (access)");
 const LOGIN_VOLTA = () => t("login do assistente (renovação)", "assistant sign-in (renewal)");
 const CHAVE_ASSISTENTE = () => t("chave de API do assistente", "assistant API key");
 
 /**
  * Na ordem: o mais específico primeiro (o mesmo valor conta uma vez, no primeiro tipo que o reconhece). Toda repetição tem
- * teto, para um texto estranho não prender o agente numa conta sem fim.
+ * teto, para um texto estranho não prender o agente numa conta sem fim. Os três últimos valem pelo nome do campo, e não pelo
+ * formato do valor: pedem um número nele, que separa a chave do nome de uma variável.
  */
 const TIPOS: readonly Tipo[] = [
   { nome: LOGIN_ACESSO, padrao: /sk-ant-oat\d\d-[A-Za-z0-9_-]{20,4096}/g },
   { nome: LOGIN_VOLTA, padrao: /sk-ant-ort\d\d-[A-Za-z0-9_-]{20,4096}/g },
   { nome: CHAVE_ASSISTENTE, padrao: /sk-ant-(?!oat|ort)[A-Za-z0-9_-]{20,4096}/g },
-  { nome: () => t("chave da OpenAI", "OpenAI key"), padrao: /\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_]{32,4096}/g },
-  { nome: () => t("chave do GitHub", "GitHub key"), padrao: /\b(?:gh[pousr]_[A-Za-z0-9]{30,4096}|github_pat_[A-Za-z0-9_]{40,4096})/g },
-  { nome: () => t("chave do Supabase", "Supabase key"), padrao: /\b(?:sbp_[a-f0-9]{40}|sb_secret_[A-Za-z0-9_-]{20,4096})/g },
-  { nome: () => t("sessão ou chave assinada (JWT)", "session or signed key (JWT)"), padrao: /\beyJ[A-Za-z0-9_-]{10,4096}\.eyJ[A-Za-z0-9_-]{10,8192}\.[A-Za-z0-9_-]{20,4096}/g },
-  { nome: () => t("chave privada", "private key"), padrao: /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[\s\\nr"'+,]{0,64}[A-Za-z0-9+/=]{40,8192}/g },
-  { nome: () => t("chave da AWS", "AWS key"), padrao: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
-  { nome: () => t("chave do Google", "Google key"), padrao: /\b(?:AIza[0-9A-Za-z_-]{35}|ya29\.[0-9A-Za-z_-]{20,4096}|1\/\/0[0-9A-Za-z_-]{30,4096}|GOCSPX-[0-9A-Za-z_-]{20,4096})/g },
-  { nome: () => t("chave do Slack ou do Discord", "Slack or Discord key"), padrao: /xox[abprs]-[0-9A-Za-z-]{20,4096}|discord(?:app)?\.com\/api\/webhooks\/\d{1,30}\/[\w-]{30,4096}/g },
-  { nome: () => t("robô do Telegram", "Telegram bot"), padrao: /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/g },
-  { nome: () => t("chave do npm", "npm key"), padrao: /\bnpm_[A-Za-z0-9]{36}\b/g },
-  { nome: () => t("chave da Vercel ou da Cloudflare", "Vercel or Cloudflare key"), padrao: /\b(?:vcp_|vercel_|cfat_|cfut_)[A-Za-z0-9_-]{20,4096}/g },
-  { nome: () => t("código ou chave do Reveza", "Reveza code or key"), padrao: /\brvz[a-z]{0,3}_(?=[A-Za-z0-9_-]{0,200}[A-Z0-9])[A-Za-z0-9_-]{24,8192}/g },
-  { nome: () => t("senha dentro de um endereço", "password inside an address"), padrao: /[a-z][a-z0-9+.-]{2,12}:\/\/[^\s/:@'"<>$({]{2,40}:[^\s/@'"<>$({]{6,400}@[a-z0-9.-]{1,253}/g },
-  { nome: () => t("código de login", "sign-in code"), padrao: /[?&]code=([A-Za-z0-9_-]{24,4096})(?=[&#\s"])/gi },
-  { nome: () => t("campo de token ou de chave", "token or key field"), padrao: /["']?(?:access_?token|refresh_?token|client_?secret|service_role_key|api_?key|code_verifier)["']?\s{0,8}[:=]\s{0,8}["']([A-Za-z0-9_\-./+=]{24,8192})["']/gi },
-  { nome: () => t("acesso num cabeçalho", "access in a header"), padrao: /bearer\s{1,8}([A-Za-z0-9_\-.=]{30,8192})/gi },
+  { nome: () => t("chave da OpenAI ou parecida", "OpenAI or similar key"), padrao: solto(/sk-(?:(?:proj|svcacct|admin|or-v1)-[A-Za-z0-9_-]{32,4096}|[A-Za-z0-9]{32,4096})/g) },
+  { nome: () => t("chave do GitHub", "GitHub key"), padrao: solto(/gh[pousr]_[A-Za-z0-9_]{30,4096}|github_pat_[A-Za-z0-9_]{40,4096}/g) },
+  { nome: () => t("chave do GitLab", "GitLab key"), padrao: solto(/glpat-[A-Za-z0-9_-]{20,4096}/g) },
+  { nome: () => t("chave do Supabase", "Supabase key"), padrao: solto(/sbp_(?:oauth_)?[a-f0-9]{40}|sb_secret_[A-Za-z0-9_-]{20,4096}/g) },
+  { nome: () => t("sessão ou chave assinada (JWT)", "session or signed key (JWT)"), padrao: solto(/eyJ[A-Za-z0-9_-]{10,4096}\.eyJ[A-Za-z0-9_-]{10,8192}\.[A-Za-z0-9_-]{20,4096}/g) },
+  { nome: () => t("chave privada", "private key"), padrao: /-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\\nr"'+,]{0,64}[A-Za-z0-9+/=]{40,8192}/g },
+  { nome: () => t("chave da AWS", "AWS key"), padrao: solto(/(?:AKIA|ASIA)[0-9A-Z]{16}(?![0-9A-Za-z])/g), naoVale: (a) => a[0].endsWith("EXAMPLE") },
+  { nome: () => t("chave do Google", "Google key"), padrao: solto(/AIza[0-9A-Za-z_-]{35}|ya29\.[0-9A-Za-z_-]{20,4096}|1\/\/0[0-9A-Za-z_-]{30,4096}|GOCSPX-[0-9A-Za-z_-]{20,4096}/g) },
+  { nome: () => t("chave do Slack ou do Discord", "Slack or Discord key"), padrao: /xox[abeprs]-[0-9A-Za-z-]{20,4096}|xapp-\d-[0-9A-Za-z-]{20,4096}|hooks\.slack\.com\/services\/T[0-9A-Za-z/]{20,200}|discord(?:app)?\.com\/api\/webhooks\/\d{1,30}\/[\w-]{30,4096}/g },
+  { nome: () => t("robô do Telegram", "Telegram bot"), padrao: solto(/\d{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])/g, "0-9") },
+  { nome: () => t("chave do npm", "npm key"), padrao: solto(/npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])/g) },
+  { nome: () => t("chave da Vercel ou da Cloudflare", "Vercel or Cloudflare key"), padrao: solto(/(?:vc[aciprk]_|vercel_blob_rw_|cf[au]t_)(?=[A-Za-z0-9_-]{0,200}\d)[A-Za-z0-9_-]{20,4096}/g) },
+  { nome: () => t("chave do Stripe", "Stripe key"), padrao: solto(/(?:[sr]k_(?:live|test)_|whsec_)[A-Za-z0-9+/]{16,4096}/g) },
+  { nome: () => t("código ou chave do Reveza", "Reveza code or key"), padrao: solto(/rvz[a-z]{0,3}_(?=[A-Za-z0-9_-]{0,200}[A-Z0-9])[A-Za-z0-9_-]{24,8192}/g) },
+  {
+    nome: () => t("senha dentro de um endereço", "password inside an address"),
+    padrao: /[a-z][a-z0-9+.-]{2,12}:\/\/(?<usuario>[^\s/:@'"<>$({[\]?#&]{0,60}):(?<senha>[^\s/@'"<>{}[\]?#]{6,400})@(?<casa>[A-Za-z0-9.-]{1,253})/g,
+    naoVale: enderecoDeExemplo,
+  },
+  { nome: () => t("código de login", "sign-in code"), padrao: /[?&]code=(?=[A-Za-z0-9_-]{0,200}\d)([A-Za-z0-9_-]{24,4096})/gi },
+  {
+    nome: () => t("campo de token ou de chave", "token or key field"),
+    padrao: /(?:(?:access|refresh|auth)[-_]?token|client[-_]?secret|service_role_key|api[-_]?key|code_verifier)["'\\]{0,4}\s{0,8}[:=]\s{0,8}["'\\]{0,4}(?=[\w\-./+=]{0,200}\d)([\w\-./+=]{24,8192})/gi,
+    // o caminho de um arquivo e o nome de uma variável
+    naoVale: (a) => /^[./]|\/[^/]*\.[a-z]{2,5}$|process\.env|import\.meta/i.test(a[1]!),
+  },
+  {
+    nome: () => t("acesso num cabeçalho", "access in a header"),
+    padrao: /(?:bearer|authorization["'\\]{0,4}\s{0,4}[:=]\s{0,4}["'\\]{0,4}basic)\s{1,8}(?=[\w\-.~+/=]{0,200}\d)([\w\-.~+/=]{24,8192})/gi,
+  },
 ];
 
 export interface Busca {
@@ -103,12 +141,12 @@ class Achados {
       for (const m of texto.matchAll(tipo.padrao)) {
         if (this.total >= MAXIMO) return;
         if (!acabou && m.index! + m[0].length >= texto.length) continue;
-        const valor = m[1] ?? m[0];
+        // o mesmo valor em dois formatos conta um: o fim da frase e o preenchimento do base64 não são dele
+        const valor = (m.groups?.senha ?? m[1] ?? m[0]).replace(/[.=]+$/, "");
         // só na memória desta busca, para o mesmo valor repetido contar uma vez
         const marca = createHash("sha256").update(valor).digest("base64");
-        if (this.vistos.has(marca)) continue;
+        if (this.vistos.has(marca) || ehPublica(valor) || new Set(valor).size < 6 || tipo.naoVale?.(m)) continue;
         this.vistos.add(marca);
-        if (ehPublica(valor)) continue;
         this.porTipo[i]! += 1;
         this.total += 1;
       }
@@ -129,7 +167,8 @@ function cauda(texto: string): string {
 
 /** Procura em todos os registros da pasta. Só lê; pasta que não existe volta vazia, e a que não se lê lança. */
 export async function procurarSegredo(pasta: string, o: OpcoesBusca = {}): Promise<Busca> {
-  const agoraMs = o.agoraMs ?? (() => Date.now());
+  // o relógio que não volta nem conta o computador dormindo
+  const agoraMs = o.agoraMs ?? (() => performance.now());
   const respirar = o.respirar ?? (() => new Promise<void>((r) => setImmediate(r)));
   const ate = agoraMs() + (o.prazoMs ?? PRAZO_BUSCA_MS);
   let resta = o.tetoBytes ?? TETO_BYTES;
@@ -171,7 +210,12 @@ export async function procurarSegredo(pasta: string, o: OpcoesBusca = {}): Promi
       let sobra = "";
       while (pos < tamanho) {
         const { bytesRead } = await f.read(pedaco, 0, Math.min(PEDACO, tamanho - pos), pos);
-        if (!bytesRead) break;
+        // o registro encolheu no meio da leitura
+        if (!bytesRead) {
+          achados.olhar(sobra, true);
+          r.deFora += tamanho - pos;
+          break;
+        }
         pos += bytesRead;
         r.bytes += bytesRead;
         resta -= bytesRead;
@@ -205,7 +249,7 @@ function mb(bytes: number): string {
   return `${idiomaAtual() === "en" ? n : n.replace(".", ",")} MB`;
 }
 
-/** A busca como uma conferência do doctor: quantos e de que tipo, e nada mais. */
+/** A busca como uma conferência do doctor: quantos e de que tipo, e nada mais. O que não foi lido nunca passa por limpo. */
 export async function conferirRegistros(pasta: string, o: OpcoesBusca = {}): Promise<Conferencia> {
   let b: Busca;
   try {
@@ -213,34 +257,39 @@ export async function conferirRegistros(pasta: string, o: OpcoesBusca = {}): Pro
   } catch {
     return registrosQuebraram();
   }
+  if (!b.arquivos && b.naoAbriram) return registrosQuebraram();
   const total = b.achados.reduce((n, a) => n + a.n, 0);
-  const lido = t(`${b.arquivos} arquivo(s), ${mb(b.bytes)}`, `${b.arquivos} file(s), ${mb(b.bytes)}`);
-  const resto =
+  const lido =
+    t(`${b.arquivos} arquivo(s), ${mb(b.bytes)}`, `${b.arquivos} file(s), ${mb(b.bytes)}`) +
     (b.deFora ? t(`; ${mb(b.deFora)} mais antigos ficaram de fora`, `; ${mb(b.deFora)} of older text left out`) : "") +
     (b.naoAbriram ? t(`; ${b.naoAbriram} arquivo(s) não abriram`, `; ${b.naoAbriram} file(s) did not open`) : "");
+  const resposta = (situacao: "ok" | "aviso", detalhe: string, fazer?: string): Conferencia => ({ id: "registros", nome: NOME(), situacao, detalhe, ...(fazer ? { fazer } : {}) });
   if (total) {
     const quantos = total >= MAXIMO ? t(`${MAXIMO} ou mais`, `${MAXIMO} or more`) : String(total);
-    return {
-      id: "registros",
-      nome: NOME(),
-      situacao: "aviso",
-      detalhe: t(
-        `${quantos} valor(es) com cara de segredo nos registros deste computador: ${b.achados.map((a) => `${a.n} ${a.tipo}`).join(", ")} (${lido}${resto})`,
-        `${quantos} value(s) that look like a secret in this computer's logs: ${b.achados.map((a) => `${a.n} ${a.tipo}`).join(", ")} (${lido}${resto})`,
-      ),
-      fazer: t(
+    const tipos = b.achados.map((a) => `${a.n} ${a.tipo}`).join(", ");
+    return resposta(
+      "aviso",
+      t(`${quantos} valor(es) com cara de segredo nos registros deste computador: ${tipos} (${lido})`, `${quantos} value(s) that look like a secret in this computer's logs: ${tipos} (${lido})`),
+      t(
         "primeiro troque o que vazou (a conta: Entrar de novo, no painel; uma chave: crie outra e cancele esta); depois apague os registros em ~/.reveza/logs neste computador",
         "first replace what leaked (the account: Sign in again, in the panel; a key: create another and cancel this one); then delete the logs in ~/.reveza/logs on this computer",
       ),
-    };
+    );
   }
-  if (!b.arquivos && b.naoAbriram) return registrosQuebraram();
-  return {
-    id: "registros",
-    nome: NOME(),
-    situacao: "ok",
-    detalhe: b.arquivos ? t(`nenhum segredo nos registros deste computador (${lido}${resto})`, `no secret in this computer's logs (${lido}${resto})`) : t("ainda não há registros neste computador", "there are no logs on this computer yet"),
-  };
+  if (b.deFora || b.naoAbriram) {
+    return resposta(
+      "aviso",
+      t(`não li todos os registros deste computador; no que li não há segredo (${lido})`, `I did not read all of this computer's logs; there is no secret in what I read (${lido})`),
+      t(
+        "apague os registros antigos em ~/.reveza/logs neste computador (ou confira a permissão da pasta) e rode reveza doctor de novo",
+        "delete the old logs in ~/.reveza/logs on this computer (or check the folder's permission) and run reveza doctor again",
+      ),
+    );
+  }
+  return resposta(
+    "ok",
+    b.arquivos ? t(`nenhum segredo nos registros deste computador (${lido})`, `no secret in this computer's logs (${lido})`) : t("ainda não há registros neste computador", "there are no logs on this computer yet"),
+  );
 }
 
 /** Não deu para olhar: aviso, sem a mensagem do sistema (ela leva o caminho, e o nome do arquivo leva o id da sessão). */

@@ -15,7 +15,7 @@ import { credenciaisDoSistema } from "./credenciais/index.js";
 import { novoTrocadorAgy, pecasAgy } from "./montagem-agy.js";
 import { importarContasAgy } from "./importar-agy.js";
 import type { Credenciais } from "./credenciais/tipos.js";
-import { guardaDoSistema, SEGREDO_COFRE, type Guarda } from "./cofre/guarda.js";
+import { guardaDoSistema, SEGREDO_COFRE, SEGREDO_COMPUTADOR, type Guarda } from "./cofre/guarda.js";
 import { doctor, textoDoctor, type Conferencia, type DepsDoctor } from "./doctor.js";
 import { treinar } from "./treino.js";
 import { conferirRegistros } from "./registros.js";
@@ -29,8 +29,8 @@ import { carregarEstado, provedorDe, salvarEstado, type EstadoLocal } from "./es
 import { aplicarAutoUpdater } from "./assistente.js";
 import { importar } from "./importar.js";
 import {
-  acessoAcabou, aindaNaoRecebeu, comoVoltar, iniciarCofre, lerChave, liberarComputadorNovo, pedirParaEntrar, publicarLigacao, receberLigacao,
-  impressaoDaChave,
+  acessoAcabou, aindaNaoRecebeu, comoVoltar, impressaoDaChave, iniciarCofre, lerChave, liberarComputadorNovo, OutraInstalacao, pedirParaEntrar,
+  publicarLigacao, receberLigacao, semAChave,
 } from "./ligar.js";
 import { letreiro } from "./letreiro.js";
 import { lerMemoria } from "./memoria.js";
@@ -932,8 +932,13 @@ async function cmdDoctor(amb: Ambiente, a: Args): Promise<number> {
     const id = await lerIdentidade(p.guarda);
     return id ? { url: id.url } : null;
   };
+  const impressaoDaInstalacao = async () => {
+    const n = await nuvemDe(amb, p.guarda);
+    return n ? n.cofreImpressao(null) : null;
+  };
   const deps: DepsDoctor = {
     c: amb.c,
+    impressaoDaInstalacao,
     // com o login guardado pelo agente (0.32.0), a principal não tem o token de renovação: a conferência vê o login inteiro
     cred: new CredenciaisGuardadas(p.cred, () => carregarEstado(amb.c.estado)),
     guarda: p.guarda,
@@ -965,10 +970,7 @@ async function cmdDoctor(amb: Ambiente, a: Args): Promise<number> {
         (treinoAgora ??= treinar({
           cred: sombra ? new CredenciaisSombra(p.cred, new LogMemoria()) : p.cred,
           chave: () => lerChave(p.guarda),
-          impressaoDaInstalacao: async () => {
-            const n = await nuvemDe(amb, p.guarda);
-            return n ? n.cofreImpressao(null) : null;
-          },
+          impressaoDaInstalacao,
           pasta: path.join(amb.c.base, "treino-de-incendio-terminal"),
           agora: () => amb.relogio.agora(),
         }));
@@ -1098,6 +1100,10 @@ async function cmdLigar(amb: Ambiente, a: Args): Promise<number> {
       if (acessoAcabou(e)) throw new Error(comoVoltar());
       if (!aindaNaoRecebeu(e)) throw e;
       voltando = true;
+      // antes de pedir: o código de acesso é de uso único
+      const daqui = lerInstalacao(amb.c)?.nuvem?.url;
+      const id = await lerIdentidade(p.guarda).catch(() => null);
+      if (daqui && id && id.url !== daqui) throw new OutraInstalacao();
     }
   }
   if (temChave && !voltando) {
@@ -1126,6 +1132,16 @@ async function cmdLigar(amb: Ambiente, a: Args): Promise<number> {
     },
     dormir: (ms) => amb.relogio.dormir(ms),
     comChave: voltando,
+  }).catch(async (e: Error) => {
+    // a nuvem já deu a chave por entregue: com o acesso guardado, a próxima tentativa (ou o serviço, ao religar) entraria com a chave errada
+    if (e instanceof OutraInstalacao) {
+      await p.guarda.apagar(SEGREDO_COMPUTADOR);
+      if (await p.guarda.ler(SEGREDO_COMPUTADOR)) {
+        throw new Error(`${e.message}. ${t("Não consegui tirar do chaveiro o acesso novo: apague lá (ou em ~/.reveza/segredos) o item computador", "I could not remove the new access from the keychain: delete the item named computador there (or in ~/.reveza/segredos)")}`);
+      }
+    }
+    if (!/já entrou na instalação/.test(e.message)) throw e;
+    throw new Error(semAChave(!!(await nuvem.cofreImpressao(null))));
   });
   // com a chave na mão, a identidade vira computador (a nuvem só deixa depois de ele ler a chave entregue)
   await nuvem.registrar(os.hostname().slice(0, 60), amb.sistema, VERSAO);
@@ -1145,25 +1161,23 @@ async function cmdLigar(amb: Ambiente, a: Args): Promise<number> {
   return 0;
 }
 
-/** Quantas vezes o cofre pergunta à nuvem e quanto espera entre elas: mais que a primeira espera de quem foi barrado (30 s). */
-const VEZES_DO_COFRE = 4;
-const ESPERA_DO_COFRE_MS = 35_000;
+/** Quanto o cofre espera entre uma tentativa e outra: sempre mais que a espera de quem a nuvem barrou (30 s, depois 1 minuto). */
+const ESPERAS_DO_COFRE_MS = [35_000, 65_000];
 
 /**
- * A instalação já tem uma chave do cofre? Só a resposta da nuvem vale: em 31/12/2026 um login barrado era lido como "não há
- * chave", e uma segunda dividiria o cofre. Sem resposta, tenta de novo por uns 2 minutos e lança.
+ * A impressão da chave do cofre desta instalação; null: a nuvem RESPONDEU que não há nenhuma. Em 31/12/2026 um login barrado era
+ * lido como "não há chave", e uma segunda dividiria o cofre. Sem resposta, tenta de novo por uns 2 minutos e lança.
  */
-async function instalacaoTemChave(amb: Ambiente, nuvem: Nuvem): Promise<boolean> {
-  for (let vez = 1; ; vez++) {
+async function perguntarPelaChave(amb: Ambiente, nuvem: Nuvem): Promise<string | null> {
+  for (const espera of [...ESPERAS_DO_COFRE_MS, null]) {
     try {
       await nuvem.registrar(os.hostname().slice(0, 60), amb.sistema, VERSAO);
-      return !!(await nuvem.cofreImpressao(null));
+      return await nuvem.cofreImpressao(null);
     } catch (e) {
-      // identidade de computador novo: a nuvem já tem chave
-      if (aindaNaoRecebeu(e)) return true;
+      if (aindaNaoRecebeu(e)) throw e;
       if (acessoAcabou(e)) throw new Error(comoVoltar());
       const motivo = (e as Error).message;
-      if (vez >= VEZES_DO_COFRE) {
+      if (espera === null) {
         throw new Error(
           t(
             `a nuvem não respondeu se esta instalação já tem chave do cofre, e por isso não criei outra. Rode reveza cofre iniciar daqui a alguns minutos (${motivo})`,
@@ -1171,10 +1185,11 @@ async function instalacaoTemChave(amb: Ambiente, nuvem: Nuvem): Promise<boolean>
           ),
         );
       }
-      amb.saida(t(`A nuvem não respondeu (${motivo}); tento de novo em 35 s.`, `The cloud did not answer (${motivo}); trying again in 35 s.`));
-      await amb.relogio.dormir(ESPERA_DO_COFRE_MS);
+      amb.saida(t(`A nuvem não respondeu (${motivo}); tento de novo em ${espera / 1000} s.`, `The cloud did not answer (${motivo}); trying again in ${espera / 1000} s.`));
+      await amb.relogio.dormir(espera);
     }
   }
+  return null;
 }
 
 /** `reveza cofre iniciar`: a chave do cofre do primeiro computador. Uma segunda dividiria o cofre: na dúvida, não cria. */
@@ -1195,14 +1210,20 @@ async function cmdCofreIniciar(amb: Ambiente): Promise<number> {
     );
     return 1;
   }
-  if (nuvem && (await instalacaoTemChave(amb, nuvem))) {
-    amb.erro(
-      t(
-        "esta instalação já tem a chave do cofre: este computador a recebe com `reveza ligar` (o código aparece aqui e é digitado num computador que já usa o Reveza)",
-        "this installation already has the vault key: this computer receives it with `reveza ligar` (the code shows up here and is typed on a computer that already uses Reveza)",
-      ),
-    );
-    return 1;
+  if (nuvem) {
+    try {
+      if (await perguntarPelaChave(amb, nuvem)) throw new Error(semAChave(true));
+    } catch (e) {
+      if (!aindaNaoRecebeu(e)) throw e;
+      // identidade de computador novo: a nuvem já tem chave
+      amb.erro(
+        t(
+          "esta instalação já tem a chave do cofre: este computador a recebe com `reveza ligar` (o código aparece aqui e é digitado num computador que já usa o Reveza)",
+          "this installation already has the vault key: this computer receives it with `reveza ligar` (the code shows up here and is typed on a computer that already uses Reveza)",
+        ),
+      );
+      return 1;
+    }
   }
   const criou = await iniciarCofre(p.guarda);
   const k = await lerChave(p.guarda);
@@ -1214,6 +1235,14 @@ async function cmdCofreIniciar(amb: Ambiente): Promise<number> {
       await p.guarda.apagar(SEGREDO_COFRE);
       amb.erro(t("outro computador criou a chave do cofre desta instalação primeiro: receba-a com `reveza ligar`", "another computer created this installation's vault key first: receive it with `reveza ligar`"));
       return 1;
+    }
+    if (!daInstalacao) {
+      amb.saida(
+        t(
+          "A nuvem ainda não registrou esta chave: o agente faz isso sozinho quando ela responder. Até lá, não ligue outro computador.",
+          "The cloud has not recorded this key yet: the agent does it by itself when it answers. Until then, do not link another computer.",
+        ),
+      );
     }
   }
   amb.saida(criou ? t("Chave do cofre criada neste computador.", "Vault key created on this computer.") : jaTem);
@@ -1460,6 +1489,9 @@ async function cmdNuvem(amb: Ambiente, a: Args): Promise<number> {
   delete amb.env.REVEZA_SENHA;
   if (amb.env !== process.env) delete process.env.REVEZA_SENHA;
   const p = await pecas(amb);
+  // o --ligar do instalador (0.34.7): o acesso de outra instalação não apaga o desta, que o computador ainda usa
+  const daqui = lerInstalacao(amb.c)?.nuvem?.url;
+  if (a.flags["para-ligar"] && daqui && url !== daqui && (await lerChave(p.guarda))) throw new OutraInstalacao();
   await guardarIdentidade(p.guarda, { url, chavePublica, email, senha });
   amb.saida(t(`Identidade guardada em ${p.guarda.tipo}.`, `Identity stored in ${p.guarda.tipo}.`));
   return 0;
@@ -1553,6 +1585,7 @@ async function cmdRodar(amb: Ambiente, a: Args): Promise<number> {
       return id ? { url: id.url } : null;
     },
     horaNuvem: async () => (nuvem ? nuvem.horaDoServidor() : null),
+    impressaoDaInstalacao: async () => (nuvem ? nuvem.cofreImpressao(null) : null),
     agora: () => amb.relogio.agora(),
     onde: "agente",
     sistema: amb.sistema,

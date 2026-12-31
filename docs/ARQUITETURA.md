@@ -71,9 +71,11 @@ Regras herdadas do roteador (provadas em 10 e 11/10, com teste):
   feito com a parte sorteada dele e ainda confere a impressão de `K` contra a da instalação antes de guardar. Detalhes
   na seção 8.
 - Uma chave só por instalação (0.34.7): `reveza cofre iniciar` cria `K` apenas quando a nuvem RESPONDE que não há nenhuma (`agente_registrar`
-  aceitou e `agente_cofre_impressao` voltou vazia). Login barrado, sem rede ou erro do servidor não são resposta: tenta 4 vezes em uns 2 minutos
-  e sai sem criar. Também não cria com o acesso recusado, nem quando a instalação usa a nuvem e o acesso deste computador não está no chaveiro.
-  Uma segunda chave dividiria o cofre: o que um computador guardasse o outro não abriria.
+  aceitou e `agente_cofre_impressao` voltou vazia). Login barrado, sem rede ou erro do servidor não são resposta: tenta 3 vezes em uns 2 minutos
+  (as esperas passam das de quem a nuvem barrou) e sai sem criar. Também não cria com o acesso recusado, nem quando a instalação usa a nuvem e o
+  acesso deste computador não está no chaveiro. Uma segunda chave dividiria o cofre: o que um computador guardasse o outro não abriria. O instalador
+  tenta de novo na prova final. Se a chave faltar mesmo assim, o agente já se registrou, e `reveza ligar` diria só "já entrou": ele, o
+  `doctor` e o `cofre iniciar` perguntam à nuvem se há chave e mandam rodar `reveza cofre iniciar` (não há) ou a frase de emergência (há).
 - Emergência (computador já ligado que perdeu `K`): a **frase de 6 palavras**. O computador que tem `K` gera as
   palavras (`reveza ligar --mostrar-frase`), deriva uma chave com scrypt e publica `K` embrulhado por 10 minutos; o
   outro digita as palavras (`reveza ligar --frase`) e desembrulha. A frase não vai à nuvem e não liga computador
@@ -94,12 +96,14 @@ Regras herdadas do roteador (provadas em 10 e 11/10, com teste):
 - **Segredo nos registros** (0.34.7, `agente/src/registros.ts`): o agente não escreve segredo no registro, mas o de uma retomada é a saída do
   assistente, e ali cabe qualquer coisa. Uma vez por dia (de hora em hora enquanto houver achado), com nuvem ou sem, cada computador procura em
   `~/.reveza/logs` o que tem formato de segredo: login do assistente, chave de API, sessão assinada, chave privada, código de login, senha dentro
-  de um endereço e chaves de serviços comuns. A conferência `registros` do `doctor` diz SÓ quantos valores diferentes e de que tipo. O valor, um
+  de um endereço e chaves de serviços comuns, soltos ou dentro de uma variável, de um JSON, de um endereço ou de um comando. A conferência `registros` do `doctor` diz SÓ quantos valores diferentes e de que tipo. O valor, um
   pedaço, um resumo dele, o nome do arquivo (o de uma retomada leva o id da sessão) e a mensagem de erro do sistema nunca saem da busca, porque
   a conferência vai à nuvem e à Saúde do painel. O Rodar agora, o Corrigir e o `reveza doctor` procuram na hora; `--so-ver` lê a última. Só lê: quem
   troca o que vazou e apaga o registro é a pessoa. Lê aos pedaços de 256 KB e devolve o processo entre um e outro (o agente responde às
-  sessões), no máximo 32 MB e 20 s, do registro mais novo para o mais velho, e diz quanto ficou de fora. Não segue atalho. A chave pública da nuvem
-  não conta. Limite: a chave do cofre e a senha do computador não têm formato próprio, e a busca não as reconhece.
+  sessões), no máximo 256 MB e 30 s, do registro mais novo para o mais velho. O que não foi lido (o teto, o prazo, o arquivo que não abriu) nunca passa por
+  limpo: a conferência fica em aviso e diz quanto faltou. Não segue atalho. A chave pública da nuvem, o endereço do próprio computador e os
+  exemplos de documentação não contam. O pedido do painel espera 5 s por ela; a que demora mais termina depois, e o resultado vai no diagnóstico
+  seguinte. Limite: a chave do cofre e a senha do computador não têm formato próprio, e a busca não as reconhece.
 
 ## 5. Posse das contas (uma conta, um computador de cada vez)
 
@@ -1558,8 +1562,11 @@ de status do mod).
     chaveiro não vale de atalho em nenhum passo: quem barra é a nuvem (`agente_registrar` recusa o acesso novo até ele ler um envelope entregue por
     um computador de dentro), e nada nela mudou. Mudou só o comando: `reveza ligar` num computador com `K` tentava liberar outro computador e parava;
     agora, se a nuvem diz que ele ainda não recebeu a chave, ele pede para entrar e mostra o código. Barrado ou sem rede não vira pedido, e quem
-    está pedindo não libera ninguém. A chave igual não é regravada; se for outra (outra instalação), a de antes fica no chaveiro como
-    `chave-cofre-antes-<começo da impressão>`. O agente usa o acesso novo quando o serviço religa (o instalador religa sozinho).
+    está pedindo não libera ninguém. A chave que está no computador nunca é trocada: se a que chega é outra, ou se o acesso é de outra nuvem (visto
+    antes de gastar o código), ele é de outra instalação, e as contas dele também; recusa. O `--ligar` recusa antes de guardar o
+    acesso, para o computador ativo não perder o dele. Quando só a chave que chegou mostra a diferença, a nuvem já a deu por entregue: o acesso
+    novo sai do chaveiro, porque com ele a tentativa seguinte, ou o serviço ao religar, entraria com a chave errada. O agente usa o acesso novo quando o
+    serviço religa (o instalador religa sozinho), e o computador que criou a instalação segue sendo o que cuida da nuvem.
   O que um código vazado consegue: o `rvzc_` antes do uso deixa registrar uma chave pública no pedido (o computador
   verdadeiro então recebe erro, e quem libera não tem o código do intruso na tela); depois do uso, o pedido não aceita
   outra chave. Não abre o cofre nem vira computador ativo. Quem escreve direto no banco (dono do banco, chave de

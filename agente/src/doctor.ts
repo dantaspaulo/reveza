@@ -13,7 +13,7 @@ import { PRINCIPAL, type Credenciais } from "./credenciais/tipos.js";
 import type { Guarda } from "./cofre/guarda.js";
 import { idiomaAtual, t } from "./i18n.js";
 import { avisoDaVersaoDaBarra } from "./barra.js";
-import { lerChave } from "./ligar.js";
+import { lerChave, semAChave } from "./ligar.js";
 import type { StatusServico } from "./servico.js";
 import { carregarEstado, provedorDe } from "./estado.js";
 import { avisoDaBarra, openBotCarregaConfiguracao } from "./openbot.js";
@@ -73,6 +73,8 @@ export interface DepsDoctor {
    * por dia num momento calmo, e a conferência periódica só lê). null: ainda não houve treino.
    */
   treino?: () => Promise<Conferencia | null>;
+  /** A impressão da chave do cofre na nuvem (null: a nuvem respondeu que não há): sem a chave aqui, diz o que fazer (0.34.7). */
+  impressaoDaInstalacao?: () => Promise<string | null>;
   /**
    * A busca de segredo nos registros (0.34.7, registros.ts): no terminal, procura agora; dentro do agente, a última.
    * null: ainda não houve busca.
@@ -485,20 +487,24 @@ export async function doctor(d: DepsDoctor): Promise<Conferencia[]> {
 
   try {
     const k = await lerChave(d.guarda);
+    // quem já está na instalação sem a chave não sai do lugar com `reveza ligar`. Computador de fora não ouve a resposta: null
+    const existe = !k && nuvem && d.impressaoDaInstalacao ? await d.impressaoDaInstalacao().then((x) => !!x, () => null) : null;
     add(
       "chaveiro",
       t("Chaveiro e cofre", "Keychain and vault"),
       d.guarda.aviso ? "aviso" : k ? "ok" : "aviso",
       t(
-        `${d.guarda.tipo}${k ? ", chave do cofre presente" : ", sem a chave do cofre (reveza ligar)"}${d.guarda.aviso ? `. ${d.guarda.aviso}` : ""}`,
-        `${d.guarda.tipo}${k ? ", vault key present" : ", no vault key (reveza ligar)"}${d.guarda.aviso ? `. ${d.guarda.aviso}` : ""}`,
+        `${d.guarda.tipo}${k ? ", chave do cofre presente" : ", sem a chave do cofre"}${d.guarda.aviso ? `. ${d.guarda.aviso}` : ""}`,
+        `${d.guarda.tipo}${k ? ", vault key present" : ", no vault key"}${d.guarda.aviso ? `. ${d.guarda.aviso}` : ""}`,
       ),
       {
         fazer: !k
-          ? t(
-              "ligue este computador ao cofre pelo painel (Computadores, Ligar computador novo) ou com reveza ligar",
-              "link this computer to the vault from the panel (Computers, Link new computer) or with reveza ligar",
-            )
+          ? existe !== null
+            ? semAChave(existe)
+            : t(
+                "ligue este computador ao cofre pelo painel (Computadores, Ligar computador novo) ou com reveza ligar",
+                "link this computer to the vault from the panel (Computers, Link new computer) or with reveza ligar",
+              )
           : (d.guarda.aviso ?? undefined),
       },
     );

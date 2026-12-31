@@ -179,6 +179,8 @@ export const CALMA_LACUNA_S = 300;
 export const LOGIN_PROVADO_S = 1800;
 /** Quanto a busca de segredo nos registros espera depois de o agente subir: antes vêm as contas e a nuvem. */
 export const REGISTROS_DEPOIS_DE_SUBIR_S = 120;
+/** Quanto o Rodar agora e o Corrigir esperam por ela (a de uma pasta comum leva menos de 1 s). */
+export const REGISTROS_ESPERA_MS = 5000;
 
 /**
  * Dois pedidos de computador novo ao mesmo tempo: todos são recusados (falha fechada). Quem escreve direto no banco
@@ -1854,17 +1856,16 @@ export class Agente {
 
   /**
    * A busca de segredo nos registros (0.34.7): uma vez por dia, com nuvem ou sem, e de hora em hora enquanto houver
-   * achado (quem limpou não espera um dia para o aviso sair). Não espera momento calmo: com as sessões sempre abertas ele
+   * aviso (quem limpou não espera um dia para ele sair). Não espera momento calmo: com as sessões sempre abertas ele
    * pode não chegar, e a busca só lê, aos pedaços. Só não começa com o agente acabando de subir nem numa atualização.
    */
   talvezConferirRegistros(): void {
     if (!this.d.registros || this.procurando) return;
     const t = this.d.relogio.agora();
-    if (t - this.iniciadoEm < REGISTROS_DEPOIS_DE_SUBIR_S || this.atualizacaoPendente()) return;
-    const espera = this.estado.registrosUltimo?.situacao === "aviso" ? PROCURAR_COM_ACHADO_S : PROCURAR_S;
-    const desde = t - (this.estado.registrosEm ?? 0);
-    // relógio que voltou no tempo: a hora guardada ficou no futuro e a busca nunca mais viria
-    if (desde >= 0 && desde < espera) return;
+    // o relógio pode voltar no tempo: com a hora guardada no futuro, a busca nunca mais viria
+    const faz = (desde: number, s: number) => t < desde || t - desde >= s;
+    if (!faz(this.iniciadoEm, REGISTROS_DEPOIS_DE_SUBIR_S) || this.atualizacaoPendente()) return;
+    if (!faz(this.estado.registrosEm ?? 0, this.estado.registrosUltimo?.situacao === "aviso" ? PROCURAR_COM_ACHADO_S : PROCURAR_S)) return;
     this.fundo(this.conferirRegistros());
   }
 
@@ -1887,6 +1888,16 @@ export class Agente {
         this.procurando = null;
       });
     return this.procurando;
+  }
+
+  /** Para o pedido do painel, que segura a busca na nuvem: espera pouco. A que demora mais segue, e o resultado vai no diagnóstico seguinte. */
+  private registrosAgora(): Promise<void> {
+    const busca = this.conferirRegistros();
+    this.fundo(busca);
+    return new Promise((pronto) => {
+      const limite = this.d.relogio.agendar(pronto, REGISTROS_ESPERA_MS);
+      void busca.then(() => (limite.cancelar(), pronto()));
+    });
   }
 
   /** O resultado da última busca nos registros (null: ainda não houve). */
@@ -3613,7 +3624,7 @@ export class Agente {
       }
       case "diagnostico": {
         // o pedido à mão procura segredo nos registros agora; o periódico (agente_ola) leva o resultado da última busca
-        await this.conferirRegistros();
+        await this.registrosAgora();
         // Corrigir pelo painel: só o sim/não vem da nuvem; o que roda é a lista fechada de conserto.ts
         if (corpo.corrigir === true) {
           if (!this.d.consertar) return recusa(501, "este agente não conserta pelo painel");

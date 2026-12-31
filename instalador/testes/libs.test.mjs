@@ -941,6 +941,14 @@ test("o instalacao.json sai logo depois do serviço, com o que já se sabe, e de
   // computador ligado pelo código do painel: só url e chave pública, sem ref (o --atualizar dele é só do programa)
   const ligado = dadosDaInstalacao({ app: "/x/app", ligado: { url: ctx.url, anon: "a" } }, null);
   assert.equal(soEsteComputador(ligado, true), true);
+  // o computador que criou a instalação, revogado e de volta com --ligar: segue cuidando da nuvem; em outra nuvem, não
+  const volta = dadosDaInstalacao({ app: "/x/app", ligado: { url: ctx.url, anon: "nova" } }, antes);
+  assert.deepEqual(volta.nuvem, { ref: "abcdefghijklmnopqrst", url: ctx.url, anon: "nova", adminId: "ad", vapidPublica: "v" });
+  assert.equal(soEsteComputador(volta, true), false);
+  assert.deepEqual(dadosDaInstalacao({ app: "/x/app", ligado: { url: "https://outra.supabase.co", anon: "o" } }, antes).nuvem, { url: "https://outra.supabase.co", anon: "o" });
+  // o --ligar confere antes de guardar se o acesso é desta instalação; a nuvem nova que o instalador cria não passa por isso
+  const chamadas = [...readFileSync(new URL("../instalar.mjs", import.meta.url), "utf8").matchAll(/\["nuvem", "entrar"[^\]]*\]/g)].map((m) => m[0].includes('"--para-ligar"'));
+  assert.deepEqual(chamadas, [false, true]);
   // atualização: o que a instalação já tinha fica
   const inst = { instaladoEm: "2026-10-01T00:00:00.000Z", nuvem: { url: ctx.url, anon: "a" }, painel: { url: "https://p" } };
   const depois = dadosDaInstalacao({ app: "/x/app" }, inst);

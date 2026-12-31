@@ -363,9 +363,7 @@ async function aplicarNuvem(ctx) {
     if (!e.ok) throw new Error(t(`não consegui guardar a identidade do computador: ${e.erro.slice(-200)}`, `could not store this computer's identity: ${e.erro.slice(-200)}`));
     ctx.emailComputador = r.computador.email;
     ok(t("identidade deste computador no chaveiro do sistema", "this computer's identity in the system keychain"));
-    const c = reveza(ctx, ["cofre", "iniciar"]);
-    c.ok ? ok(t("chave do cofre criada (só existe nos seus computadores)", "vault key created (exists only on your computers)"))
-      : nao(t(`chave do cofre: ${c.erro.trim().slice(-600)}`, `vault key: ${c.erro.trim().slice(-600)}`));
+    criarChave(ctx);
   }
   // nuvem nova numa instalação que já existia: a troca que valia neste computador passa a valer na nuvem
   if (!ctx.troca && ctx.nuvemNova) ctx.troca = trocaLocal();
@@ -374,6 +372,15 @@ async function aplicarNuvem(ctx) {
     ok(`${descreverTroca(ctx.troca)}${t(": muda no painel, em Troca automática", ": change it in the panel, under Auto switch")}`);
   }
   await gravarIdioma(consultar(ctx)).catch((e) => nao(t(`não gravei o idioma na nuvem (${e.message}): os alertas saem em português`, `could not store the language in the cloud (${e.message}): alerts go out in Portuguese`)));
+}
+
+/** A chave do cofre do primeiro computador. A que a nuvem não deixou criar agora fica para a prova do fim. */
+function criarChave(ctx) {
+  info(t("chave do cofre: confiro com a nuvem se já existe uma (se ela demorar, leva até 2 minutos)", "vault key: checking with the cloud whether one exists (if it is slow, this takes up to 2 minutes)"));
+  const c = reveza(ctx, ["cofre", "iniciar"]);
+  ctx.faltaChave = !c.ok;
+  c.ok ? ok(t("chave do cofre criada (só existe nos seus computadores)", "vault key created (exists only on your computers)"))
+    : nao(t(`chave do cofre: ${c.erro.trim().slice(-600)}`, `vault key: ${c.erro.trim().slice(-600)}`));
 }
 
 const consultar = (ctx) => (sql, parametros) => ctx.gerencia.sql(ctx.ref, sql, parametros);
@@ -739,6 +746,7 @@ function estadoDoAgente(ctx) {
 
 async function prova(ctx) {
   titulo(t("Prova final", "Final check"));
+  if (ctx.faltaChave) criarChave(ctx);
   // o serviço acabou de subir: dá até 15 s para a ponte local responder antes do doctor
   for (let i = 0; i < 15 && !ctx.semServico && !(await portaOcupada(ctx.sombra ? 7789 : 7788)); i++) await new Promise((r) => setTimeout(r, 1000));
   // a conta que a nuvem mandou chega na primeira busca do agente: espera ela (até 60 s) antes de conferir
@@ -871,8 +879,8 @@ async function ligar(ctx) {
   const email = doCodigo?.email ?? (await ctx.p.perguntar(t("E-mail do computador", "Computer e-mail"), process.env.REVEZA_EMAIL_COMPUTADOR || ""));
   const senha = doCodigo?.senha ?? (await ctx.p.segredo(t("Senha do computador:", "Computer password:"), "REVEZA_SENHA"));
   if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(url) || !anon || !emailValido(email) || !senha) throw new Error(t("dados incompletos", "incomplete data"));
-  const e = reveza(ctx, ["nuvem", "entrar", "--url", url, "--chave-publica", anon, "--email", email], false, { REVEZA_SENHA: senha });
-  if (!e.ok) throw new Error(e.erro.slice(-300));
+  const e = reveza(ctx, ["nuvem", "entrar", "--url", url, "--chave-publica", anon, "--email", email, "--para-ligar"], false, { REVEZA_SENHA: senha });
+  if (!e.ok) throw new Error(e.erro.trim().slice(-600));
   ok(t("identidade guardada no chaveiro do sistema", "identity stored in the system keychain"));
   // o computador novo pede para entrar: mostra o código aqui e espera a chave do cofre chegar cifrada para ele
   const l = reveza(ctx, ["ligar", "--idioma", t("pt-BR", "en")], true);
@@ -896,7 +904,9 @@ export function dadosDaInstalacao(ctx, inst) {
   return {
     versao: VERSAO, app: ctx.app, idioma: idiomaGravado(), sombra: !!ctx.sombra, semServico: !!ctx.semServico, atualizadoEm: new Date().toISOString(),
     instaladoEm: inst?.instaladoEm || new Date().toISOString(),
-    nuvem: ctx.url ? { ref: ctx.ref, url: ctx.url, anon: ctx.anon, adminId: ctx.adminId, vapidPublica: ctx.vapidPublica } : ctx.ligado || inst?.nuvem || null,
+    nuvem: ctx.url ? { ref: ctx.ref, url: ctx.url, anon: ctx.anon, adminId: ctx.adminId, vapidPublica: ctx.vapidPublica }
+      // o computador que volta à mesma instalação (--ligar) segue sendo o que cuida da nuvem, se era ele
+      : ctx.ligado ? { ...(inst?.nuvem?.url === ctx.ligado.url ? inst.nuvem : null), ...ctx.ligado } : inst?.nuvem || null,
     painel: ctx.site ? { url: ctx.site, urlVercel: ctx.urlVercel, projeto: ctx.projetoVercel, equipe: ctx.equipe, dominio: ctx.dominio || null } : inst?.painel || null,
   };
 }

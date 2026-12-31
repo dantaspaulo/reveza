@@ -58,6 +58,28 @@ export function comoVoltar(): string {
   );
 }
 
+/** O computador já está na instalação, mas sem a chave do cofre: `reveza ligar` não serve, e o que serve depende de já existir uma. */
+export function semAChave(existe: boolean): string {
+  return existe
+    ? t(
+        "este computador já está na instalação, mas sem a chave do cofre: num computador que a tenha, rode reveza ligar --mostrar-frase; aqui, reveza ligar --frase",
+        "this computer is already in the installation, but without the vault key: on a computer that has it, run reveza ligar --mostrar-frase; here, reveza ligar --frase",
+      )
+    : t("esta instalação ainda não tem chave do cofre: rode reveza cofre iniciar neste computador", "this installation has no vault key yet: run reveza cofre iniciar on this computer");
+}
+
+/** A chave e as contas daqui são de outra instalação: entrar nesta misturaria as duas. */
+export class OutraInstalacao extends Error {
+  constructor() {
+    super(
+      t(
+        "este computador guarda a chave do cofre e as contas de outra instalação do Reveza, e as duas não se misturam. A chave e as contas ficam como estavam. Para ele voltar à de antes, gere o código de acesso no painel dela. Se você não usa mais a de antes, apague os itens \"Reveza AI\" do chaveiro deste computador (sem chaveiro, a pasta ~/.reveza/segredos; a chave do cofre dela sai daqui) e gere outro código nesta",
+        "this computer keeps the vault key and the accounts of another Reveza installation, and the two do not mix. The key and the accounts stay as they were. To bring it back to the previous one, generate the access code in that installation's panel. If you no longer use the previous one, delete the \"Reveza AI\" items from this computer's keychain (without a keychain, the ~/.reveza/segredos folder; its vault key leaves this computer) and generate another code in this one",
+      ),
+    );
+  }
+}
+
 /** Cria a chave do cofre se este computador ainda não tem. Devolve se criou. */
 export async function iniciarCofre(guarda: Guarda): Promise<boolean> {
   if (await lerChave(guarda)) return false;
@@ -308,11 +330,9 @@ export async function pedirParaEntrar(guarda: Guarda, nuvem: Nuvem, o: OpcoesPed
       if (r.impressao !== impressaoDaChave(k)) {
         throw new Error(t("a chave recebida não é a desta instalação: libere num computador que já usa o Reveza nesta instalação", "the key received is not from this installation: let it in from a computer that already uses Reveza in this installation"));
       }
-      if (!antes?.equals(k)) {
-        // a chave de outra instalação não se perde: algo guardado com ela ainda pode precisar abrir
-        if (antes) await guarda.gravar(`${SEGREDO_COFRE}-antes-${impressaoDaChave(antes).slice(0, 8)}`, antes.toString("base64"));
-        await guarda.gravar(SEGREDO_COFRE, k.toString("base64"));
-      }
+      // a chave que já estava aqui nunca é trocada: outra quer dizer outra instalação
+      if (antes && !antes.equals(k)) throw new OutraInstalacao();
+      if (!antes) await guarda.gravar(SEGREDO_COFRE, k.toString("base64"));
       return { impressao: r.impressao };
     }
     if (r.estado === "recusado") throw new Error(t(`${motivoDaRecusa(r.motivo)}: gere outro código no painel`, `${motivoDaRecusa(r.motivo)}: generate another code in the panel`));

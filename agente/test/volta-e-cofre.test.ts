@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { executarCli, type Ambiente } from "../src/cli.js";
-import { impressaoDaChave } from "../src/ligar.js";
+import { impressaoDaChave, pedirParaEntrar } from "../src/ligar.js";
 import { GuardaFalsa, SEGREDO_COFRE } from "../src/cofre/guarda.js";
 import { CredenciaisFalsas } from "../src/credenciais/falsa.js";
 import { ErroNuvem, LOGIN_BARRADO, LOGIN_RECUSADO } from "../src/nuvem/tipos.js";
@@ -51,13 +51,13 @@ describe("cofre iniciar: na dúvida, não cria", () => {
     ["um erro que não é da nuvem", () => new Error("x")],
   ];
   for (const [nome, erro] of falhas) {
-    test(`${nome} ao entrar: tenta 4 vezes em uns 2 minutos, não cria e diz o que fazer`, async () => {
+    test(`${nome} ao entrar: tenta 3 vezes em uns 2 minutos, não cria e diz o que fazer`, async () => {
       const pc = computador("pc-1");
       let vezes = 0;
       pc.nuvem.registrar = async () => { vezes++; throw erro(); };
       assert.equal(await executarCli(["cofre", "iniciar"], pc), 1);
-      assert.equal(vezes, 4);
-      assert.equal(pc.relogio.agora() - T0, 105);
+      assert.equal(vezes, 3);
+      assert.equal(pc.relogio.agora() - T0, 100);
       assert.equal(await pc.guarda.ler(SEGREDO_COFRE), null, "nenhuma chave foi criada");
       assert.match(pc.erros.join("\n"), /não criei outra\. Rode reveza cofre iniciar daqui a alguns minutos/);
       assert.equal(banco.cofreImpressao, null);
@@ -79,7 +79,7 @@ describe("cofre iniciar: na dúvida, não cria", () => {
     assert.equal(await executarCli(["cofre", "iniciar"], pc), 0, pc.erros.join("\n"));
     const k = Buffer.from((await pc.guarda.ler(SEGREDO_COFRE))!, "base64");
     assert.equal(banco.cofreImpressao, impressaoDaChave(k));
-    assert.equal(pc.saidas.filter((x) => /tento de novo em 35 s/.test(x)).length, 2, "diz que está esperando");
+    assert.equal(pc.saidas.filter((x) => /tento de novo em (?:35|65) s/.test(x)).length, 2, "diz que está esperando");
     assert.match(pc.saidas.at(-1)!, /Chave do cofre criada/);
   });
 
@@ -91,7 +91,8 @@ describe("cofre iniciar: na dúvida, não cria", () => {
     pc.nuvem.registrar = async (n: string) => { if (++vezes === 1) throw barrado(); return registrar(n); };
     assert.equal(await executarCli(["cofre", "iniciar"], pc), 1);
     assert.equal(await pc.guarda.ler(SEGREDO_COFRE), null);
-    assert.match(pc.erros.join("\n"), /já tem a chave do cofre: este computador a recebe com `reveza ligar`/);
+    // ele já entrou na instalação: `reveza ligar` diria "já entrou" e não resolveria
+    assert.match(pc.erros.join("\n"), /já está na instalação, mas sem a chave do cofre.*--mostrar-frase.*--frase/);
   });
 
   test("computador novo numa instalação com chave: não cria nem espera", async () => {
@@ -101,6 +102,38 @@ describe("cofre iniciar: na dúvida, não cria", () => {
     assert.equal(await executarCli(["cofre", "iniciar"], pc), 1);
     assert.equal(pc.relogio.agora(), T0);
     assert.equal(await pc.guarda.ler(SEGREDO_COFRE), null);
+    assert.match(pc.erros.join("\n"), /já tem a chave do cofre: este computador a recebe com `reveza ligar`/);
+  });
+
+  test("criou, mas a nuvem não registrou a impressão: fica com a chave e avisa", async () => {
+    const pc = computador("pc-1");
+    const impressao = pc.nuvem.cofreImpressao.bind(pc.nuvem);
+    pc.nuvem.cofreImpressao = async (x) => { if (x) throw new ErroNuvem("fetch failed", true); return impressao(x); };
+    assert.equal(await executarCli(["cofre", "iniciar"], pc), 0);
+    assert.ok(await pc.guarda.ler(SEGREDO_COFRE));
+    assert.match(pc.saidas.join("\n"), /ainda não registrou esta chave.*não ligue outro computador/);
+  });
+
+  test("quem ficou sem a chave na primeira instalação ouve sempre o comando certo: reveza ligar e o doctor mandam rodar cofre iniciar", async () => {
+    const pc = computador("pc-1");
+    // o agente já se registrou sozinho; ainda não há chave nenhuma
+    await pc.nuvem.registrar("x");
+    assert.equal(await executarCli(["ligar"], pc), 1);
+    assert.match(pc.erros.join("\n"), /ainda não tem chave do cofre: rode reveza cofre iniciar/);
+    const doDoctor = async () => {
+      await pc.guarda.gravar("computador", JSON.stringify({ url: "https://exemplo.supabase.co", chavePublica: "k", email: "pc@empresa.exemplo", senha: "s".repeat(64) }));
+      pc.saidas.length = 0;
+      await executarCli(["doctor", "--so-ver", "--json"], pc);
+      return (JSON.parse(pc.saidas.join("\n")) as { id: string; fazer?: string }[]).find((x) => x.id === "chaveiro")!.fazer!;
+    };
+    assert.match(await doDoctor(), /rode reveza cofre iniciar/);
+    banco.cofreImpressao = impressaoDaChave(chave(7));
+    pc.erros.length = 0;
+    assert.equal(await executarCli(["ligar"], pc), 1);
+    assert.match(pc.erros.join("\n"), /--mostrar-frase.*--frase/);
+    assert.match(await doDoctor(), /--mostrar-frase.*--frase/);
+    pc.nuvem.cofreImpressao = async () => { throw new ErroNuvem("agente_cofre_impressao: só computador", false, "42501"); };
+    assert.match(await doDoctor(), /Ligar computador novo.*reveza ligar/, "computador de fora, ou sem resposta: o caminho de sempre");
   });
 
   test("acesso revogado, vencido ou recusado: não cria, não insiste e diz como voltar", async () => {
@@ -192,6 +225,13 @@ describe("o computador revogado que volta", () => {
     assert.match(volta.saidas.join("\n"), /recebeu a chave do cofre[\s\S]*reveza servico instalar/);
   });
 
+  test("quem tem a chave e não está voltando nem chega a pedir", async () => {
+    const { volta } = await instalacao();
+    await comChave(volta, 7);
+    await assert.rejects(pedirParaEntrar(volta.guarda, volta.nuvem, { aoMostrarCodigo: () => assert.fail("mostrou o código"), dormir: async () => undefined }), /já tem a chave do cofre/);
+    assert.equal(banco.pedidos.size, 0);
+  });
+
   test("ninguém digitou o código: não entra, e nada muda aqui", async () => {
     const { volta } = await instalacao();
     await comChave(volta, 7);
@@ -209,12 +249,69 @@ describe("o computador revogado que volta", () => {
     assert.ok(banco.pendentes.has("pc-volta"));
   });
 
-  test("com a chave de outra instalação: a da instalação entra, e a de antes fica guardada com outro nome", async () => {
+  test("com a chave de outra instalação: não entra nem na segunda tentativa, e a chave daqui fica como estava", async () => {
     const { dentro, volta } = await instalacao();
     await comChave(volta, 9);
-    assert.equal(await pedir(volta, async (codigo) => void (await executarCli(["ligar", codigo], dentro))), 0, volta.erros.join("\n"));
-    assert.equal(await volta.guarda.ler(SEGREDO_COFRE), chave(7).toString("base64"));
-    assert.equal(await volta.guarda.ler(`chave-cofre-antes-${impressaoDaChave(chave(9)).slice(0, 8)}`), chave(9).toString("base64"));
+    await volta.guarda.gravar("computador", "acesso novo");
+    volta.fabricas!.nuvem = async () => ((await volta.guarda.ler("computador")) ? volta.nuvem : null);
+    assert.equal(await pedir(volta, async (codigo) => void (await executarCli(["ligar", codigo], dentro))), 1);
+    assert.match(volta.erros.join("\n"), /de outra instalação do Reveza, e as duas não se misturam/);
+    assert.match(volta.erros.join("\n"), /Se você não usa mais a de antes, apague os itens "Reveza AI" do chaveiro[^(]*\(sem chaveiro, a pasta ~\/\.reveza\/segredos/);
+    // a nuvem já deu a chave por entregue: com o acesso guardado, a próxima tentativa (ou o serviço, ao religar) entraria com a chave errada
+    assert.deepEqual([...volta.guarda.d], [[SEGREDO_COFRE, chave(9).toString("base64")]]);
+    assert.equal(await executarCli(["ligar"], volta), 1);
+    assert.ok(banco.pendentes.has("pc-volta"), "não se registrou como computador desta");
+  });
+
+  test("com a chave de outra instalação e o chaveiro que não deixa tirar o acesso: diz os dois", async () => {
+    const { dentro, volta } = await instalacao();
+    await comChave(volta, 9);
+    await volta.guarda.gravar("computador", "acesso novo");
+    volta.guarda.apagar = async () => undefined; // o chaveiro recusa calado
+    assert.equal(await pedir(volta, async (codigo) => void (await executarCli(["ligar", codigo], dentro))), 1);
+    assert.match(volta.erros.join("\n"), /de outra instalação do Reveza[\s\S]*Não consegui tirar do chaveiro o acesso novo/);
+  });
+
+  test("acesso de outra nuvem: recusa antes de gastar o código, que é de uso único", async () => {
+    const { volta } = await instalacao();
+    await comChave(volta, 7);
+    fs.mkdirSync(tmp.c.base, { recursive: true });
+    const arq = path.join(tmp.c.base, "instalacao.json");
+    const acesso = { url: "https://exemplo.supabase.co", chavePublica: "k", email: "pc@empresa.exemplo", senha: "s".repeat(64) };
+    await volta.guarda.gravar("computador", JSON.stringify(acesso));
+    fs.writeFileSync(arq, JSON.stringify({ nuvem: { url: "https://outra.supabase.co" } }));
+    assert.equal(await executarCli(["ligar"], volta), 1);
+    assert.match(volta.erros.join("\n"), /de outra instalação do Reveza/);
+    assert.equal(banco.pedidos.size, 0);
+    fs.writeFileSync(arq, JSON.stringify({ nuvem: { url: acesso.url } }));
+    assert.equal(await pedir(volta, async () => undefined), 1);
+    assert.equal(banco.pedidos.size, 1, "a mesma nuvem: pede");
+  });
+
+  test("o --ligar do instalador com um acesso de outra instalação: o acesso daqui fica, que o computador ainda usa", async () => {
+    const { volta } = await instalacao();
+    fs.mkdirSync(tmp.c.base, { recursive: true });
+    const daqui = JSON.stringify({ url: "https://exemplo.supabase.co", chavePublica: "k", email: "pc@empresa.exemplo", senha: "s".repeat(64) });
+    fs.writeFileSync(path.join(tmp.c.base, "instalacao.json"), JSON.stringify({ nuvem: { url: "https://exemplo.supabase.co" } }));
+    const entrar = (url: string, ...mais: string[]) => {
+      volta.env.REVEZA_SENHA = "n".repeat(64);
+      return executarCli(["nuvem", "entrar", "--url", url, "--chave-publica", "k", "--email", "novo@empresa.exemplo", ...mais], volta);
+    };
+    const guardado = async () => JSON.parse((await volta.guarda.ler("computador"))!) as { url: string; email: string };
+    await comChave(volta, 7);
+    await volta.guarda.gravar("computador", daqui);
+    assert.equal(await entrar("https://outra.supabase.co", "--para-ligar"), 1);
+    assert.match(volta.erros.join("\n"), /de outra instalação do Reveza/);
+    assert.equal(await volta.guarda.ler("computador"), daqui);
+    // a mesma instalação: o acesso novo entra
+    assert.equal(await entrar("https://exemplo.supabase.co", "--para-ligar"), 0);
+    assert.equal((await guardado()).email, "novo@empresa.exemplo");
+    // a nuvem nova criada pelo instalador (sem --para-ligar), e o computador sem a chave, seguem como antes
+    assert.equal(await entrar("https://outra.supabase.co"), 0);
+    assert.equal((await guardado()).url, "https://outra.supabase.co");
+    await volta.guarda.apagar(SEGREDO_COFRE);
+    assert.equal(await entrar("https://terceira.supabase.co", "--para-ligar"), 0);
+    assert.equal((await guardado()).url, "https://terceira.supabase.co");
   });
 
   test("com o acesso antigo (revogado): recusa e diz o caminho, sem mostrar código nem pedir nada", async () => {
