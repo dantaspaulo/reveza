@@ -3461,7 +3461,7 @@ export class Agente {
         this.fundo(this.esquecerRemovidas(true));
         const l = this.logins.iniciar(email, null, cmd.acao === "entrar_de_novo" && UUID_VALIDO.test(String(corpo.conta_id)) ? String(corpo.conta_id) : null);
         await this.logins.aguardarEndereco(l);
-        return { status: 200, corpo: { ok: true, login_id: l.id, url: l.url, janela: l.janela, estado: l.estado, mensagem: l.mensagem } };
+        return { status: 200, corpo: { ok: true, login_id: l.id, url: l.url, janela: l.janela, estado: l.estado, mensagem: l.mensagem, chave_codigo: l.codigo.chave } };
       }
       case "entrar_proprio": {
         // 0.28.0: o login desta conta só para este computador (a mesma conta em dois computadores, cada um com o seu
@@ -3479,7 +3479,7 @@ export class Agente {
         const organizacaoId = typeof corpo.organizacao_id === "string" && corpo.organizacao_id ? corpo.organizacao_id : null;
         const l = this.logins.iniciar(email, { contaId, organizacaoId, bloqueio: (id) => this.bloqueioProprio(id) });
         await this.logins.aguardarEndereco(l);
-        return { status: 200, corpo: { ok: true, login_id: l.id, url: l.url, janela: l.janela, estado: l.estado, mensagem: l.mensagem } };
+        return { status: 200, corpo: { ok: true, login_id: l.id, url: l.url, janela: l.janela, estado: l.estado, mensagem: l.mensagem, chave_codigo: l.codigo.chave } };
       }
       case "codigo_login": {
         // espera a resposta do login (até 4 s): o painel mostra a recusa do Claude Code em vez de só "enviado"
@@ -3516,7 +3516,7 @@ export class Agente {
         });
         if (typeof l === "string") return recusa(409, l);
         await this.loginsAgy.aguardarEndereco(l);
-        return { status: 200, corpo: { ok: true, login_id: l.id, url: l.url, janela: null, estado: l.estado, mensagem: l.mensagem } };
+        return { status: 200, corpo: { ok: true, login_id: l.id, url: l.url, janela: null, estado: l.estado, mensagem: l.mensagem, chave_codigo: l.codigo.chave } };
       }
       case "codigo_login_agy": {
         const r = this.loginsAgy.codigo(String(corpo.login_id ?? ""), String(corpo.codigo ?? ""));

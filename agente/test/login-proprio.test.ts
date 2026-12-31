@@ -234,6 +234,7 @@ describe("Entrar só neste computador (G6)", () => {
     const c = await comando("entrar_proprio", { conta_id: xId, email: "x@exemplo.com" }, 1);
     assert.equal(c.http, 200);
     const l = await terminarLogin("X");
+    assert.equal((c.resposta as { chave_codigo?: string }).chave_codigo, l.codigo.chave, "a chave para o painel cifrar o código (0.34.5)");
     assert.equal(l.estado, "ok");
     const conta = e().contas[x]!;
     assert.equal(conta.proprio, true);

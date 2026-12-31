@@ -3,6 +3,7 @@
 // lista, a janela abriu num que estava longe da pessoa, e o Cancelar foi a outro ("login desconhecido").
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
+import { toast } from "sonner"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 
 import { AuthDemo } from "@/auth/auth"
@@ -51,7 +52,7 @@ function estadoCom(base: Instantaneo, ligados: string[], conta: Partial<Conta> &
   }
 }
 
-async function montar(preparar: (base: Instantaneo) => { estado: Instantaneo; conta?: Conta }) {
+async function montar(preparar: (base: Instantaneo) => { estado: Instantaneo; conta?: Conta }, resposta: Record<string, unknown> = {}) {
   localStorage.setItem("reveza.idioma", "pt-BR")
   const fonte = new FonteDemo({ atrasoMs: 0, relogio: false })
   const base = await fonte.carregar()
@@ -61,7 +62,7 @@ async function montar(preparar: (base: Instantaneo) => { estado: Instantaneo; co
   }))
   const feito: Comando = {
     id: 700, computadorId: "?", acao: "entrar_de_novo", estado: "feito", criadoEm: new Date().toISOString(),
-    resposta: { login_id: LOGIN, url: "https://claude.ai/oauth/authorize?code=true" },
+    resposta: { login_id: LOGIN, url: "https://claude.ai/oauth/authorize?code=true", ...resposta },
   }
   vi.spyOn(fonte, "lerComando").mockResolvedValue(feito)
   tela = document.createElement("div")
@@ -213,7 +214,40 @@ describe("Entrar de novo: o computador do login (0.31.0)", () => {
       campo.dispatchEvent(new Event("input", { bubbles: true }))
     })
     await clicar(botao("Enviar o código"))
+    // este computador é de antes da 0.34.5: não mandou a chave, e só entende o código como ele é
     expect(comando.mock.calls.at(-1)).toEqual(["pc-desktop", "codigo_login", { login_id: LOGIN, codigo: "AbC123#xyz789" }])
+  })
+
+  it("com a chave do login na resposta, o código sai do navegador cifrado; se não der para cifrar, ele não sai", async () => {
+    const par = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"])
+    const chave = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey("raw", par.publicKey))))
+    const erro = vi.spyOn(toast, "error")
+    for (const [chave_codigo, sai] of [[chave, true], ["estragada", false]] as const) {
+      const { comando } = await montar((b) => {
+        const estado = estadoCom(b, ["pc-desktop"], { id: CONTA, precisaLogin: true, posse: posse("pc-desktop") })
+        return { estado, conta: daBase(estado, CONTA) }
+      }, { chave_codigo })
+      await clicar(botao("Abrir o login no computador"))
+      const campo = document.body.querySelector<HTMLInputElement>("#login-codigo")!
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(campo, "AbC123#xyz789")
+        campo.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+      await clicar(botao("Enviar o código"))
+      if (sai) {
+        await vi.waitFor(() => expect(comando.mock.calls.at(-1)?.[1]).toBe("codigo_login"))
+        expect(comando.mock.calls.at(-1)?.[2]).toEqual({ login_id: LOGIN, codigo: expect.stringMatching(/^reveza-codigo-login-v1(\.[\w-]+){3}$/) })
+      } else {
+        await act(async () => void (await vi.waitFor(() => expect(erro).toHaveBeenCalled())))
+        expect(erro.mock.calls.map((c) => c[0])).toEqual([expect.stringMatching(/^O código não foi enviado: /)])
+        expect(comando.mock.calls.map((c) => c[1])).toEqual(["entrar_de_novo"])
+        expect(campo.value).toBe("AbC123#xyz789")
+      }
+      expect(JSON.stringify(comando.mock.calls)).not.toContain("AbC123")
+      await act(async () => raiz?.unmount())
+      raiz = undefined
+      tela?.remove()
+    }
   })
 
   it("o computador marcado desliga antes do pedido: não troca sozinho para outro, e o botão espera a escolha", async () => {

@@ -18,7 +18,7 @@ import { LoginsAgy } from "../src/logins-agy.js";
 import { novoTrocadorAgy } from "../src/montagem-agy.js";
 import type { Executor, Resultado } from "../src/util/executor.js";
 import { LogMemoria } from "../src/util/log.js";
-import { ExecutorFalso, ProcessoFalso, RelogioFalso, T0, montar, pastaTemporaria } from "./falsos.js";
+import { cifrarComoOPainel, ExecutorFalso, ProcessoFalso, RelogioFalso, T0, montar, pastaTemporaria } from "./falsos.js";
 
 /** O arquivo de token do agy como ele é (o formato dos testes da v1/v2), com o e-mail que ele declara. */
 function blobAgy(tok: string, email: string | null, agora = T0): Blob {
@@ -120,6 +120,34 @@ describe("LoginsAgy", () => {
     assert.equal(await tokenAtivo(m), "A1", "a ativa voltou a ser a de antes do login");
     assert.equal(m.proc.vivo, false, "o processo do login foi encerrado");
     assert.deepEqual(m.terminados, [{ email: "nova@exemplo.com", id: login.conta }]);
+  });
+
+  // a mensagem do login do agy que falha vai à nuvem num evento (loginAgyTerminou), que todo membro do painel lê
+  test("o login que falha não leva o código repetido na saída: a mensagem que sai daqui vem limpa", async () => {
+    m = montarLogins();
+    const login = await m.logins.iniciar("nova@exemplo.com");
+    assert.deepEqual(m.logins.codigo(login.id, "4/0AbC-dEf_123456"), { ok: true });
+    m.proc.emitir("Error: exchange failed for code 4/0AbC-dEf_123456 (?code=4%2F0AbC-dEf_123456)");
+    m.proc.fim(1);
+    await login.concluido;
+    assert.equal(login.estado, "erro");
+    assert.match(login.mensagem, /não terminou\. Error: exchange failed for code … \(\?code=…\)/);
+    assert.ok(!JSON.stringify([login.saida, m.logins.publico()]).includes("0AbC"));
+  });
+
+  // sem endereço antes (o agy abriu o navegador sozinho), o primeiro que aparece vira o do login, e pode ser o do erro
+  test("nem o endereço do login, nem uma linha maior que o corte, guardam o código", async () => {
+    m = montarLogins();
+    const login = await m.logins.iniciar("nova@exemplo.com");
+    const comprido = `4/0${"a1B2".repeat(90)}`;
+    for (const c of ["4/0AbC-dEf_123456", comprido]) assert.deepEqual(m.logins.codigo(login.id, c), { ok: true });
+    m.proc.emitir('Post "https://oauth2.exemplo.com/token?code=4%2F0AbC-dEf_123456": bad request');
+    assert.equal(login.url, "https://oauth2.exemplo.com/token?code=…");
+    m.proc.emitir(`Error: exchange failed for code ${comprido}`);
+    assert.equal(login.saida.at(-1), "Error: exchange failed for code …");
+    assert.ok(!/0AbC|a1B2/.test(JSON.stringify([login.saida, m.logins.publico()])));
+    m.proc.fim(1);
+    await login.concluido;
   });
 
   test("sem conta ativa antes: no fim, o arquivo ativo volta a não existir", async () => {
@@ -295,10 +323,18 @@ describe("o comando conectar_agy no Agente", () => {
     const m = await montar({ exec: execDoLogin() });
     try {
       const r = await m.agente.executar({ id: 3, acao: "conectar_agy", corpo: { email: "nova@exemplo.com" } });
-      const { login_id } = r.corpo as { login_id: string };
+      const { login_id, chave_codigo } = r.corpo as { login_id: string; chave_codigo: string };
       const cod = await m.agente.executar({ id: 4, acao: "codigo_login_agy", corpo: { login_id, codigo: "4/0xyz" } });
       assert.equal(cod.status, 200);
-      assert.ok(proc.escrito.includes("4/0xyz\n"));
+      assert.ok(proc.escrito.includes("4/0xyz\n"), "o de um painel que ainda não cifra segue valendo");
+      // cifrado para este login (0.34.5)
+      const env = await cifrarComoOPainel(chave_codigo, login_id, "4/0cifrado");
+      assert.equal((await m.agente.executar({ id: 6, acao: "codigo_login_agy", corpo: { login_id, codigo: env } })).status, 200);
+      assert.equal(proc.escrito.at(-1), "4/0cifrado\n");
+      const ruim = await m.agente.executar({ id: 7, acao: "codigo_login_agy", corpo: { login_id, codigo: env.slice(0, -4) } });
+      assert.equal(ruim.status, 400);
+      assert.match(JSON.stringify(ruim.corpo), /não consegui abrir o código/, "e não \"código vazio\"");
+      assert.equal(proc.escrito.at(-1), "4/0cifrado\n", "o que não abre não chega ao programa");
       const canc = await m.agente.executar({ id: 5, acao: "cancelar_login_agy", corpo: { login_id } });
       assert.equal(canc.status, 200);
       const login = m.agente.loginsAgy.mapa.get(login_id)!;

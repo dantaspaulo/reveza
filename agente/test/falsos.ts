@@ -4,9 +4,10 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomUUID, webcrypto } from "node:crypto";
 import type { ApiContas, Janela, Perfil } from "../src/anthropic.js";
 import type { Cli } from "../src/claudecli.js";
+import { ROTULO } from "../src/codigo-do-login.js";
 import type { AgenteOpenBot, OpenBot, PastaOpenBot } from "../src/openbot.js";
 import { caminhos, type Caminhos } from "../src/config.js";
 import type { Blob } from "../src/credenciais/blob.js";
@@ -1087,4 +1088,21 @@ export async function ativaEm(m: Montado, letra: string, pct: number, contaId?: 
   });
   m.agente.estado.trocadaEm = 0;
   return id;
+}
+
+const base64url = (b: ArrayBuffer | Uint8Array) => Buffer.from(b as Uint8Array).toString("base64url");
+
+/** Como o painel cifra (painel/src/lib/codigo-do-login.ts), escrito de novo com o WebCrypto: a cifra é um contrato entre versões. */
+export async function cifrarComoOPainel(chave: string, loginId: string, codigo: string): Promise<string> {
+  const s = webcrypto.subtle;
+  const ecdh = { name: "ECDH", namedCurve: "P-256" };
+  const par = (await s.generateKey(ecdh, false, ["deriveBits"])) as webcrypto.CryptoKeyPair;
+  const minha = new Uint8Array(await s.exportKey("raw", par.publicKey));
+  const dele = Buffer.from(chave, "base64url");
+  const segredo = await s.deriveBits({ name: "ECDH", public: await s.importKey("raw", dele, ecdh, false, []) }, par.privateKey, 256);
+  const base = await s.importKey("raw", segredo, "HKDF", false, ["deriveKey"]);
+  const info = new TextEncoder().encode(`${ROTULO}|${loginId}`);
+  const k = await s.deriveKey({ name: "HKDF", hash: "SHA-256", salt: Buffer.concat([minha, dele]), info }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+  const iv = webcrypto.getRandomValues(new Uint8Array(12));
+  return [ROTULO, base64url(minha), base64url(iv), base64url(await s.encrypt({ name: "AES-GCM", iv }, k, new TextEncoder().encode(codigo)))].join(".");
 }

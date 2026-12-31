@@ -29,11 +29,12 @@ import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { AgyCli } from "./agycli.js";
+import { CodigoDoLogin } from "./codigo-do-login.js";
 import { emailDoTokenDe, expiraEmDe, oauthDe, type Blob } from "./credenciais/blob.js";
 import type { CredenciaisAgyArquivo } from "./credenciais/agy.js";
 import { lerPasta, PRINCIPAL } from "./credenciais/tipos.js";
 import { t } from "./i18n.js";
-import { EMAIL_VALIDO, ID_VALIDO, ILEGIVEL_AVISO_S, PROCESSO_ACABADO } from "./logins.js";
+import { EMAIL_VALIDO, ID_VALIDO, ILEGIVEL_AVISO_S, PROCESSO_ACABADO, semAbrir } from "./logins.js";
 import type { Trocador } from "./troca.js";
 import { gravarAtomico, gravarJson, lerJson } from "./util/arquivos.js";
 import type { Processo } from "./util/executor.js";
@@ -53,6 +54,9 @@ export interface LoginAgy {
   mensagem: string;
   iniciadaEm: number;
   conta: string | null;
+  /** A chave e os códigos colados deste login (0.34.5). */
+  codigo: CodigoDoLogin;
+  /** As últimas linhas dele, já sem o código colado: a última vai na mensagem, e a mensagem vai à nuvem. */
   saida: string[];
   proc: Processo;
   /** Resolve quando o login terminou (ou não) e foi conferido pela primeira vez. */
@@ -175,7 +179,7 @@ export class LoginsAgy {
     for (const id of ids) {
       if (!ID_VALIDO.test(id) || this.mapa.has(id)) continue;
       const iniciadaEm = this.relogio.agora();
-      const login: LoginAgy = { id, email: "", contaId: null, iniciadaEm, encerrado: false, estado: "erro", url: null, mensagem: "", conta: null, saida: [], proc: PROCESSO_ACABADO, concluido: Promise.resolve() };
+      const login: LoginAgy = { id, email: "", contaId: null, iniciadaEm, encerrado: false, estado: "erro", url: null, mensagem: "", conta: null, codigo: new CodigoDoLogin(id), saida: [], proc: PROCESSO_ACABADO, concluido: Promise.resolve() };
       this.lerPedido(login);
       this.mapa.set(id, login);
       this.aConferir.set(id, login);
@@ -275,6 +279,7 @@ export class LoginsAgy {
       mensagem: t("Abrindo o login do agy…", "Opening the agy sign-in…"),
       iniciadaEm: this.relogio.agora(),
       conta: null,
+      codigo: new CodigoDoLogin(id),
       saida: [],
       proc: PROCESSO_ACABADO,
       concluido: Promise.resolve(),
@@ -297,10 +302,11 @@ export class LoginsAgy {
     const { proc } = login;
     this.mapa.set(id, login);
     proc.aoLinha((linha) => {
-      login.saida.push(linha.slice(0, 300));
+      const limpa = login.codigo.limpar(linha); // antes do corte: meio código não se reconhece
+      login.saida.push(limpa.slice(0, 300));
       login.saida.splice(0, Math.max(0, login.saida.length - 40));
       // o primeiro endereço https da saída é o do login do Google para outro aparelho (sem pontuação no fim)
-      const m = /https:\/\/[^\s"'<>]+/.exec(linha);
+      const m = /https:\/\/[^\s"'<>]+/.exec(limpa);
       if (m && !login.url) {
         login.url = m[0].replace(/[).,;]+$/, "");
         login.mensagem = t(TEXTO_DO_LOGIN_AGY, TEXTO_DO_LOGIN_AGY_EN);
@@ -351,7 +357,8 @@ export class LoginsAgy {
   codigo(id: string, codigo: string): { ok: boolean; erro?: string } {
     const l = this.mapa.get(id);
     if (!l) return { ok: false, erro: t("login desconhecido", "unknown sign-in") };
-    const c = codigo.trim();
+    const c = l.codigo.abrir(codigo);
+    if (c === null) return semAbrir(l.proc);
     if (!c || c.length > 4000) return { ok: false, erro: t("código vazio", "empty code") };
     if (/[\r\n\0]/.test(c)) return { ok: false, erro: t("o código é uma linha só", "the code must be a single line") };
     if (!l.proc.vivo || !l.proc.escrever(c + "\n")) return { ok: false, erro: t("o login já terminou", "the sign-in has already finished") };

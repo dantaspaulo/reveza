@@ -7,6 +7,7 @@ import * as path from "node:path";
 import type { Abertura } from "./abrir-login.js";
 import type { Perfil } from "./anthropic.js";
 import type { Cli } from "./claudecli.js";
+import { CodigoDoLogin } from "./codigo-do-login.js";
 import { t } from "./i18n.js";
 import { enderecoDoLogin } from "./navegador.js";
 import { expiraEmDe, hashToken, oauth, type Blob } from "./credenciais/blob.js";
@@ -35,6 +36,9 @@ export interface Login {
   iniciadaEm: number;
   conta: string | null;
   pasta: string;
+  /** A chave e os códigos colados deste login (0.34.5). */
+  codigo: CodigoDoLogin;
+  /** As últimas linhas dele, já sem o código colado. */
   saida: string[];
   /** Quantas linhas o login já escreveu (a `saida` guarda só as últimas): a resposta ao código são as que vêm depois. */
   vistas: number;
@@ -136,10 +140,19 @@ export function pareceCodigoDoEmail(codigo: string): boolean {
   return /^\d{4,10}$/.test(codigo.replace(/[\s-]/g, ""));
 }
 
-/** Uma linha do login para mostrar: sem cor de terminal e sem o "Paste code here if prompted >" que vem antes. */
+/** O código veio cifrado e não abriu: a chave é de outro login, ou o agente religou e o login acabou com ele. */
+export function semAbrir(proc: Processo): { ok: false; erro: string } {
+  return {
+    ok: false,
+    erro: proc.vivo
+      ? t("não consegui abrir o código que o painel mandou; peça o login outra vez", "I could not open the code the panel sent: request the sign-in again")
+      : t("o login já terminou", "the sign-in has already finished"),
+  };
+}
+
+/** Uma linha do login para mostrar: sem o "Paste code here if prompted >" que vem antes. */
 function linhaDoLogin(l: string): string {
-  // eslint-disable-next-line no-control-regex
-  return l.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/^.*?if prompted\s*>\s*/i, "").trim();
+  return l.replace(/^.*?if prompted\s*>\s*/i, "").trim();
 }
 
 // Só letras, números e . _ % + - (começando por letra ou número): um hífen na frente viraria opção na linha de comando
@@ -258,6 +271,7 @@ export class Logins {
         iniciadaEm: p.iniciadaEm,
         conta: null,
         pasta,
+        codigo: new CodigoDoLogin(p.id),
         saida: [],
         vistas: 0,
         proc: PROCESSO_ACABADO,
@@ -363,6 +377,7 @@ export class Logins {
       iniciadaEm: this.relogio.agora(),
       conta: null,
       pasta,
+      codigo: new CodigoDoLogin(id),
       saida: [],
       vistas: 0,
       proc,
@@ -373,12 +388,13 @@ export class Logins {
     this.comDono.add(pasta);
     this.anotar(login);
     proc.aoLinha((linha) => {
-      login.saida.push(linha.slice(0, 300));
+      const limpa = login.codigo.limpar(linha); // antes do corte: meio código não se reconhece
+      login.saida.push(limpa.slice(0, 300));
       login.saida.splice(0, Math.max(0, login.saida.length - 40));
       login.vistas++;
       // o primeiro endereço https da saída é o do login oficial para outro aparelho (o Claude Code 2.1.29x imprime "If
       // the browser didn't open, visit: https://claude.com/cai/oauth/authorize?..."); sem pontuação grudada no fim
-      const m = /https:\/\/[^\s"'<>]+/.exec(linha);
+      const m = /https:\/\/[^\s"'<>]+/.exec(limpa);
       if (m && !login.url) {
         const url = enderecoDoLogin(m[0].replace(/[).,;]+$/, ""));
         if (url) {
@@ -448,7 +464,8 @@ export class Logins {
   codigo(id: string, codigo: string): { ok: boolean; erro?: string } {
     const l = this.mapa.get(id);
     if (!l) return { ok: false, erro: t("login desconhecido", "unknown sign-in") };
-    const c = codigo.trim();
+    const c = l.codigo.abrir(codigo);
+    if (c === null) return semAbrir(l.proc);
     if (!c || c.length > 4000) return { ok: false, erro: t("código vazio", "empty code") };
     if (/[\r\n\0]/.test(c)) return { ok: false, erro: t("o código é uma linha só", "the code must be a single line") };
     if (pareceCodigoDoEmail(c)) {
@@ -467,16 +484,14 @@ export class Logins {
   /**
    * O código e, em até `limiteS`, o que o login respondeu a ele: o fim do login (conectada, ou o motivo de não ter
    * terminado) ou a linha que ele escreveu. Sem isto, quem colou o código via só "enviado" e a recusa do Claude Code ficava
-   * na saída do processo (30/11/2026). O código nunca volta na resposta.
+   * na saída do processo (30/11/2026). O código nunca volta na resposta: ele não chega à `saida`.
    */
   async enviarCodigo(id: string, codigo: string, limiteS = 4): Promise<{ ok: boolean; erro?: string; resposta?: string }> {
     const l = this.mapa.get(id);
     const antes = l?.vistas ?? 0;
     const r = this.codigo(id, codigo);
     if (!r.ok || !l) return r;
-    const c = codigo.trim();
-    const semCodigo = (s: string) => s.split(c).join("…").slice(0, 300);
-    const fim = () => (l.estado === "ok" ? { ok: true, resposta: semCodigo(l.mensagem) } : { ok: false, erro: semCodigo(l.mensagem) });
+    const fim = () => (l.estado === "ok" ? { ok: true, resposta: l.mensagem.slice(0, 300) } : { ok: false, erro: l.mensagem.slice(0, 300) });
     // por voltas de 250 ms, e não pelo relógio: outro laço do login (vigiar) também dorme, e o tempo contado andaria aos saltos
     let voltasDepoisDaLinha = 0;
     for (let i = 0; i < limiteS * 4; i++) {
@@ -489,7 +504,7 @@ export class Logins {
         // a recusa costuma vir junto com o fim do processo: até 750 ms para o fim chegar e valer no lugar da linha
         if (++voltasDepoisDaLinha < 3) continue;
         const novas = l.saida.slice(-Math.min(l.vistas - antes, l.saida.length)).map(linhaDoLogin).filter(Boolean);
-        if (novas.length) return { ok: true, resposta: semCodigo(novas.join(" ")) };
+        if (novas.length) return { ok: true, resposta: novas.join(" ").slice(0, 300) };
       }
     }
     return { ok: true };

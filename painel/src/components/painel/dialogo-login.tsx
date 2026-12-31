@@ -1,8 +1,8 @@
 // Conectar uma conta nova ou entrar de novo numa conta: o painel só pede; quem abre o login oficial é um computador
 // (comando "conectar" ou "entrar_de_novo" com o e-mail), numa janela anônima do navegador dele, e termina sozinho quando
 // a pessoa entra na conta. O endereço que o painel mostra é para outro aparelho: lá a página dá um código, que vai por
-// "codigo_login". Com a janela aberta, o endereço e o código ficam atrás de "Estou em outro aparelho", e a tela acompanha o
-// fim do login e se fecha (0.34.3, useFimDoLogin).
+// "codigo_login", cifrado para o computador que abriu o login (0.34.5). Com a janela aberta, o endereço e o código ficam
+// atrás de "Estou em outro aparelho", e a tela acompanha o fim do login e se fecha (0.34.3, useFimDoLogin).
 //
 // Desde a v4 vale para os dois provedores: o do assistente (as ações de sempre) e o do AGY (ações com _agy, 0058).
 // O fluxo é o mesmo na tela — endereço, código, estados — mas o endereço do agy é o do login do Google, o
@@ -37,6 +37,7 @@ import { useAcao, useAgora, useDados, useEstado } from "@/dados/contexto"
 import { estadoComputador, podeReceberPedido, provedorDaConta } from "@/dados/derivados"
 import type { AcaoComando, Comando, Computador, Conta, Provedor } from "@/dados/tipos"
 import { useT } from "@/i18n"
+import { codigoParaOComputador } from "@/lib/codigo-do-login"
 import { computadorDaPessoa, guardaAteSoltar, lembrarComputador, naOrdemDoLogin, type OndeAbrir } from "@/lib/fim-do-login"
 import { fmtDiaMesHora } from "@/lib/formato"
 import { loginRenovado, prazoDoLogin } from "@/lib/prazo-login"
@@ -165,7 +166,8 @@ const PEDIDO_VENCE_MS = 125_000
 
 /**
  * Acompanha um comando até ele terminar (o computador o pega na busca seguinte, no ritmo de config.intervaloS). Quem marca
- * o pedido como vencido na nuvem é a busca do próprio computador: o que não volta deixaria a tela esperando para sempre.
+ * o pedido como vencido na nuvem é a busca do próprio computador (o que leva código, também a `vigiar()`, 0079): o que não
+ * volta deixaria a tela esperando para sempre.
  */
 export function useComando(id: number | null) {
   const { fonte } = useDados()
@@ -625,7 +627,11 @@ export function DialogoLogin({
                     return
                   }
                   const [ok, c] = await acao(
-                    () => fonte.comando(pcDoPedido ?? pc, agy ? "codigo_login_agy" : "codigo_login", { login_id: loginId, codigo: codigo.trim() }),
+                    async () =>
+                      fonte.comando(pcDoPedido ?? pc, agy ? "codigo_login_agy" : "codigo_login", {
+                        login_id: loginId,
+                        codigo: await codigoParaOComputador(cmd?.resposta?.chave_codigo, loginId, codigo.trim()),
+                      }),
                     t("contas.login.codigoEnviado")
                   )
                   if (ok) {
