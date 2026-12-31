@@ -525,16 +525,22 @@ export async function doctor(d: DepsDoctor): Promise<Conferencia[]> {
   } else {
     horaServidor = await d.horaNuvem().catch(() => null);
     const online = (ponte?.nuvem as Record<string, unknown> | undefined)?.online;
+    // a nuvem no ar que não deixou este computador entrar (0.34.6): religar o serviço não ajuda, e barrado ele ainda perde a espera
+    const semEntrar = (ponte?.nuvem as Record<string, unknown> | undefined)?.semEntrar;
     add(
       "nuvem",
       t("Nuvem", "Cloud"),
       horaServidor !== null && online !== false ? "ok" : "falha",
       t(
-        `${nuvem.url}${horaServidor === null ? " não responde" : " responde"}${online === false ? "; o agente está sem falar com ela" : ""}`,
-        `${nuvem.url}${horaServidor === null ? " is not responding" : " is responding"}${online === false ? "; the agent is not talking to it" : ""}`,
+        `${nuvem.url}${horaServidor === null ? " não responde" : " responde"}${semEntrar === "barrado" ? "; ela mandou este computador esperar para entrar (excesso de pedidos)" : semEntrar ? "; ela recusou este computador" : online === false ? "; o agente está sem falar com ela" : ""}`,
+        `${nuvem.url}${horaServidor === null ? " is not responding" : " is responding"}${semEntrar === "barrado" ? "; it asked this computer to wait before signing in (too many requests)" : semEntrar ? "; it refused this computer" : online === false ? "; the agent is not talking to it" : ""}`,
       ),
       horaServidor === null
         ? { fazer: t("confira a internet deste computador; com ela funcionando, veja se o projeto no Supabase está ativo", "check this computer's internet; with it working, see whether the project on Supabase is active") }
+        : semEntrar === "barrado"
+          ? { fazer: t("espere: ele entra sozinho em alguns minutos. Religar o serviço só recomeça a espera", "wait: it gets in by itself in a few minutes. Restarting the service only starts the wait over") }
+        : semEntrar
+          ? { fazer: t("no painel, em Computadores, veja se este computador foi revogado; se foi, ele volta por Ligar computador novo", "in the panel, under Computers, see whether this computer was revoked; if so, it comes back through Link new computer") }
         : peloServico(t("no terminal deste computador, rode reveza doctor", "in this computer's terminal, run reveza doctor")),
     );
   }

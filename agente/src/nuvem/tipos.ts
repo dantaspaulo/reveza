@@ -229,6 +229,10 @@ export interface SecaoNuvem {
 /** Tipos de evento que a nuvem aceita do agente. */
 export const TIPOS_EVENTO_NUVEM = new Set(["troca", "aviso", "limite", "retomada", "conexao", "erro", "info"]);
 
+/** O `codigo` do `ErroNuvem` quando este computador não entrou na nuvem: recusado de verdade, ou barrado por excesso de pedidos. */
+export const LOGIN_RECUSADO = "auth";
+export const LOGIN_BARRADO = "auth_espera";
+
 /** Erro de rede ou do servidor: o agente mantém a conta atual e tenta de novo na próxima busca. */
 export class ErroNuvem extends Error {
   constructor(

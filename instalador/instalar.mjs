@@ -442,6 +442,8 @@ async function conferirSubiu(ctx) {
   const porta = ctx.sombra ? 7789 : 7788;
   const r = await esperarAgenteNovo({ ler: () => estadoRodando(ctx), versao: VERSAO, nuvemAntes: !!ctx.nuvemAntes,
     dormir: (ms) => new Promise((ok) => setTimeout(ok, ms)) });
+  if (r.barrado) return ok(t(`o agente ${VERSAO} está rodando; a nuvem mandou esperar para entrar (excesso de pedidos), e ele entra sozinho`,
+    `agent ${VERSAO} is running; the cloud asked it to wait before signing in (too many requests), and it gets in by itself`));
   if (r.ok) return ok(ctx.nuvemAntes ? t(`o agente ${VERSAO} está rodando e fala com a nuvem`, `agent ${VERSAO} is running and talks to the cloud`)
     : t(`o agente ${VERSAO} está rodando`, `agent ${VERSAO} is running`));
   const semNuvem = r.motivo === "sem_nuvem";

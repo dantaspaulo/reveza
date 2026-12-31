@@ -85,3 +85,14 @@ test("o agente volta a não responder no meio da espera pela nuvem: segue espera
   const d = cenario([est("0.24.0", null), est("0.23.1", true)]);
   assert.deepEqual(await esperarAgenteNovo({ ler: d.ler, versao: "0.24.0", nuvemAntes: true, dormir: d.dormir, agora: d.agora }), { ok: false, motivo: "sem_nuvem" });
 });
+
+test("a nuvem mandou o agente novo esperar para entrar: segue, sem voltar de versão; recusado, volta", async () => {
+  const barrado = { ...est("0.34.6", false), nuvem: { ligada: true, online: false, semEntrar: "barrado", computadorId: "pc" } };
+  const c = cenario([est("0.34.6", null), barrado]);
+  assert.deepEqual(await esperarAgenteNovo({ ler: c.ler, versao: "0.34.6", nuvemAntes: true, dormir: c.dormir, agora: c.agora }), { ok: true, barrado: true });
+  const r = cenario([{ ...barrado, nuvem: { ...barrado.nuvem, semEntrar: "recusado" } }]);
+  assert.deepEqual(await esperarAgenteNovo({ ler: r.ler, versao: "0.34.6", nuvemAntes: true, dormir: r.dormir, agora: r.agora }), { ok: false, motivo: "sem_nuvem" });
+  // o de antes barrado não vale pelo novo
+  const d = cenario([est("0.34.6", null), { ...barrado, programa: "0.34.5" }]);
+  assert.deepEqual(await esperarAgenteNovo({ ler: d.ler, versao: "0.34.6", nuvemAntes: true, dormir: d.dormir, agora: d.agora }), { ok: false, motivo: "sem_nuvem" });
+});

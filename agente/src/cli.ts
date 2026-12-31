@@ -291,10 +291,10 @@ export function pecasDoAgy(amb: Ambiente) {
   return pecasAgy(amb.exec, amb.c);
 }
 
-async function nuvemDe(amb: Ambiente, guarda: Guarda, manter: boolean): Promise<Nuvem | null> {
+async function nuvemDe(amb: Ambiente, guarda: Guarda): Promise<Nuvem | null> {
   if (amb.fabricas?.nuvem) return amb.fabricas.nuvem();
   const id = await lerIdentidade(guarda);
-  return id ? new NuvemRpc(await rpcSupabase(id, manter)) : null;
+  return id ? new NuvemRpc(await rpcSupabase(id)) : null;
 }
 
 function pct(v: number | null | undefined): string {
@@ -394,7 +394,7 @@ async function cmdStatus(amb: Ambiente, a: Args, soContas: boolean): Promise<num
   }
   const contas = (est.contas ?? []) as ContaPublica[];
   if (!soContas) {
-    const nuvem = est.nuvem as { ligada?: boolean; online?: boolean | null } | undefined;
+    const nuvem = est.nuvem as { ligada?: boolean; online?: boolean | null; semEntrar?: string | null } | undefined;
     const lim = est.limiares as { aviso: number; troca: number };
     amb.saida(
       t(
@@ -403,12 +403,12 @@ async function cmdStatus(amb: Ambiente, a: Args, soContas: boolean): Promise<num
       ) +
         t(
           nuvem?.ligada
-            ? ` · nuvem ${nuvem.online === false ? "fora do ar" : nuvem.online ? "online" : "conectando"}`
+            ? ` · nuvem ${nuvem.semEntrar === "barrado" ? "mandou esperar (excesso de pedidos), e ele volta sozinho" : nuvem.semEntrar ? "recusou este computador" : nuvem.online === false ? "fora do ar" : nuvem.online ? "online" : "conectando"}`
             : est.parado
               ? ""
               : " · sem nuvem",
           nuvem?.ligada
-            ? ` · cloud ${nuvem.online === false ? "down" : nuvem.online ? "online" : "connecting"}`
+            ? ` · cloud ${nuvem.semEntrar === "barrado" ? "asked to wait (too many requests), and it comes back by itself" : nuvem.semEntrar ? "refused this computer" : nuvem.online === false ? "down" : nuvem.online ? "online" : "connecting"}`
             : est.parado
               ? ""
               : " · no cloud",
@@ -936,7 +936,7 @@ async function cmdDoctor(amb: Ambiente, a: Args): Promise<number> {
     },
     nuvemConfigurada: identidade,
     horaNuvem: async () => {
-      const n = await nuvemDe(amb, p.guarda, false);
+      const n = await nuvemDe(amb, p.guarda);
       return n ? n.horaDoServidor() : null;
     },
     agora: () => amb.relogio.agora(),
@@ -956,7 +956,7 @@ async function cmdDoctor(amb: Ambiente, a: Args): Promise<number> {
           cred: sombra ? new CredenciaisSombra(p.cred, new LogMemoria()) : p.cred,
           chave: () => lerChave(p.guarda),
           impressaoDaInstalacao: async () => {
-            const n = await nuvemDe(amb, p.guarda, false);
+            const n = await nuvemDe(amb, p.guarda);
             return n ? n.cofreImpressao(null) : null;
           },
           pasta: path.join(amb.c.base, "treino-de-incendio-terminal"),
@@ -1042,7 +1042,7 @@ async function cmdLigar(amb: Ambiente, a: Args): Promise<number> {
   }
   const idioma = idiomaAtual();
   const p = await pecas(amb);
-  const nuvem = await nuvemDe(amb, p.guarda, false);
+  const nuvem = await nuvemDe(amb, p.guarda);
   if (!nuvem) {
     amb.erro(t("este computador ainda não tem a nuvem configurada (reveza nuvem entrar ...)", "this computer does not have the cloud set up yet (reveza nuvem entrar ...)"));
     return 1;
@@ -1360,7 +1360,7 @@ async function cmdRodar(amb: Ambiente, a: Args): Promise<number> {
     amb.sistema === "macos" && !sombra ? new ReaberturaOpenBot({ ...opcoesOpenbot(amb), sombra, log: (x) => log.info(x) }) : null;
   reabertura?.comecar();
   const p = await pecas(amb);
-  const nuvem = a.flags["sem-nuvem"] ? null : await nuvemDe(amb, p.guarda, true).catch((e) => {
+  const nuvem = a.flags["sem-nuvem"] ? null : await nuvemDe(amb, p.guarda).catch((e) => {
     amb.erro(t(`nuvem indisponível agora (${(e as Error).message}); sigo sem ela`, `cloud unavailable right now (${(e as Error).message}); carrying on without it`));
     return null;
   });
@@ -1515,7 +1515,7 @@ async function cmdCompleta(amb: Ambiente, a: Args): Promise<number> {
   }
   // só a guarda (chave do cofre e identidade): nada de assistente nem credencial de conta aqui
   const p = { guarda: (await amb.fabricas?.guarda?.()) ?? (await guardaDoSistema(amb.sistema, amb.exec, amb.c.segredos)) };
-  const nuvem = await nuvemDe(amb, p.guarda, false);
+  const nuvem = await nuvemDe(amb, p.guarda);
   if (!nuvem) {
     amb.erro(t("este computador não está ligado a uma nuvem (instalação só local): não há o que atualizar", "this computer is not linked to a cloud (local-only installation): there is nothing to update"));
     return 1;
@@ -1670,7 +1670,7 @@ export async function executarCli(argv: string[], amb: Ambiente = ambienteReal()
         if (a.pos[1] === "iniciar") {
           const p = await pecas(amb);
           // instalação que já tem chave: uma segunda dividiria o cofre (o computador novo recebe a dela com `reveza ligar`)
-          const nuvem = await nuvemDe(amb, p.guarda, false).catch(() => null);
+          const nuvem = await nuvemDe(amb, p.guarda).catch(() => null);
           if (nuvem && !(await lerChave(p.guarda))) {
             const recusou = await nuvem.registrar(os.hostname().slice(0, 60), amb.sistema, VERSAO).then(
               () => null,

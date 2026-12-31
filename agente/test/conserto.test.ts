@@ -99,6 +99,13 @@ describe("conferência: cada problema com o conserto seguro dele ou com o que fa
     const r = await doctor(deps(tmp.c, { ponte: async () => ({ nuvem: { online: false }, cofre: true }) }));
     assert.equal(item(r, "nuvem").situacao, "falha");
     assert.equal(item(r, "nuvem").conserto, "servico");
+    // 0.34.6: a nuvem não deixou entrar. Religar o serviço recomeça a espera e bate de novo na porta barrada
+    for (const [semEntrar, diz] of [["barrado", /espere/], ["recusado", /Computadores.*Ligar computador novo/]] as const) {
+      const x = item(await doctor(deps(tmp.c, { ponte: async () => ({ nuvem: { online: false, semEntrar }, cofre: true }) })), "nuvem");
+      assert.equal(x.situacao, "falha", semEntrar);
+      assert.equal(x.conserto, undefined, semEntrar);
+      assert.match(x.fazer!, diz, semEntrar);
+    }
     const fora = await doctor(deps(tmp.c, { horaNuvem: async () => null }));
     assert.equal(item(fora, "nuvem").conserto, undefined, "a nuvem fora do ar não se conserta reiniciando o agente");
     assert.match(item(fora, "nuvem").fazer!, /internet/);

@@ -430,7 +430,7 @@ describe("chamada à nuvem com prazo", () => {
     await new Promise<void>((r) => mudo.listen(0, "127.0.0.1", r));
     const url = `http://127.0.0.1:${(mudo.address() as AddressInfo).port}`;
     try {
-      const rpc = await rpcSupabase({ url, chavePublica: "publica", email: "pc@exemplo.com", senha: "s".repeat(40) }, false, 200);
+      const rpc = await rpcSupabase({ url, chavePublica: "publica", email: "pc@exemplo.com", senha: "s".repeat(40) }, 200);
       const inicio = Date.now();
       await assert.rejects(noMaximo(rpc.chamar("agente_ola", {})), (x: unknown) => x instanceof ErroNuvem && x.semRede);
       assert.ok(Date.now() - inicio < 10_000);

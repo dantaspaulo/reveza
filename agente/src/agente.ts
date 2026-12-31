@@ -37,7 +37,7 @@ import { LoginRecusado, LoginsAgy, type LoginAgy } from "./logins-agy.js";
 import { importarContasAgy } from "./importar-agy.js";
 import { ARQUIVO_TOKEN_AGY } from "./credenciais/agy.js";
 import type { Blob } from "./credenciais/blob.js";
-import { ErroNuvem, TIPOS_EVENTO_NUVEM, type Atribuicao, type ComandoNuvem, type JanelaNuvem, type Nuvem, type PedidoLigacao, type PontoNuvem } from "./nuvem/tipos.js";
+import { ErroNuvem, LOGIN_BARRADO, LOGIN_RECUSADO, TIPOS_EVENTO_NUVEM, type Atribuicao, type ComandoNuvem, type JanelaNuvem, type Nuvem, type PedidoLigacao, type PontoNuvem } from "./nuvem/tipos.js";
 import { CopiaNaoConferida, PosseCofre } from "./posse.js";
 import { chaveDaPonte, criarPonte, type ConsultaAtiva, type Resposta } from "./ponte.js";
 import { Contador } from "./registro/contador.js";
@@ -252,6 +252,8 @@ export class Agente {
   cj: ClaudeJson;
   chave: Buffer | null = null;
   online: boolean | null = null;
+  /** Por que este computador não entrou na nuvem que está no ar (0.34.6): ela mandou esperar, e ele volta sozinho, ou o recusou. */
+  semEntrar: "barrado" | "recusado" | null = null;
   ultimaFalhaNuvem: string | null = null;
   ponte: Server | null = null;
   private parado = false;
@@ -1592,6 +1594,7 @@ export class Agente {
     const nuvem = this.d.nuvem;
     if (!nuvem || !this.posse || this.emBusca) return;
     this.emBusca = true;
+    let respondeu = false;
     try {
       await this.recarregarChave();
       if (!this.estado.nuvem.computadorId) {
@@ -1612,12 +1615,14 @@ export class Agente {
       const inicio = Date.now();
       const pedidaEm = this.d.relogio.agora();
       const r = await nuvem.ola(VERSAO, diagnostico, ativa?.email ?? null, ativa?.orgUuid ?? null, this.provedores());
+      respondeu = true;
       this.ultimaBuscaMs = Date.now() - inicio;
       // só sai da fila depois de a nuvem receber (sem rede, vai na busca seguinte)
       if (pendente && this.diagnosticoParaMandar === pendente) this.diagnosticoParaMandar = null;
       if (r.computador_id && r.computador_id !== this.estado.nuvem.computadorId) this.estado.nuvem.computadorId = r.computador_id;
       if (this.online === false) this.d.log.info("nuvem de volta");
       this.online = true;
+      this.semEntrar = null;
       this.ultimaFalhaNuvem = null;
       // a busca renova na nuvem a posse de uso da conta atribuída, de cada provedor
       this.posse.usoRenovado(r.atribuicao?.conta_id, pedidaEm);
@@ -1689,7 +1694,10 @@ export class Agente {
     } catch (e) {
       const msg = (e as Error).message;
       if (this.online !== false || this.ultimaFalhaNuvem !== msg) this.d.log.erro(`nuvem: ${msg}; mantenho a conta atual e tento de novo`);
-      this.online = e instanceof ErroNuvem && !e.semRede ? true : false;
+      // o login que não passa é estar sem a nuvem, mesmo com ela no ar (0.34.6): o status dizia "online" sem nada funcionar
+      const codigo = e instanceof ErroNuvem ? e.codigo : undefined;
+      this.semEntrar = codigo === LOGIN_BARRADO ? "barrado" : codigo === LOGIN_RECUSADO || (codigo === "42501" && !respondeu) ? "recusado" : null;
+      this.online = e instanceof ErroNuvem && !e.semRede && !this.semEntrar;
       this.ultimaFalhaNuvem = msg;
       // sem a nuvem, o login guardado ainda se renova, se a marca dele estiver baixa
       await this.loginGuardado?.passo(false);
@@ -3991,7 +3999,7 @@ export class Agente {
       // a versão do programa que está rodando: o instalador confere por ela que a versão nova subiu de verdade
       programa: VERSAO,
       sombra: this.d.sombra,
-      nuvem: { ligada: this.comNuvem, online: this.online, computadorId: this.estado.nuvem.computadorId },
+      nuvem: { ligada: this.comNuvem, online: this.online, semEntrar: this.semEntrar, computadorId: this.estado.nuvem.computadorId },
       cofre: !!this.chave,
       conexoes: [...this.logins.publico(), ...this.loginsAgy.publico()],
       credencial: { esperandoConta: this.esperandoConta() },
