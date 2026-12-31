@@ -18,6 +18,7 @@ import type { Credenciais } from "./credenciais/tipos.js";
 import { guardaDoSistema, SEGREDO_COFRE, type Guarda } from "./cofre/guarda.js";
 import { doctor, textoDoctor, type Conferencia, type DepsDoctor } from "./doctor.js";
 import { treinar } from "./treino.js";
+import { conferirRegistros } from "./registros.js";
 import { avisoDaVersaoDaBarra, desligarBarra, estadoDaBarra, FONTE_DA_BARRA, ligarBarra, type OpcoesBarra } from "./barra.js";
 import { CredenciaisSombra } from "./credenciais/sombra.js";
 import { CredenciaisGuardadas } from "./guardado.js";
@@ -962,6 +963,11 @@ async function cmdDoctor(amb: Ambiente, a: Args): Promise<number> {
           pasta: path.join(amb.c.base, "treino-de-incendio-terminal"),
           agora: () => amb.relogio.agora(),
         }));
+  // a busca de segredo nos registros (0.34.7): o mesmo jeito do treino
+  let registrosAgora: Promise<Conferencia> | null = null;
+  deps.registros = a.flags["so-ver"]
+    ? async () => carregarEstado(amb.c.estado).registrosUltimo ?? null
+    : () => (registrosAgora ??= conferirRegistros(amb.c.logs));
   if (a.flags["so-ver"]) {
     const r = await doctor(deps);
     amb.saida(a.flags.json ? JSON.stringify(r, null, 1) : textoDoctor(r));
@@ -1399,6 +1405,8 @@ async function cmdRodar(amb: Ambiente, a: Args): Promise<number> {
         pasta: path.join(amb.c.base, "treino-de-incendio"),
         agora: () => amb.relogio.agora(),
       }),
+    // segredo nos registros (0.34.7): o agente procura uma vez por dia e no pedido do painel
+    registros: () => conferirRegistros(amb.c.logs),
     diagnostico: async (): Promise<Record<string, unknown>> => {
       // a conferência periódica (agente_ola) só lê: nunca conserta sozinha
       const r = await doctor(depsDentro());
@@ -1443,6 +1451,7 @@ async function cmdRodar(amb: Ambiente, a: Args): Promise<number> {
     semServico: instalacao?.semServico === true,
     // a conferência periódica só lê o último treino (o agente treina uma vez por dia, num momento calmo)
     treino: async () => agente.ultimoTreino(),
+    registros: async () => agente.ultimosRegistros(),
     openbotChave: () => estadoDaChaveNoOpenBot(opcoesOpenbot(amb)),
   });
   // o formato que o painel lê: hora em ISO, versão e o tempo da última conversa com a nuvem

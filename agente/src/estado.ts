@@ -213,6 +213,10 @@ export interface EstadoLocal {
   treinoEm?: number;
   /** O resultado do último treino de troca (só ok, aviso ou falha, com o texto; nada de login), que vai ao painel. */
   treinoUltimo?: { id: string; nome: string; situacao: "ok" | "aviso" | "falha"; detalhe: string; fazer?: string } | null;
+  /** Quando o agente procurou segredo nos registros pela última vez (epoch em segundos; 0.34.7, registros.ts). */
+  registrosEm?: number;
+  /** O resultado da última busca (só quantos e de que tipo; nunca o valor), que vai ao painel. */
+  registrosUltimo?: { id: string; nome: string; situacao: "ok" | "aviso" | "falha"; detalhe: string; fazer?: string } | null;
   /**
    * Contas que saíram de uso e ainda não voltaram ao cofre, pelo id local: quando entraram na lista (epoch s). A lista em
    * si vive na memória; isto a refaz depois de um reinício, para a cópia daqui não deixar de ser tentada (0.22.2).

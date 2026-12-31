@@ -76,6 +76,7 @@ import {
 } from "./atualizar.js";
 import { compararVersao, loginNoGerenciadorDoWindows, type Conferencia } from "./doctor.js";
 import { TREINO_S, treinoQuebrou } from "./treino.js";
+import { PROCURAR_COM_ACHADO_S, PROCURAR_S, registrosQuebraram } from "./registros.js";
 import { GravadorBarra, retratoDaBarra, type FonteRetrato } from "./barra.js";
 import { abrirTokens, completaLigada, PUBLICA_DESDE, pendenteDaPublicacao, semSegredos } from "./completa.js";
 import { gravarAtomico, gravarJson, lerJson } from "./util/arquivos.js";
@@ -133,6 +134,8 @@ export interface Dependencias {
   openbot?: OpenBot | null;
   /** O treino de troca (treino.ts, 0.24.0): uma vez por dia num momento calmo. Sem isto, não treina. */
   treino?: () => Promise<Conferencia>;
+  /** A busca de segredo nos registros deste computador (registros.ts, 0.34.7). Sem isto, não procura. */
+  registros?: () => Promise<Conferencia>;
   /** O retrato da barra do Mac (barra.ts, 0.24.0): o arquivo em que o ciclo grava. Sem isto (e no modo sombra), não grava. */
   barra?: string;
 }
@@ -174,6 +177,8 @@ export const CALMA_EVENTO_S = 6 * 3600;
 export const CALMA_LACUNA_S = 300;
 /** Leitura de uso que deu certo dentro deste intervalo prova que o login da conta funciona. */
 export const LOGIN_PROVADO_S = 1800;
+/** Quanto a busca de segredo nos registros espera depois de o agente subir: antes vêm as contas e a nuvem. */
+export const REGISTROS_DEPOIS_DE_SUBIR_S = 120;
 
 /**
  * Dois pedidos de computador novo ao mesmo tempo: todos são recusados (falha fechada). Quem escreve direto no banco
@@ -871,6 +876,7 @@ export class Agente {
       await this.cicloAgy().catch((e) => this.d.log.erro(`ciclo do agy: ${(e as Error).message}`));
       this.salvar();
       this.retratarBarra();
+      this.talvezConferirRegistros();
     } finally {
       this.emCiclo = false;
     }
@@ -1842,6 +1848,50 @@ export class Agente {
   /** O último treino de troca (null: ainda não houve). */
   ultimoTreino(): Conferencia | null {
     return this.estado.treinoUltimo ?? null;
+  }
+
+  private procurando: Promise<void> | null = null;
+
+  /**
+   * A busca de segredo nos registros (0.34.7): uma vez por dia, com nuvem ou sem, e de hora em hora enquanto houver
+   * achado (quem limpou não espera um dia para o aviso sair). Não espera momento calmo: com as sessões sempre abertas ele
+   * pode não chegar, e a busca só lê, aos pedaços. Só não começa com o agente acabando de subir nem numa atualização.
+   */
+  talvezConferirRegistros(): void {
+    if (!this.d.registros || this.procurando) return;
+    const t = this.d.relogio.agora();
+    if (t - this.iniciadoEm < REGISTROS_DEPOIS_DE_SUBIR_S || this.atualizacaoPendente()) return;
+    const espera = this.estado.registrosUltimo?.situacao === "aviso" ? PROCURAR_COM_ACHADO_S : PROCURAR_S;
+    const desde = t - (this.estado.registrosEm ?? 0);
+    // relógio que voltou no tempo: a hora guardada ficou no futuro e a busca nunca mais viria
+    if (desde >= 0 && desde < espera) return;
+    this.fundo(this.conferirRegistros());
+  }
+
+  /** Procura agora; com uma busca já em andamento, espera por ela. Nunca lança. */
+  conferirRegistros(): Promise<void> {
+    if (this.procurando) return this.procurando;
+    const procurar = this.d.registros;
+    if (!procurar) return Promise.resolve();
+    // a hora vai ao estado antes de começar: uma busca que derruba o agente não se repete em laço
+    this.estado.registrosEm = this.d.relogio.agora();
+    this.salvar();
+    this.procurando = procurar()
+      .catch(() => registrosQuebraram())
+      .then((c) => {
+        this.estado.registrosUltimo = c;
+        this.salvar();
+        if (c.situacao !== "ok") this.d.log.info(`registros: ${c.detalhe}`);
+      })
+      .finally(() => {
+        this.procurando = null;
+      });
+    return this.procurando;
+  }
+
+  /** O resultado da última busca nos registros (null: ainda não houve). */
+  ultimosRegistros(): Conferencia | null {
+    return this.estado.registrosUltimo ?? null;
   }
 
   /**
@@ -3562,6 +3612,8 @@ export class Agente {
         return { status: 200, corpo: { ok: true } };
       }
       case "diagnostico": {
+        // o pedido à mão procura segredo nos registros agora; o periódico (agente_ola) leva o resultado da última busca
+        await this.conferirRegistros();
         // Corrigir pelo painel: só o sim/não vem da nuvem; o que roda é a lista fechada de conserto.ts
         if (corpo.corrigir === true) {
           if (!this.d.consertar) return recusa(501, "este agente não conserta pelo painel");

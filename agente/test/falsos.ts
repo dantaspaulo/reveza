@@ -988,6 +988,8 @@ export async function montar(
     openbot?: OpenBotFalso;
     /** O treino de troca (sem ele, o agente não treina). */
     treino?: () => Promise<import("../src/doctor.js").Conferencia>;
+    /** A busca de segredo nos registros (sem ela, o agente não procura). */
+    registros?: () => Promise<import("../src/doctor.js").Conferencia>;
     /** A barra do Mac (0.24.0): com ela, o ciclo grava o retrato em `barra.json` na pasta do Reveza. */
     barra?: boolean;
     /** O agy está neste computador? (0.25.0) Sem: os testes contam com ele instalado. */
@@ -1030,6 +1032,7 @@ export async function montar(
     memoria: opcoes.memoria,
     openbot: opcoes.openbot ?? null,
     treino: opcoes.treino,
+    registros: opcoes.registros,
     barra: opcoes.barra ? path.join(tmp.c.base, "barra.json") : undefined,
   });
   // O código de uma conta é sorteado, e o JavaScript põe na frente os que só têm números: 2 em cada 100 vezes, a ordem em

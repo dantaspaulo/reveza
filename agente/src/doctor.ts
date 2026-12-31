@@ -18,6 +18,7 @@ import type { StatusServico } from "./servico.js";
 import { carregarEstado, provedorDe } from "./estado.js";
 import { avisoDaBarra, openBotCarregaConfiguracao } from "./openbot.js";
 import { treinoQuebrou } from "./treino.js";
+import { registrosQuebraram } from "./registros.js";
 import type { EstadoChaveOpenBot } from "./reabrir-openbot.js";
 
 export type Situacao = "ok" | "aviso" | "falha";
@@ -72,6 +73,11 @@ export interface DepsDoctor {
    * por dia num momento calmo, e a conferência periódica só lê). null: ainda não houve treino.
    */
   treino?: () => Promise<Conferencia | null>;
+  /**
+   * A busca de segredo nos registros (0.34.7, registros.ts): no terminal, procura agora; dentro do agente, a última.
+   * null: ainda não houve busca.
+   */
+  registros?: () => Promise<Conferencia | null>;
   /**
    * O OpenBot aberto e o lançador do Reveza (0.29.0, reabrir-openbot.ts): null quando não há o que mostrar (fora do
    * macOS, quem não usa a separação no OpenBot, o OpenBot fechado). Só lê.
@@ -512,6 +518,11 @@ export async function doctor(d: DepsDoctor): Promise<Conferencia[]> {
     } catch (e) {
       r.push(treinoQuebrou(e, d.agora()));
     }
+  }
+
+  if (d.registros) {
+    const c = await d.registros().catch(() => registrosQuebraram());
+    if (c) r.push(c);
   }
 
   let horaServidor: number | null = null;
