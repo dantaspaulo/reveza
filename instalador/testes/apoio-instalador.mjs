@@ -2,6 +2,7 @@
 // agente é um cli que só anota os comandos), a rede bloqueada (todo fetch fica anotado e falha) e o PATH sem o
 // assistente de código. Nunca toca o HOME de quem roda os testes.
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -64,3 +65,13 @@ globalThis.fetch = async (u) => { appendFileSync(process.env.REVEZA_TESTE_REDE, 
 
 /** Os títulos de etapa numerados ("3/5 Serviço") na ordem em que saíram. */
 export const etapasDaSaida = (saida) => [...saida.matchAll(/^(\d+)\/(\d+) (.+)$/gm)].map((m) => `${m[1]}/${m[2]} ${m[3].trim()}`);
+
+/** A senha de um computador, do tamanho da de verdade (nuvem/funcoes/computador-novo): sempre 48 letras. */
+export const senhaDeComputador = () => randomBytes(36).toString("base64url");
+
+/** O que mostrar da saída de um passo que falhou: a linha do motivo, que vem antes do rastro, e o fim. */
+export function trechoDoErro(saida) {
+  const motivo = /^ *(?:Parei|Stopped): .*$/m.exec(saida) ?? /^.*\b\w*Error: .*$/m.exec(saida);
+  const fim = saida.trim().slice(-300);
+  return motivo && !fim.includes(motivo[0].trim()) ? `${motivo[0].trim().slice(0, 300)} … ${fim}` : fim;
+}

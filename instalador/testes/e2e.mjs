@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { iniciarEmulador } from "./emulador/emulador.mjs";
+import { senhaDeComputador, trechoDoErro } from "./apoio-instalador.mjs";
 import { comoAdmin, jsonb, texto, uuid } from "../lib/sql.mjs";
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -144,7 +145,7 @@ try {
     // abre; o código de acesso (rvzc_) só deixa o computador novo pedir; o código de 12 caracteres aparece NELE; quem tem
     // a chave libera digitando esse código (aqui, sem tela no contêiner, por `reveza ligar CODIGO`)
     {
-      const senha2 = "s".repeat(20) + Math.random().toString(36).slice(2) + "X9";
+      const senha2 = senhaDeComputador();
       const u = await (await fetch(`${emu.url}/proj/auth/v1/admin/users`, { method: "POST", headers: { apikey: "servico-emulador", "Content-Type": "application/json" },
         body: JSON.stringify({ email: "pc-segundo@computadores.reveza.invalid", password: senha2 }) })).json();
       const [{ r: reg2 }] = await sql("select public.servico_registrar_computador($1, $2) as r", [u.id, adminId]);
@@ -169,7 +170,7 @@ try {
         await esperar(1000);
         codigoLig = (/^ {4}([A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4})$/m.exec(texto2) || [])[1] || null;
       }
-      conferir("computador novo: o código de 12 caracteres aparece nele, em letras grandes", codigoLig && texto2.includes("█"), codigoLig ? "" : texto2.slice(-300));
+      conferir("computador novo: o código de 12 caracteres aparece nele, em letras grandes", codigoLig && texto2.includes("█"), codigoLig ? "" : trechoDoErro(texto2));
       const [ped] = await sql("select publica, envelope from public.ligacao_pedidos where computador_id = $1", [pc2]);
       conferir("a nuvem guarda só a chave pública do pedido (nada que abra o cofre)", ped && ped.publica && ped.publica.crv === "P-256" && !ped.envelope);
       conferir("a identidade pendente não entrou antes de receber a chave",
@@ -178,13 +179,13 @@ try {
         // assíncrono de propósito: o emulador da nuvem roda neste mesmo processo, e um spawnSync travaria o laço de
         // eventos que responde ao `reveza ligar` (o primeiro ensaio da 0.2.0 no GitHub esperou 5 minutos e caiu assim)
         const errado = await rodar(process.execPath, [cli, "ligar", codigoLig.startsWith("AAAA") ? "BBBB-BBBB-CCCC" : "AAAA-AAAA-CCCC"], env, { saida: false });
-        conferir("reveza ligar com o código errado não libera", errado.codigo !== 0 && /não confere/.test(errado.texto), errado.texto.slice(-200));
+        conferir("reveza ligar com o código errado não libera", errado.codigo !== 0 && /não confere/.test(errado.texto), trechoDoErro(errado.texto));
         const lib = await rodar(process.execPath, [cli, "ligar", codigoLig.toLowerCase()], env, { saida: false });
-        conferir("reveza ligar CODIGO no computador que tem a chave entrega a chave cifrada", lib.codigo === 0, lib.texto.slice(-200));
+        conferir("reveza ligar CODIGO no computador que tem a chave entrega a chave cifrada", lib.codigo === 0, trechoDoErro(lib.texto));
       }
       await Promise.race([terminou2, esperar(120_000)]);
       if (fim2 === null) p2.kill("SIGTERM");
-      conferir("segundo computador: o instalador --ligar termina", fim2 === 0, fim2 === 0 ? "" : texto2.slice(-300));
+      conferir("segundo computador: o instalador --ligar termina", fim2 === 0, fim2 === 0 ? "" : trechoDoErro(texto2));
       const [{ n2 }] = await sql("select count(*)::int as n2 from public.computadores where sistema <> 'pendente'");
       conferir("segundo computador registrado na nuvem", n2 === 2, `${n2} computadores`);
       const [lp] = await sql("select envelope, lido_em from public.ligacao_pedidos where computador_id = $1", [pc2]);
@@ -203,7 +204,7 @@ try {
         conferir("atualizar o segundo computador só atualiza o programa dele (sem token, sem nuvem, sem painel)",
           at2.codigo === 0 && /Computador ligado a uma instalação/.test(at2.texto) && !/Projeto do Supabase|Token da Vercel/.test(at2.texto)
             && emu.estado.consultas === consultasAntes && JSON.stringify(depois2.nuvem) === JSON.stringify(JSON.parse(antes2).nuvem) && !depois2.painel,
-          at2.codigo === 0 ? `${emu.estado.consultas - consultasAntes} consultas à nuvem` : at2.texto.slice(-300));
+          at2.codigo === 0 ? `${emu.estado.consultas - consultasAntes} consultas à nuvem` : trechoDoErro(at2.texto));
       }
     }
     const [{ n }] = await sql("select count(*)::int as n from public.computadores where id = $1 and visto_em > now() - interval '1 minute'", [pc]);
