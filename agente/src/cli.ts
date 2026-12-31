@@ -28,7 +28,10 @@ import { abrirTokens, avisoCompleta, cifrarTokens, conferirTokens, refDaNuvem, t
 import { carregarEstado, provedorDe, salvarEstado, type EstadoLocal } from "./estado.js";
 import { aplicarAutoUpdater } from "./assistente.js";
 import { importar } from "./importar.js";
-import { iniciarCofre, lerChave, liberarComputadorNovo, pedirParaEntrar, publicarLigacao, receberLigacao, impressaoDaChave } from "./ligar.js";
+import {
+  acessoAcabou, aindaNaoRecebeu, comoVoltar, iniciarCofre, lerChave, liberarComputadorNovo, pedirParaEntrar, publicarLigacao, receberLigacao,
+  impressaoDaChave,
+} from "./ligar.js";
 import { letreiro } from "./letreiro.js";
 import { lerMemoria } from "./memoria.js";
 import { openBotDoComputador } from "./openbot.js";
@@ -892,9 +895,15 @@ async function cmdUso(amb: Ambiente, a: Args): Promise<number> {
   return 0;
 }
 
-/** O que a instalação lembra (instalacao.json, gravado pelo instalador): modo sombra e se foi sem serviço. */
-function lerInstalacao(c: Caminhos): { sombra?: boolean; semServico?: boolean } | null {
-  return lerJson<{ sombra?: boolean; semServico?: boolean }>(path.join(c.base, "instalacao.json"));
+interface Instalacao {
+  sombra?: boolean;
+  semServico?: boolean;
+  nuvem?: { url?: string } | null;
+}
+
+/** O que a instalação lembra (instalacao.json, gravado pelo instalador): modo sombra, se foi sem serviço e a nuvem dela. */
+function lerInstalacao(c: Caminhos): Instalacao | null {
+  return lerJson<Instalacao>(path.join(c.base, "instalacao.json"));
 }
 
 /** Depois de reinstalar o serviço: espera o agente responder na ponte e, com nuvem, a primeira conversa com ela. */
@@ -1079,9 +1088,19 @@ async function cmdLigar(amb: Ambiente, a: Args): Promise<number> {
     return 0;
   }
 
-  // Quem tem a chave libera o computador novo pelo código que aparece nele.
+  // Quem tem a chave libera o computador novo pelo código que aparece nele. Menos o que foi revogado e recebeu um acesso novo
+  // (0.34.7): a chave dele não vale de atalho, a nuvem o barra, e ele pede para voltar como um computador novo.
+  let voltando = false;
   if (temChave) {
-    await nuvem.registrar(os.hostname().slice(0, 60), amb.sistema, VERSAO);
+    try {
+      await nuvem.registrar(os.hostname().slice(0, 60), amb.sistema, VERSAO);
+    } catch (e) {
+      if (acessoAcabou(e)) throw new Error(comoVoltar());
+      if (!aindaNaoRecebeu(e)) throw e;
+      voltando = true;
+    }
+  }
+  if (temChave && !voltando) {
     const digitado = a.pos[1] ?? (await amb.perguntar(t("O código de 12 caracteres que aparece no computador novo: ", "The 12-character code shown on the new computer: ")));
     await liberarComputadorNovo(p.guarda, nuvem, digitado);
     amb.saida(t("Pronto: a chave do cofre foi entregue cifrada só para o computador novo. Ele termina sozinho.", "Done: the vault key was delivered, encrypted, only to the new computer. It finishes by itself."));
@@ -1089,7 +1108,13 @@ async function cmdLigar(amb: Ambiente, a: Args): Promise<number> {
   }
 
   // Computador novo: pede para entrar (a identidade pendente veio do código de acesso do painel).
-  if (a.pos[1]) throw new Error(t("este computador não tem a chave do cofre: o código se digita num computador que já usa o Reveza", "this computer does not have the vault key: the code is typed on a computer that already uses Reveza"));
+  if (a.pos[1]) {
+    throw new Error(
+      voltando
+        ? t("este computador ainda está pedindo para voltar: o código se digita num computador que já usa o Reveza (aqui, rode só reveza ligar)", "this computer is still asking to come back: the code is typed on a computer that already uses Reveza (here, run just reveza ligar)")
+        : t("este computador não tem a chave do cofre: o código se digita num computador que já usa o Reveza", "this computer does not have the vault key: the code is typed on a computer that already uses Reveza"),
+    );
+  }
   let esperando = false;
   const r = await pedirParaEntrar(p.guarda, nuvem, {
     aoMostrarCodigo: (codigo) => amb.saida(textoDoCodigo(codigo, idioma)),
@@ -1100,6 +1125,7 @@ async function cmdLigar(amb: Ambiente, a: Args): Promise<number> {
       esperando = true;
     },
     dormir: (ms) => amb.relogio.dormir(ms),
+    comChave: voltando,
   });
   // com a chave na mão, a identidade vira computador (a nuvem só deixa depois de ele ler a chave entregue)
   await nuvem.registrar(os.hostname().slice(0, 60), amb.sistema, VERSAO);
@@ -1108,6 +1134,89 @@ async function cmdLigar(amb: Ambiente, a: Args): Promise<number> {
     if (k) await nuvem.cofreImpressao(impressaoDaChave(k)).catch(() => undefined);
   }
   amb.saida(t("Pronto: este computador recebeu a chave do cofre.", "Done: this computer received the vault key."));
+  if (voltando) {
+    amb.saida(
+      t(
+        "O agente passa a usar o acesso novo quando o serviço religa: o instalador faz isso sozinho; à mão, reveza servico instalar.",
+        "The agent starts using the new access when the service restarts: the installer does it by itself; by hand, reveza servico instalar.",
+      ),
+    );
+  }
+  return 0;
+}
+
+/** Quantas vezes o cofre pergunta à nuvem e quanto espera entre elas: mais que a primeira espera de quem foi barrado (30 s). */
+const VEZES_DO_COFRE = 4;
+const ESPERA_DO_COFRE_MS = 35_000;
+
+/**
+ * A instalação já tem uma chave do cofre? Só a resposta da nuvem vale: em 31/12/2026 um login barrado era lido como "não há
+ * chave", e uma segunda dividiria o cofre. Sem resposta, tenta de novo por uns 2 minutos e lança.
+ */
+async function instalacaoTemChave(amb: Ambiente, nuvem: Nuvem): Promise<boolean> {
+  for (let vez = 1; ; vez++) {
+    try {
+      await nuvem.registrar(os.hostname().slice(0, 60), amb.sistema, VERSAO);
+      return !!(await nuvem.cofreImpressao(null));
+    } catch (e) {
+      // identidade de computador novo: a nuvem já tem chave
+      if (aindaNaoRecebeu(e)) return true;
+      if (acessoAcabou(e)) throw new Error(comoVoltar());
+      const motivo = (e as Error).message;
+      if (vez >= VEZES_DO_COFRE) {
+        throw new Error(
+          t(
+            `a nuvem não respondeu se esta instalação já tem chave do cofre, e por isso não criei outra. Rode reveza cofre iniciar daqui a alguns minutos (${motivo})`,
+            `the cloud did not answer whether this installation already has a vault key, so I did not create another. Run reveza cofre iniciar in a few minutes (${motivo})`,
+          ),
+        );
+      }
+      amb.saida(t(`A nuvem não respondeu (${motivo}); tento de novo em 35 s.`, `The cloud did not answer (${motivo}); trying again in 35 s.`));
+      await amb.relogio.dormir(ESPERA_DO_COFRE_MS);
+    }
+  }
+}
+
+/** `reveza cofre iniciar`: a chave do cofre do primeiro computador. Uma segunda dividiria o cofre: na dúvida, não cria. */
+async function cmdCofreIniciar(amb: Ambiente): Promise<number> {
+  const p = await pecas(amb);
+  const jaTem = t("Este computador já tem a chave do cofre.", "This computer already has the vault key.");
+  if (await lerChave(p.guarda)) {
+    amb.saida(jaTem);
+    return 0;
+  }
+  const nuvem = await nuvemDe(amb, p.guarda);
+  if (!nuvem && lerInstalacao(amb.c)?.nuvem) {
+    amb.erro(
+      t(
+        "não criei a chave do cofre: esta instalação usa a nuvem, e não achei aqui o acesso deste computador. Se o chaveiro do sistema está fechado, abra-o e rode de novo; senão, ligue-o de novo pelo painel (Computadores, Ligar computador novo) e rode o instalador aqui com --ligar",
+        "I did not create the vault key: this installation uses the cloud, and I did not find this computer's access here. If the system keychain is locked, unlock it and run again; otherwise, link it again from the panel (Computers, Link new computer) and run the installer here with --ligar",
+      ),
+    );
+    return 1;
+  }
+  if (nuvem && (await instalacaoTemChave(amb, nuvem))) {
+    amb.erro(
+      t(
+        "esta instalação já tem a chave do cofre: este computador a recebe com `reveza ligar` (o código aparece aqui e é digitado num computador que já usa o Reveza)",
+        "this installation already has the vault key: this computer receives it with `reveza ligar` (the code shows up here and is typed on a computer that already uses Reveza)",
+      ),
+    );
+    return 1;
+  }
+  const criou = await iniciarCofre(p.guarda);
+  const k = await lerChave(p.guarda);
+  if (criou && nuvem && k) {
+    const daInstalacao = await nuvem.cofreImpressao(impressaoDaChave(k)).catch(() => undefined);
+    // outro computador criou a chave no mesmo instante e a impressão dele ficou: esta, recém-criada e sem nada cifrado com
+    // ela, sai (ficar com ela dividiria o cofre)
+    if (daInstalacao && daInstalacao !== impressaoDaChave(k)) {
+      await p.guarda.apagar(SEGREDO_COFRE);
+      amb.erro(t("outro computador criou a chave do cofre desta instalação primeiro: receba-a com `reveza ligar`", "another computer created this installation's vault key first: receive it with `reveza ligar`"));
+      return 1;
+    }
+  }
+  amb.saida(criou ? t("Chave do cofre criada neste computador.", "Vault key created on this computer.") : jaTem);
   return 0;
 }
 
@@ -1676,50 +1785,7 @@ export async function executarCli(argv: string[], amb: Ambiente = ambienteReal()
       case "agy":
         return await cmdAgyImportar(amb, a);
       case "cofre":
-        if (a.pos[1] === "iniciar") {
-          const p = await pecas(amb);
-          // instalação que já tem chave: uma segunda dividiria o cofre (o computador novo recebe a dela com `reveza ligar`)
-          const nuvem = await nuvemDe(amb, p.guarda).catch(() => null);
-          if (nuvem && !(await lerChave(p.guarda))) {
-            const recusou = await nuvem.registrar(os.hostname().slice(0, 60), amb.sistema, VERSAO).then(
-              () => null,
-              (e: Error) => (/ainda não recebeu a chave/.test(e.message) ? e : null),
-            );
-            // identidade de computador novo (a nuvem já tem chave): uma segunda dividiria o cofre
-            if (recusou) {
-              amb.erro(
-                t(
-                  "esta instalação já tem a chave do cofre: este computador a recebe com `reveza ligar` (o código aparece aqui e é digitado num computador que já usa o Reveza)",
-                  "this installation already has the vault key: this computer receives it with `reveza ligar` (the code shows up here and is typed on a computer that already uses Reveza)",
-                ),
-              );
-              return 1;
-            }
-            if (await nuvem.cofreImpressao(null).catch(() => null)) {
-              amb.erro(
-                t(
-                  "esta instalação já tem a chave do cofre: receba-a com `reveza ligar` (o código aparece aqui e é digitado num computador que já usa o Reveza)",
-                  "this installation already has the vault key: receive it with `reveza ligar` (the code shows up here and is typed on a computer that already uses Reveza)",
-                ),
-              );
-              return 1;
-            }
-          }
-          const criou = await iniciarCofre(p.guarda);
-          const k = await lerChave(p.guarda);
-          if (criou && nuvem && k) {
-            const daInstalacao = await nuvem.cofreImpressao(impressaoDaChave(k)).catch(() => undefined);
-            // outro computador criou a chave no mesmo instante e a impressão dele ficou: esta, recém-criada e sem nada
-            // cifrado com ela, sai (ficar com ela dividiria o cofre)
-            if (daInstalacao && daInstalacao !== impressaoDaChave(k)) {
-              await p.guarda.apagar(SEGREDO_COFRE);
-              amb.erro(t("outro computador criou a chave do cofre desta instalação primeiro: receba-a com `reveza ligar`", "another computer created this installation's vault key first: receive it with `reveza ligar`"));
-              return 1;
-            }
-          }
-          amb.saida(criou ? t("Chave do cofre criada neste computador.", "Vault key created on this computer.") : t("Este computador já tem a chave do cofre.", "This computer already has the vault key."));
-          return 0;
-        }
+        if (a.pos[1] === "iniciar") return await cmdCofreIniciar(amb);
         amb.erro(t("uso: reveza cofre iniciar", "usage: reveza cofre iniciar"));
         return 2;
       case "nuvem":

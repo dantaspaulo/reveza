@@ -200,3 +200,47 @@ test("revogar o computador novo fecha o pedido dele", async () => {
     { ok: false, erro: "pedido desconhecido" });
   await assert.rejects(b.rpc(novo, "agente_ligacao_receber", {}), /só computador novo/);
 });
+
+// 0.34.7: o computador revogado que ainda tem a chave do cofre pode pedir para voltar. A chave está no computador dele e a
+// nuvem não a vê: o que barra é o acesso. O antigo continua morto para tudo; o novo é o de um computador novo qualquer.
+test("computador revogado: o acesso antigo não faz nada, nem com um pedido novo aprovado; o novo só entra depois de receber a chave", async () => {
+  const { b, admin, velho, outro } = await cenario();
+  await b.rpc(admin, "painel_revogar_computador", { p_computador: outro.pc });
+  const registrar = { p_nome: "outro", p_sistema: "macos", p_versao: "0.34.7" };
+  const tudo = async (quando) => {
+    for (const [funcao, args] of [
+      ["agente_registrar", registrar],
+      ["agente_ola", { p_versao: "0.34.7", p_diagnostico: null, p_conta_local: null }],
+      ["agente_cofre_impressao", { p_impressao: null }],
+      ["agente_cofre_impressao", { p_impressao: "c".repeat(32) }],
+      ["agente_ligacao_pedir", { p_publica: chave("d") }],
+      ["agente_ligacao_receber", {}],
+      ["agente_ligacoes_abertas", {}],
+      ["agente_ligacao_entregar", { p_computador: outro.pc, p_publica: chave("d"), p_envelope: envelope() }],
+      ["agente_ligacao_recusar", { p_computador: outro.pc, p_motivo: "recusado_na_tela" }],
+    ]) {
+      await assert.rejects(b.rpc(outro, funcao, args), /revogado|só computador/, `${funcao} (${quando})`);
+    }
+  };
+  await tudo("revogado");
+
+  // o administrador gera outro acesso: uma identidade nova, sem nenhum poder até alguém de dentro digitar o código
+  const volta = await pendente(b, admin);
+  assert.notEqual(volta.pc, outro.pc);
+  await assert.rejects(b.rpc(volta, "agente_registrar", registrar), /ainda não recebeu a chave/);
+  await assert.rejects(b.rpc(volta, "agente_cofre_impressao", { p_impressao: null }), /só computador/, "nem a impressão ele lê");
+  await b.rpc(volta, "agente_ligacao_pedir", { p_publica: chave("v") });
+  assert.equal((await b.rpc(volta, "agente_ligacao_receber", {})).estado, "esperando");
+  await assert.rejects(b.rpc(volta, "agente_registrar", registrar), /ainda não recebeu a chave/);
+  await assert.rejects(b.rpc(volta, "agente_ligacao_entregar", { p_computador: volta.pc, p_publica: chave("v"), p_envelope: envelope() }), /só computador/,
+    "ele não aprova a si mesmo");
+  await assert.rejects(b.rpc(outro, "agente_ligacao_entregar", { p_computador: volta.pc, p_publica: chave("v"), p_envelope: envelope() }), /revogado|só computador/,
+    "nem com o acesso antigo");
+  assert.equal((await b.rpc(velho, "agente_ligacao_entregar", { p_computador: volta.pc, p_publica: chave("v"), p_envelope: envelope() })).ok, true);
+  await assert.rejects(b.rpc(volta, "agente_registrar", registrar), /ainda não recebeu a chave/, "entregue e ainda não lido: de fora");
+  assert.equal((await b.rpc(volta, "agente_ligacao_receber", {})).estado, "entregue");
+  assert.equal((await b.rpc(volta, "agente_registrar", registrar)).computador_id, volta.pc);
+  await tudo("com o novo já dentro");
+  const [{ revogado }] = await b.sql("select revogado from public.computadores where id = $1", [outro.pc]);
+  assert.equal(revogado, true);
+});

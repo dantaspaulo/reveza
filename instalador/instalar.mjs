@@ -365,7 +365,7 @@ async function aplicarNuvem(ctx) {
     ok(t("identidade deste computador no chaveiro do sistema", "this computer's identity in the system keychain"));
     const c = reveza(ctx, ["cofre", "iniciar"]);
     c.ok ? ok(t("chave do cofre criada (só existe nos seus computadores)", "vault key created (exists only on your computers)"))
-      : nao(t(`chave do cofre: ${c.erro.slice(-200)}`, `vault key: ${c.erro.slice(-200)}`));
+      : nao(t(`chave do cofre: ${c.erro.trim().slice(-600)}`, `vault key: ${c.erro.trim().slice(-600)}`));
   }
   // nuvem nova numa instalação que já existia: a troca que valia neste computador passa a valer na nuvem
   if (!ctx.troca && ctx.nuvemNova) ctx.troca = trocaLocal();

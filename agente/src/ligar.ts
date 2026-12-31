@@ -26,7 +26,7 @@ import { novaChave, TAMANHO_CHAVE } from "./cofre/cifra.js";
 import { desembrulhar, embrulhar, gerarFrase, palavrasDesconhecidas, type Idioma } from "./cofre/frase.js";
 import { SEGREDO_COFRE, type Guarda } from "./cofre/guarda.js";
 import { t } from "./i18n.js";
-import { ErroNuvem, type ChavePublica, type EnvelopeChave, type Nuvem, type PedidoLigacao } from "./nuvem/tipos.js";
+import { ErroNuvem, LOGIN_RECUSADO, type ChavePublica, type EnvelopeChave, type Nuvem, type PedidoLigacao } from "./nuvem/tipos.js";
 
 export async function lerChave(guarda: Guarda): Promise<Buffer | null> {
   const t = await guarda.ler(SEGREDO_COFRE);
@@ -38,6 +38,24 @@ export async function lerChave(guarda: Guarda): Promise<Buffer | null> {
 /** Impressão da chave (HMAC, 128 bits): a nuvem guarda a da instalação, e só ela; não revela a chave. */
 export function impressaoDaChave(k: Buffer): string {
   return createHmac("sha256", k).update("reveza-cofre-impressao-v1").digest("hex").slice(0, 32);
+}
+
+/** A nuvem barra quem ainda não recebeu a chave do cofre (agente_registrar, 0019): o computador novo, ou o que volta com um acesso novo. */
+export function aindaNaoRecebeu(e: unknown): boolean {
+  return /ainda não recebeu a chave/.test((e as Error)?.message ?? "");
+}
+
+/** O acesso deste computador não vale mais (revogado, vencido ou apagado): esperar não resolve, só um código novo do painel. */
+export function acessoAcabou(e: unknown): boolean {
+  return e instanceof ErroNuvem && (e.codigo === LOGIN_RECUSADO || (e.codigo === "42501" && /computador revogado|acesso vencido|acesso sem registro/.test(e.message)));
+}
+
+/** O caminho de volta de um computador revogado: o mesmo de um computador novo, com a aprovação no painel e noutro computador. */
+export function comoVoltar(): string {
+  return t(
+    "a nuvem não aceita mais o acesso deste computador (revogado ou vencido). Para ele voltar: no painel, Computadores, Ligar computador novo; depois rode o instalador aqui com --ligar e cole o código de acesso",
+    "the cloud no longer accepts this computer's access (revoked or expired). To bring it back: in the panel, Computers, Link new computer; then run the installer here with --ligar and paste the access code",
+  );
 }
 
 /** Cria a chave do cofre se este computador ainda não tem. Devolve se criou. */
@@ -224,6 +242,8 @@ export interface OpcoesPedir {
   /** Agora, em ms (os testes trocam). */
   agoraMs?: () => number;
   intervaloMs?: number;
+  /** O computador que volta (0.34.7): a chave que ele já tem não o deixa entrar, e ele pede como um computador novo. */
+  comChave?: boolean;
 }
 
 /** Por que a nuvem recusou o pedido (a chave é o código do motivo, que não muda; o texto sai no idioma do processo). */
@@ -242,7 +262,8 @@ function motivoDaRecusa(motivo: string | null | undefined): string {
  * (até o pedido vencer). Confere a impressão contra a da instalação antes de guardar. Devolve a impressão da instalação.
  */
 export async function pedirParaEntrar(guarda: Guarda, nuvem: Nuvem, o: OpcoesPedir): Promise<{ impressao: string | null }> {
-  if (await lerChave(guarda)) throw new Error(t("este computador já tem a chave do cofre", "this computer already has the vault key"));
+  const antes = await lerChave(guarda);
+  if (antes && !o.comChave) throw new Error(t("este computador já tem a chave do cofre", "this computer already has the vault key"));
   const agora = o.agoraMs ?? (() => Date.now());
   const par = await prepararPedido();
   const pedido = await nuvem.ligacaoPedir(par.publica);
@@ -287,7 +308,11 @@ export async function pedirParaEntrar(guarda: Guarda, nuvem: Nuvem, o: OpcoesPed
       if (r.impressao !== impressaoDaChave(k)) {
         throw new Error(t("a chave recebida não é a desta instalação: libere num computador que já usa o Reveza nesta instalação", "the key received is not from this installation: let it in from a computer that already uses Reveza in this installation"));
       }
-      await guarda.gravar(SEGREDO_COFRE, k.toString("base64"));
+      if (!antes?.equals(k)) {
+        // a chave de outra instalação não se perde: algo guardado com ela ainda pode precisar abrir
+        if (antes) await guarda.gravar(`${SEGREDO_COFRE}-antes-${impressaoDaChave(antes).slice(0, 8)}`, antes.toString("base64"));
+        await guarda.gravar(SEGREDO_COFRE, k.toString("base64"));
+      }
       return { impressao: r.impressao };
     }
     if (r.estado === "recusado") throw new Error(t(`${motivoDaRecusa(r.motivo)}: gere outro código no painel`, `${motivoDaRecusa(r.motivo)}: generate another code in the panel`));
