@@ -238,7 +238,8 @@ Fixes from the October 11, 2026 security review (migrations 0007 and 0008, tests
 - each alert channel's secret (Vault) is only attached to the channel by the function itself; the destination is checked
   per channel, and every address the cloud calls is public https (no literal IP, no port other than 443, no user in the
   URL, no internal name), checked in the database and again in the Edge Function, which does not follow redirects;
-- the login code pasted in the panel leaves `comandos` as soon as the computer reserves the request;
+- the login code pasted in the panel leaves `comandos` as soon as the computer reserves the request, or when it expires, after 2 minutes: by
+  the computer's poll or, with the computer off, by `vigiar()` (0079), within about 4 minutes. Since 0.34.5 it already arrives encrypted (section 8);
 - a new invitation cancels the previous one for the same e-mail, an invitation can be cancelled, and accepting never
   demotes an administrator;
 - revoking a computer turns off its login in Auth and drops its sessions;
@@ -417,6 +418,20 @@ waiting for the publication, failed with the reason, cloud from before 0.3.0).
   - A fully random code, checked by a verifier in the cloud, was considered and discarded: anyone who saw the screen and
     could write to the database would swap the public key and take `K`.
   The release without asking (`reveza ligar --painel ligar`, 0.1.x) is gone: it let the cloud authorize on its own.
+- Login code of an account (0.34.5): whoever signs in from another device pastes in the panel the code shown by the login page, and it
+  crosses the cloud to reach the computer. It goes encrypted: each login has an ECDH P-256 pair kept only in the agent's memory
+  (`codigo-do-login.ts`), the public key comes back in the answer to Sign in (`chave_codigo`), and the browser encrypts for it (ephemeral
+  pair, HKDF-SHA256 with both public keys in the salt and the login number in `info`, AES-256-GCM). The envelope,
+  `reveza-codigo-login-v1.<ephemeral>.<iv>.<ciphertext>`, goes in the same `codigo` field, which an older cloud accepts as is.
+  - The key belongs to the login, not to the computer: it is never written to disk, and the code of one login does not open in another. If
+    the agent restarts, the program that was waiting for the code is gone too.
+  - Mixed versions: an older computer does not send the key, and the panel sends the code as it is; an older panel does not encrypt, and the
+    new computer accepts it. With the key in the answer, the panel encrypts or does not send (outside https the browser does not encrypt).
+  - Limit: it protects from whoever reads the database. Whoever writes to it can replace the public key on the way. In the assistant's sign-in,
+    the code alone is not enough: exchanging it asks for the verifier (PKCE) that only the program that opened it has. In agy's, this
+    was not checked.
+  - The agent removes the pasted code from each line of the login output before keeping it (`CodigoDoLogin.limpar`): the message, the
+    answer to the panel and, in agy, the event that goes to the cloud all come from there.
 - Public sign-up off; you only get in by invitation (single-use link, expires in 72 h).
 - Password change with reauthentication; "forgot password" with a redirect to the panel's domain only.
 - Session: a 1-hour JWT with renewal; session list and "sign out of all" (it revokes the user's refresh tokens).

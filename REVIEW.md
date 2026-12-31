@@ -24,6 +24,8 @@ leia a seção da parte que o diff toca antes de procurar achado.
   pendente e se repete; a conta em uso não se perde enquanto a que a nuvem mandou não entra (`segurar`) (0.31.0).
 - Conta só pede login com prova de que ele morreu (`LOGIN_MORTO`) ou depois de 3 horas de tropeço; a saída do assistente
   nunca vai ao registro, só o tipo dela (`recusa.ts`).
+- O código do login colado no painel vai cifrado para o computador do login quando ele manda a `chave_codigo`, e nunca aberto por falha da
+  cifra. Linha da saída do login só se guarda depois do `CodigoDoLogin.limpar`: a mensagem dela pode ir à nuvem (0.34.5).
 - Login próprio (`devolverProprio`, `finalizarProprio`, `aplicarProprio`): nunca vai ao cofre comum nem a outro
   computador, e quem o tem nunca pega a posse do comum. Só a escolha à mão põe a conta em dois computadores.
 - Nada segura o momento calmo para sempre (`motivoSemCalma`): a cópia sem login renovável sai da lista de saída, a saída

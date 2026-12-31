@@ -7,6 +7,20 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
+## 0.34.5 · 31/12/2026
+
+Mais proteção para o código do login. Quem entra numa conta por outro aparelho cola no painel o código que a página do login mostra, e ele
+passa pela nuvem até o computador. Mudam o programa dos computadores, o painel e a nuvem, e não há nada a fazer.
+
+### O que muda
+
+- **O código sai do seu navegador já cifrado.** Só o computador que abriu aquele login consegue abri-lo, e a chave fica
+  só na memória dele, sem ir para o disco.
+- **O pedido com o código vence sozinho na nuvem, em poucos minutos,** se o computador não o buscar. É só pedir o login outra vez.
+- **As mensagens do login não repetem o código colado,** nem quando o login não termina.
+
+Vale com o painel e o computador nesta versão. Cada um se atualiza na sua hora, e o Entrar segue funcionando no meio do caminho.
+
 ## 0.34.4 · 30/12/2026
 
 Conserto para quem usa a mesma conta em mais de um computador. Entrar de novo pelo computador B numa conta que o computador A estava usando

@@ -1111,7 +1111,8 @@ Ajustes da revisão de segurança de 11/10/2026 (migrações 0007 e 0008, testes
 - o segredo de cada canal de alerta (Vault) só a própria função liga ao canal; destino conferido por canal, e todo
   endereço que a nuvem chama é https público (sem IP escrito, porta diferente de 443, usuário na URL ou nome interno),
   conferido no banco e de novo na Edge Function, que não segue redirecionamento;
-- o código de login colado no painel sai de `comandos` assim que o computador reserva o pedido;
+- o código de login colado no painel sai de `comandos` assim que o computador reserva o pedido, ou quando ele vence, depois de 2 minutos: pela
+  busca do computador ou, com ele desligado, pela `vigiar()` (0079), em até uns 4 minutos. Desde a 0.34.5 ele já chega cifrado (seção 8);
 - convite novo cancela o anterior do mesmo e-mail, convite pode ser cancelado e aceitar nunca rebaixa administrador;
 - revogar computador desliga o login dele no Auth e derruba as sessões;
 - uma conta só pode estar atribuída a um computador (índice único e trava na `rvz_atribuir`);
@@ -1549,6 +1550,19 @@ de status do mod).
   - Um código todo sorteado, conferido por um verificador na nuvem, foi considerado e descartado: quem visse a tela e
     escrevesse no banco trocaria a chave pública e levaria `K`.
   A liberação sem perguntar (`reveza ligar --painel ligar`, 0.1.x) saiu: deixava a nuvem autorizar sozinha.
+- Código do login de uma conta (0.34.5): quem entra por outro aparelho cola no painel o código que a página do login mostra, e ele passa
+  pela nuvem para chegar ao computador. Vai cifrado: cada login tem um par ECDH P-256 só na memória do agente (`codigo-do-login.ts`), a
+  chave pública volta na resposta do Entrar (`chave_codigo`), e o navegador cifra para ela (par efêmero, HKDF-SHA256 com as duas públicas no
+  sal e o número do login no `info`, AES-256-GCM). O envelope, `reveza-codigo-login-v1.<efêmera>.<iv>.<cifrado>`, vai no mesmo campo
+  `codigo`, que a nuvem de antes aceita como está.
+  - A chave é do login, e não do computador: não se guarda em disco, e o código de um login não abre em outro. Se o agente religar, o
+    programa que esperava o código também acabou.
+  - Convivência: computador de antes não manda a chave, e o painel manda o código como ele é; painel de antes não cifra, e o computador novo
+    aceita. Com a chave na resposta, o painel cifra ou não manda (fora do https o navegador não cifra).
+  - Limite: protege de quem lê o banco. Quem escreve nele pode trocar a chave pública no caminho. No login do assistente, o código sozinho
+    não basta: a troca pelo login pede o verificador (PKCE) que só o programa que o abriu tem. No do agy, isso não foi conferido.
+  - O agente tira o código colado de cada linha da saída do login antes de guardá-la (`CodigoDoLogin.limpar`): dela saem a mensagem, a
+    resposta ao painel e, no agy, o evento que vai à nuvem.
 - Cadastro público desligado; entra só por convite (link de uso único, expira em 72 h).
 - Troca de senha com reautenticação; "esqueci a senha" com redirecionamento só para o domínio do painel.
 - Sessão: JWT de 1 h com renovação; lista de sessões e "sair de todas" (revoga os refresh tokens do usuário).
