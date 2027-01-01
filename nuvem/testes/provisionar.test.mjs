@@ -147,6 +147,16 @@ test("a queda entre a migração nova e as permissões não deixa a nuvem sem a 
 
 const soLocais = () => migracoes().filter((m) => !m.nome.endsWith(".supabase.sql"));
 const corposDo = async (b) => b.sql(SQL_CORPOS);
+const corposDoWindows = async (b) =>
+  b.sql("select proname as nome, md5(replace(prosrc, E'\\n', E'\\r\\n')) as corpo from pg_proc where pronamespace = 'public'::regnamespace");
+
+// As migrações do fim que não definem função (a 0081 só agenda) não deixam no banco nada que prove que entraram: a prova
+// para na última que define, e elas rodam de novo junto com a 0099. Supor que entraram deixaria a nuvem sem a tarefa.
+function provaEFim() {
+  const todas = migracoes();
+  const i = todas.findLastIndex((m) => /create or replace function/.test(m.sql));
+  return { provadas: todas.slice(0, i + 1).map((m) => m.nome), fim: todas.slice(i + 1).map((m) => m.nome) };
+}
 
 test("registro vazio num banco com tudo: refeito pelos corpos, sem voltar às listas antigas de chaves", async () => {
   const b = await banco();
@@ -154,10 +164,11 @@ test("registro vazio num banco com tudo: refeito pelos corpos, sem voltar às li
   await b.config("impressoes", {});
   const antes = await corposDo(b);
   const feitas = registroPelosCorpos(migracoes(), antes);
-  assert.equal([...feitas.keys()].at(-1), migracoes().at(-2).nome, "a última antes da 0099");
-  assert.equal(feitas.size, migracoes().length - 1, "todas, menos a 0099");
+  const { provadas, fim } = provaEFim();
+  assert.equal(fim.at(-1), "0099_permissoes.sql");
+  assert.deepEqual([...feitas.keys()], provadas, "todas até a última que define função");
   const plano = planoMigracoes(migracoes(), feitas, true).map((m) => m.nome);
-  assert.deepEqual(plano, ["0099_permissoes.sql"]);
+  assert.deepEqual(plano, fim, "só as do fim, que não se provam, e a 0099");
   // o caminho de antes: a 0009 recusa a chave nova, com as funções de 0002 a 0008 já de volta aos corpos antigos
   await assert.rejects(b.db.exec(migracoes().find((m) => m.nome.startsWith("0009")).sql), /check constraint/);
   // o instalador grava o registro refeito e só então roda o que falta
@@ -200,8 +211,32 @@ test("o corpo repetido de uma migração anterior não prova que a posterior ent
 
 test("banco criado por um instalador do Windows (fim de linha CRLF dentro das funções): o registro se refaz igual", async () => {
   const b = await banco();
-  const corpos = await b.sql("select proname as nome, md5(replace(prosrc, E'\\n', E'\\r\\n')) as corpo from pg_proc where pronamespace = 'public'::regnamespace");
-  assert.equal(registroPelosCorpos(migracoes(), corpos).size, migracoes().length - 1);
+  const corpos = await corposDoWindows(b);
+  assert.deepEqual([...registroPelosCorpos(migracoes(), corpos).keys()], provaEFim().provadas);
+  const nuvem = falso({ jaTem: true, corpos });
+  await rodar(nuvem);
+  assert.deepEqual(numeros(nuvem), provaEFim().fim.map((n) => n.slice(0, 4)));
+  assert.equal(nuvem.registro.size, migracoes().length);
+});
+
+test("registro vazio com a 0081 (só agenda) no fim: ela e a 0099 rodam de novo, também com CRLF", async () => {
+  // banco parado na 0081: com migração nova depois dela, o teste segue valendo
+  const b = await banco({ ate: "0081" });
+  const doFim = migracoes().filter((m) => m.nome >= "0081");
+  for (const [fimDeLinha, corpos] of [["LF", await corposDo(b)], ["CRLF", await corposDoWindows(b)]]) {
+    const feitas = registroPelosCorpos(migracoes(), corpos);
+    assert.equal([...feitas.keys()].at(-1), "0080_limpeza_do_cadastro.sql", `${fimDeLinha}: a prova para na última função`);
+    const nuvem = falso({ jaTem: true, corpos });
+    await rodar(nuvem);
+    assert.equal(numeros(nuvem)[0], "0081", `${fimDeLinha}: a tarefa diária volta a ser agendada`);
+    assert.equal(numeros(nuvem).at(-1), "0099", `${fimDeLinha}: as permissões fecham`);
+    assert.deepEqual(numeros(nuvem), doFim.map((m) => m.nome.slice(0, 4)), fimDeLinha);
+    assert.ok(migracoesAplicadas(nuvem.chamadas)[0].includes("cron.schedule('reveza-limpeza-cadastro'"), fimDeLinha);
+    // a atualização seguinte acha tudo em dia
+    const depois = falso({ jaTem: true, registro: nuvem.registro });
+    await rodar(depois);
+    assert.deepEqual(numeros(depois), [], `${fimDeLinha}: terminou em dia`);
+  }
 });
 
 test("registro vazio num banco antigo: segue da primeira que falta, com as tabelas novas", async () => {
