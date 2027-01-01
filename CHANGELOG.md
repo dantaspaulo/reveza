@@ -7,7 +7,7 @@ Git (`vX.Y.Z`) e na página de versões do GitHub, sempre iguais.
 - **X.Y.0**: melhoria ou recurso novo que não quebra nada.
 - **X.Y.Z**: correção.
 
-## 0.34.7 · 31/12/2026
+## 0.34.7 · 01/01/2027
 
 Mais três cuidados com chave e senha. Mudam o programa dos computadores e a nuvem, e não há nada a fazer.
 
